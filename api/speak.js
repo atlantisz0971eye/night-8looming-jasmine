@@ -43,7 +43,20 @@ module.exports = async (req, res) => {
     let r = await call(settings);
     // some models restrict the voice settings: if it is refused as a bad request, try once with the defaults
     if (r.status === 400 || r.status === 422) r = await call(null);
-    if (!r.ok) return json(res, 502, { error: 'tts error ' + r.status });
+    if (!r.ok) {
+      // pass ElevenLabs' own reason along (never the key): "voice not found", "quota exceeded", "missing permission"...
+      let reason = '';
+      try {
+        const j = JSON.parse(await r.text());
+        const d = j.detail || j;
+        reason = typeof d === 'string' ? d : [d.status, d.message].filter(Boolean).join(': ');
+      } catch {
+        /* no readable body */
+      }
+      reason = reason.replace(key, '***').slice(0, 200);
+      console.error(`elevenlabs ${r.status} model=${MODEL} voice=${voice} ${reason}`);
+      return json(res, 502, { error: `tts error ${r.status}${reason ? ' - ' + reason : ''}` });
+    }
     const buf = Buffer.from(await r.arrayBuffer());
     res.statusCode = 200;
     res.setHeader('content-type', 'audio/mpeg');

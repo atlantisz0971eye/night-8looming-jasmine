@@ -33,11 +33,14 @@ function call(body, headers = { 'x-ants-code': 'test' }) {
   assert.strictEqual(calls.length, 2);
   assert(!calls[1].voice_settings);
 
-  // other failures stay failures, with no detail leaked
-  global.fetch = async () => ({ ok: false, status: 401 });
+  // other failures stay failures: the reason from ElevenLabs comes through, the key never does
+  global.fetch = async () => ({ ok: false, status: 404, text: async () => JSON.stringify({ detail: { status: 'voice_not_found', message: 'A voice with the voice_id voice123 was not found. key xi-fake' } }) });
   const bad = await call({ text: 'x' });
   assert.strictEqual(bad.status, 502);
-  assert(!/xi-fake/.test(bad.body));
+  assert(/404/.test(bad.body) && /voice_not_found/.test(bad.body), 'reason is passed on');
+  assert(!/xi-fake/.test(bad.body), 'the key is masked');
+  global.fetch = async () => ({ ok: false, status: 500, text: async () => 'not json' });
+  assert.strictEqual((await call({ text: 'x' })).status, 502);
 
   process.env.ELEVENLABS_MODEL = 'eleven_flash_v2_5';
   delete require.cache[require.resolve('../api/speak')];
