@@ -409,9 +409,7 @@ function setupMap() {
     };
     // fly mode: with a faked position, tapping the map puts "me" there
     const syncFly = () => {
-      const available = $('sim').checked;
-      $('map-fly').hidden = !available;
-      const on = available && state.fly;
+      const on = $('sim').checked && state.fly;
       $('map-fly').classList.toggle('on', on);
       $('map-fly').setAttribute('aria-pressed', String(on));
       $('map-fly').textContent = on ? 'FLY: ON' : 'FLY';
@@ -419,7 +417,15 @@ function setupMap() {
       state.trailMap.setBounded(!on);
     };
     state.syncFly = syncFly;
+    // always available: from real GPS it switches to a faked position and turns flying on
     $('map-fly').onclick = () => {
+      if (!$('sim').checked) {
+        $('sim').checked = true;
+        state.fly = true;
+        $('sim').onchange();
+        log('fly mode on: tap the map to move');
+        return;
+      }
       state.fly = !state.fly;
       syncFly();
     };
