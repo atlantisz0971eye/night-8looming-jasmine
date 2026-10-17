@@ -1,6 +1,6 @@
 # Night, 8looming Jasmine
 
-A tribute to David Lynch. Working name until 2026-10-17: ANTs (the repo, the Vercel project and the live URL still use it).
+A tribute to David Lynch. Working name until 2026-10-17: ANTs (the repo, the Vercel project and the live URL were renamed the same day).
 
 A GPS-triggered surreal audio walk. The listener is the ant; places carry traces (pheromones); a language model turns facts about a place into a dream. First prototype route: Acton Central to White City, London, about 2.6 km, 30 minutes, English first.
 
@@ -25,7 +25,7 @@ Plain HTML and JS, no build step. Press Start, then use "Walk here" on a stop to
 
 Phones only give GPS to pages served over HTTPS (localhost is the exception), so testing on the route needs a public HTTPS URL, for example a static deploy.
 
-Deployed at https://ants-prototype.vercel.app (Vercel project `ants-prototype`, team alexzhaos-projects). `scripts/build_deploy.sh` assembles the git-ignored `deploy/` folder (page, `api/` functions, route, segments without `support` quotes, places snapshot, `vercel.json`); then `cd deploy && npx vercel deploy --prod --yes`.
+Deployed at https://night-8looming-jasmine.vercel.app (Vercel project `night-8looming-jasmine`, team alexzhaos-projects). `scripts/build_deploy.sh` assembles the git-ignored `deploy/` folder (page, `api/` functions, route, segments without `support` quotes, places snapshot, `vercel.json`); then `cd deploy && npx vercel deploy --prod --yes`.
 
 Local run with the API: `ANTS_ACCESS_CODE=test node scripts/dev_server.js` (same URL as above).
 
