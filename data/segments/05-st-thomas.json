@@ -1,0 +1,30 @@
+{
+  "stop_id": "05-st-thomas",
+  "reception": 0.5,
+  "segments": [
+    {
+      "tag": "fact",
+      "text": "This is the St Thomas Syriac Orthodox Cathedral. It used to be St Saviour's Centre for the Deaf, the first and only church built for deaf people. That church closed in 2014.",
+      "support": [
+        "formerly known as St Saviour's Centre for the Deaf",
+        "the first and only purpose-built church for deaf people as such",
+        "The church and social centre closed in 2014"
+      ]
+    },
+    {
+      "tag": "slip",
+      "text": "It was built for the blind. No. For the deaf. I had the wrong sense."
+    },
+    {
+      "tag": "fact",
+      "text": "The final service of St Saviour's was held on Wednesday the twenty-fourth of September, 2014.",
+      "support": [
+        "The final church service was held on Wednesday 24 September 2014"
+      ]
+    },
+    {
+      "tag": "dream",
+      "text": "Inside, the hymns are played at a pitch only the walls can hear. The signal fades here, politely, as if out of respect."
+    }
+  ]
+}

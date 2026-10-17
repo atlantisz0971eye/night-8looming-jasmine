@@ -1,0 +1,31 @@
+{
+  "stop_id": "03-acton-vale",
+  "reception": 0.3,
+  "segments": [
+    {
+      "tag": "fact",
+      "text": "This stretch is Acton Vale, between Acton and Shepherd's Bush. The name has meant different lengths of the same road, running from the railway bridge.",
+      "support": [
+        "It lies between Acton to the west, and Shepherd's Bush to the east.",
+        "In 1897, it referred to the stretch of the Uxbridge Road between Acton High Street (starting at the railway bridge) and Askew Road.",
+        "In 1908, it referred to the stretch of the Uxbridge Road between Acton High Street (starting at the railway bridge) and Larden Road"
+      ]
+    },
+    {
+      "tag": "slip",
+      "text": "In eighteen ninety-seven the vale ended at Larden Road. In nineteen-oh-eight, at Askew Road. It is the same road. Only the end keeps changing its mind."
+    },
+    {
+      "tag": "fact",
+      "text": "Askew in 1897. Larden in 1908.",
+      "support": [
+        "In 1897, it referred to the stretch of the Uxbridge Road between Acton High Street (starting at the railway bridge) and Askew Road.",
+        "In 1908, it referred to the stretch of the Uxbridge Road between Acton High Street (starting at the railway bridge) and Larden Road"
+      ]
+    },
+    {
+      "tag": "dream",
+      "text": "Nobody can say where the vale begins, so it begins wherever you are standing, and ends when you stop listening."
+    }
+  ]
+}

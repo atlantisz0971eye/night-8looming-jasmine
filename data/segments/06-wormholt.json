@@ -1,0 +1,31 @@
+{
+  "stop_id": "06-wormholt",
+  "reception": 0.25,
+  "segments": [
+    {
+      "tag": "fact",
+      "text": "Wormholt Park, nearly eight acres. The name first appears in 1189, from Old English: worm, and holt, meaning snake-infested wood.",
+      "support": [
+        "Wormholt Park is a 7.75 acres (3.14 ha) urban park",
+        "The first reference to \"Wormeholt\" appeared in 1189",
+        "meaning \"snake-infested wood\""
+      ]
+    },
+    {
+      "tag": "fact",
+      "text": "Nearby, the Cleverly estate was completed in 1928. It was the first Peabody estate with a bathroom in every flat.",
+      "support": [
+        "completed in 1928",
+        "It was the first Peabody estate built with a bathroom in every flat"
+      ]
+    },
+    {
+      "tag": "slip",
+      "text": "Nineteen twenty-eight. Or eleven eighty-nine. The dates stand so close together in this park that I lend one to the other."
+    },
+    {
+      "tag": "dream",
+      "text": "Something long and patient is still moving under the grass, and it has learned to keep the water running in every flat."
+    }
+  ]
+}

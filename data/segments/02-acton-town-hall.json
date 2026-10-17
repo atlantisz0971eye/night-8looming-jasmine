@@ -1,0 +1,30 @@
+{
+  "stop_id": "02-acton-town-hall",
+  "reception": 0.6,
+  "segments": [
+    {
+      "tag": "fact",
+      "text": "You are passing Acton Town Hall. Baroque, designed by Raffles and Gridley, foundation stone laid in April 1909. Acton governed itself from 1865 to 1965.",
+      "support": [
+        "It was designed by Raffles and Gridley in the Baroque style",
+        "The foundation stone for the new building on 3 April 1909",
+        "Acton was a local government district in Middlesex, England from 1865 to 1965."
+      ]
+    },
+    {
+      "tag": "slip",
+      "text": "In nineteen twenty-one it was given a charter and became a bishop. Or a borough. Something with a mayor in it."
+    },
+    {
+      "tag": "fact",
+      "text": "A borough. Charter, 1921.",
+      "support": [
+        "In 1921 the town was granted a charter of incorporation to become a municipal borough."
+      ]
+    },
+    {
+      "tag": "dream",
+      "text": "The mayor is still inside, signing the same page. The ink dries a little more each time you look away."
+    }
+  ]
+}

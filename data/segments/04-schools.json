@@ -1,0 +1,30 @@
+{
+  "stop_id": "04-schools",
+  "reception": 0.4,
+  "segments": [
+    {
+      "tag": "fact",
+      "text": "A school stood near here. The Barbara Speake Stage School opened on the tenth of February 1945, and closed in 2020.",
+      "support": [
+        "opening on 10 February 1945",
+        "The school closed in 2020."
+      ]
+    },
+    {
+      "tag": "slip",
+      "text": "Nearby, the Faraday school closed in nineteen eighty-five and the Academy opened in nineteen eighty-four. So for a year the building taught itself."
+    },
+    {
+      "tag": "fact",
+      "text": "Faraday High School closed in 1984. King Fahad Academy was founded in September 1985, on the same site.",
+      "support": [
+        "The school was on the former site of the Faraday High School (closed in 1984).",
+        "The school was founded in September 1985"
+      ]
+    },
+    {
+      "tag": "dream",
+      "text": "The chalk is still the same chalk. Nobody sweeps the room between lessons, and the lessons have forgotten who they were for."
+    }
+  ]
+}

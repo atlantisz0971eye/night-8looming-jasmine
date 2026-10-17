@@ -1,0 +1,32 @@
+{
+  "stop_id": "07-white-city",
+  "reception": 0.05,
+  "segments": [
+    {
+      "tag": "fact",
+      "text": "White City. The name comes from the white marble cladding on the exhibition buildings, between 1908 and 1914. Eight million people came in 1908.",
+      "support": [
+        "The district got its name from the white marble cladding used on buildings during several exhibitions when the area was first developed, between 1908 and 1914.",
+        "The exhibition attracted 8 million visitors"
+      ]
+    },
+    {
+      "tag": "fact",
+      "text": "Television Centre opened in June 1960, headquarters of BBC Television until 2013.",
+      "support": [
+        "the centre was officially opened on 29 June 1960",
+        "which was the headquarters of BBC Television from 1960 to 2013"
+      ]
+    },
+    {
+      "tag": "slip",
+      "text": "Television Centre opened in nineteen-oh-eight and the exhibition in nineteen sixty. It does not matter. Everything here was built to be looked at.",
+      "pause_ms": 1500
+    },
+    {
+      "tag": "dream",
+      "text": "I had a name for this place. It was a. It was white, and then every channel at once, and then the sound of a room gone quiet.",
+      "pause_ms": 4000
+    }
+  ]
+}

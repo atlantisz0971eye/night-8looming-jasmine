@@ -1,0 +1,30 @@
+{
+  "stop_id": "01-acton-central",
+  "reception": 0.9,
+  "segments": [
+    {
+      "tag": "fact",
+      "text": "This is Acton Central, opened in 1853. Trains here switch from overhead wire to third rail, or the other way round, depending which way they are going.",
+      "support": [
+        "The station was opened as Acton on 1 August 1853",
+        "depending on direction of travel"
+      ]
+    },
+    {
+      "tag": "slip",
+      "text": "Seven hundred and fifty volts above you, twenty-five thousand below. No, the other way. It is always the other way."
+    },
+    {
+      "tag": "fact",
+      "text": "Twenty-five thousand overhead. Seven hundred and fifty in the rail.",
+      "support": [
+        "overhead line equipment (25 kV AC)",
+        "third rail shoes (750 V DC)"
+      ]
+    },
+    {
+      "tag": "dream",
+      "text": "The signal is good here. It is always good where the current changes hands. Somebody keeps the crossing gates down for a train that left before you were born."
+    }
+  ]
+}
