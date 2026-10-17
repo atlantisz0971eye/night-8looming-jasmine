@@ -1,10 +1,11 @@
 // Shared helpers for the serverless functions. Files starting with "_" are not routes.
 const crypto = require('crypto');
 
-function json(res, status, obj) {
+function json(res, status, obj, headers = {}) {
   res.statusCode = status;
   res.setHeader('content-type', 'application/json; charset=utf-8');
   res.setHeader('cache-control', 'no-store');
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
   res.end(JSON.stringify(obj));
 }
 

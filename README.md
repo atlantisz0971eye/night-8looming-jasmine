@@ -15,6 +15,18 @@ Open https://night-8looming-jasmine.vercel.app on a phone (GPS needs https), put
 - **Honesty**: any specific fact must come from the places data (Wikipedia and OpenStreetMap, near where she stands); what the model invents it says is its own. Places of worship, memorials and graveyards are treated with respect; schools, nurseries and clinics are never talked about.
 - **No Google.** Google Maps and Places are deliberately not used: their terms keep Google's content inside Google's own maps.
 
+## The world around
+
+So that she has more to draw on than the streets, the page asks `/api/world` (`api/world.js`) what the world is like where you are, and gives it to the model as colour: a little at a time, never a bulletin. All free, no keys:
+
+- **Weather and light** (Open-Meteo): conditions, temperature and how it feels, wind, gusts, humidity, visibility, UV, whether rain is coming or going in the next few hours, sunrise and sunset, and the phase of the light (night, first light, early light, full daylight, golden hour, dusk) with minutes to sunset.
+- **Air** (Open-Meteo): a plain word from the European index.
+- **The moon** and the **season** (worked out in `api/world.js`, good to about a day): phase, how much is lit, days to full; the season for your hemisphere and the next equinox or solstice.
+- **Important dates**: public holidays today, tomorrow and in the next 90 days (Nager.Date); observances for the day and a few things that happened on this day in history (Wikipedia, CC BY-SA), with anything about deaths, attacks, war, disasters and the like left out.
+- **The name of the neighbourhood** (OpenStreetMap Nominatim).
+
+Privacy: your position is rounded to about a kilometre before anything is asked of anyone, the questions come from our server, not from your phone, and answers are cached for ten minutes. If a source is down the rest still comes through, and the date still works from the clock.
+
 ## Testing without walking
 
 With "Fake my position" ticked (the default), the FLY button is on and tapping the map moves you there, anywhere in the world. A move over 300 m counts as a teleport: she settles at a hot spot near the new place. The GPS button takes you back to your real position and turns fake position off; FLY switches back. VOICE shows both of you; ME goes to you.
@@ -46,10 +58,10 @@ Cost: the voice is nearly all of it. About 750 characters per minute of speech, 
 
 ## Checks
 
-`node scripts/test_heat.mjs` (heat maths), `node scripts/test_guide.mjs` (candidates, where she sits), `node scripts/test_trace.mjs` (reading places out of her sentences), `node scripts/test_motion.mjs` (her speed: never above the cap, never a jump, slows to stop), `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_speak.js` (the voice endpoint against a stub).
+`node scripts/test_heat.mjs` (heat maths), `node scripts/test_guide.mjs` (candidates, where she sits), `node scripts/test_trace.mjs` (reading places out of her sentences), `node scripts/test_motion.mjs` (her speed: never above the cap, never a jump, slows to stop), `node scripts/test_world.js` (the moon against known full and new moons, the light, rain coming, history filtering, partial failures, rounding of positions), `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_speak.js` (the voice endpoint against a stub).
 
 Compare models on the same situations (they are checked for leading, directions, greeting again, moving at the wrong time, and naming too few places for the map to follow) (keys from the environment): `GEMINI_API_KEY=... GEMINI_MODEL=... DEEPSEEK_API_KEY=... node scripts/compare_models.js`
 
 ## Credits
 
-Map and places: OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia contributors (CC BY-SA). Weather: Open-Meteo.
+Map and places: OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia contributors (CC BY-SA). Weather and air: Open-Meteo. Holidays: Nager.Date. Place names: Nominatim.

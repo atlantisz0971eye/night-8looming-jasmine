@@ -14,6 +14,7 @@ import { Glider } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const dist = (a, b) => distanceM(a.lat, a.lon, b.lat, b.lon);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const JUMP_M = 300; // a move this big is a teleport, not a step: she settles near you again
 const RELOCK_MS = 20000; // at least this long between two times she is moved because you wandered off
@@ -43,8 +44,8 @@ const state = {
   needLock: false, // she should settle at a hot spot as soon as the places around you are known
   lastRelock: 0,
   atNarrator: { pos: null, places: [], at: 0, busy: false }, // facts about where she is
-  weather: null,
-  weatherAt: 0,
+  world: null, // weather, light, season, moon and dates, from /api/world
+  worldFetch: { pos: null, at: 0, busy: false },
   follow: false,
   fly: true, // tap the map to teleport (only while the position is faked)
   heatShow: null, // null = auto (on while flying), true/false = chosen with the HEAT button
@@ -55,27 +56,56 @@ function log(msg) {
   $('log').textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + $('log').textContent.slice(0, 4000);
 }
 
+// The hour where you are (from the place's own clock when we have it, else this device's).
 function timeOfDay() {
-  const h = new Date().getHours();
+  const local = state.world && state.world.time && state.world.time.local;
+  const h = local ? Number(local.slice(11, 13)) : new Date().getHours();
   return h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'night';
 }
 
-const WEATHER = [
-  [[0], 'clear'], [[1, 2, 3], 'clouds'], [[45, 48], 'fog'], [[51, 53, 55, 56, 57], 'drizzle'],
-  [[61, 63, 65, 66, 67, 80, 81, 82], 'rain'], [[71, 73, 75, 77, 85, 86], 'snow'], [[95, 96, 99], 'thunder'],
-];
+// One plain line about the world, for the menu.
+function worldLine(w) {
+  if (!w) return 'World: not read yet.';
+  const bits = [];
+  const area = w.place && (w.place.area || w.place.city);
+  if (area) bits.push(area + (w.place.district ? `, ${w.place.district}` : ''));
+  if (w.weather) bits.push(`${w.weather.summary} ${w.weather.temp_c}° (feels ${w.weather.feels_like_c}°), ${w.weather.wind}${w.weather.outlook ? '; ' + w.weather.outlook : ''}`);
+  if (w.light) bits.push(w.light.phase + (w.light.minutes_to_sunset ? ` (${w.light.minutes_to_sunset} min to sunset)` : ''));
+  if (w.air && w.air.quality) bits.push(`air ${w.air.quality}`);
+  if (w.moon) bits.push(`${w.moon.phase} ${w.moon.illumination_pct}%`);
+  if (w.time) bits.push(`${w.time.weekday} ${w.time.date}, ${w.time.season}`);
+  const c = w.calendar || {};
+  if (c.today && c.today.length) bits.push(`today: ${c.today.join(', ')}`);
+  else if (c.tomorrow && c.tomorrow.length) bits.push(`tomorrow: ${c.tomorrow.join(', ')}`);
+  else if (c.upcoming && c.upcoming[0]) bits.push(`${c.upcoming[0].name} in ${c.upcoming[0].in_days} days`);
+  if (c.on_this_day && c.on_this_day[0]) bits.push(`${c.on_this_day[0].year}: ${c.on_this_day[0].text.slice(0, 70)}...`);
+  return 'World: ' + bits.join(' · ');
+}
 
-async function refreshWeather(pos) {
-  if (Date.now() - state.weatherAt < 15 * 60000) return;
-  state.weatherAt = Date.now();
+// Weather, light, season, moon and dates for where you are. About a kilometre's precision, never more.
+function refreshWorld(pos) {
+  const f = state.worldFetch;
+  const moved = f.pos ? dist(pos, f.pos) > 3000 : true;
+  if (f.busy) return f.promise; // already on its way: whoever asks can wait for the same answer
+  if (!moved && Date.now() - f.at < 15 * 60000) return Promise.resolve();
+  f.busy = true;
+  f.at = Date.now();
+  f.pos = { lat: pos.lat, lon: pos.lon };
+  f.promise = readWorld(pos).finally(() => {
+    f.busy = false;
+  });
+  return f.promise;
+}
+
+async function readWorld(pos) {
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lon}&current=temperature_2m,weather_code`);
-    const c = (await r.json()).current;
-    const word = (WEATHER.find(([codes]) => codes.includes(c.weather_code)) || [0, 'unsettled'])[1];
-    state.weather = `${word}, ${Math.round(c.temperature_2m)} degrees`;
-    log(`weather: ${state.weather}`);
-  } catch {
-    log('weather unavailable');
+    const r = await fetch(`/api/world?lat=${pos.lat.toFixed(2)}&lon=${pos.lon.toFixed(2)}`);
+    if (!r.ok) throw new Error(`world ${r.status}`);
+    state.world = await r.json();
+    $('world-note').textContent = worldLine(state.world);
+    log(`world read: ${Object.entries(state.world.sources || {}).filter(([, ok]) => ok).map(([k]) => k).join(', ') || 'nothing'}`);
+  } catch (e) {
+    log(`world unavailable: ${e.message}`);
   }
 }
 
@@ -170,7 +200,8 @@ function placesAround() {
 
 function getContext() {
   const l = state.position;
-  const ctx = { time_of_day: timeOfDay(), weather: state.weather || 'unknown' };
+  const wx = state.world && state.world.weather;
+  const ctx = { time_of_day: timeOfDay(), weather: wx ? `${wx.summary}, ${wx.temp_c} degrees` : 'unknown', world: state.world || null };
   if (!l) {
     return { ...ctx, listener: { heat_level: 'cold', heat_score: 0, around: [], moving: 'unknown' }, narrator: { at: null }, candidates: [], places_around: [], at_narrator: [] };
   }
@@ -388,7 +419,7 @@ function onPosition(pos) {
   }
   updateHeat(pos, jumped);
   if (state.started) {
-    refreshWeather(pos);
+    refreshWorld(pos);
     const had = Boolean(state.narrator.pos);
     if (jumped || !had) {
       // first fix, or you were moved far: she is beside you until the places here are known, then she settles
@@ -655,7 +686,7 @@ async function main() {
     $('panel').hidden = true;
     $('menu').setAttribute('aria-expanded', 'false');
   };
-  $('start').onclick = () => {
+  $('start').onclick = async () => {
     if (state.started) return;
     state.started = true;
     $('start').disabled = true;
@@ -672,6 +703,11 @@ async function main() {
     } else if (state.position) {
       onPosition(state.position);
     }
+    // let the places and the weather arrive before she opens her mouth, but never keep her waiting long
+    if (state.position) {
+      await Promise.race([Promise.all([refreshWorld(state.position), updateHeat(state.position, true)]), sleep(2500)]);
+    }
+    if (!state.started) return; // forgotten or stopped meanwhile
     engine.start();
     syncPill();
   };

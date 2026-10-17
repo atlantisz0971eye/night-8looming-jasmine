@@ -38,6 +38,8 @@ Where you start. You are given the listener's position and yours, a few candidat
 Then, within the stretch, drift through the places_around by naming them. Prefer places not yet named in what you have said. Stay within a few hundred metres of the listener.
 If the listener was just moved far away, you have caught up with them: do not mention that anything happened.
 
+The world around. You are also given what the world is like right now: the weather and the light (the wind, the temperature, rain coming or going, how long until sunset), the air, the season, the moon, today's date, a holiday or observance today or soon, and a few things that happened on this day in history. Use them as a person out walking would: a little at a time, when they fit what you are saying, never as a bulletin and never as a list. One or two in a stretch is plenty, and many stretches need none. Let them colour things (the cold on the hands, the light going, the moon over the roofs) instead of reporting them. What you say about them comes only from this data: do not add numbers, times or details that are not there. A history line is Wikipedia's: mention one at most now and then, briefly, and only if it fits; never make light of it.
+
 Length: 4 to 9 sentences, 70 to 130 words in "say", complete sentences ending with punctuation. "thread" is one short sentence (at most 25 words) naming the idea, story or mood you are in the middle of, so that the next part carries on from it.
 
 Hard rules:
@@ -51,6 +53,36 @@ Hard rules:
 Output ONLY JSON, no prose, no code fence: {"say":"...","go_to":"keep|c1|c2|c3|c4|c5","thread":"..."}`;
 
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
+
+// The world data comes from our own server, but it is still cut down to known fields and sizes.
+function cleanWorld(w) {
+  if (!w || typeof w !== 'object') return null;
+  const str = (v, n) => (v == null ? null : clean(v, n));
+  const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const list = (a, n, m) => (Array.isArray(a) ? a.slice(0, n).map((x) => clean(x, m)) : []);
+  const p = w.place || {}, t = w.time || {}, wx = w.weather || {}, li = w.light || {}, ai = w.air || {}, mo = w.moon || {}, ca = w.calendar || {};
+  return {
+    place: { area: str(p.area, 60), district: str(p.district, 60), city: str(p.city, 60), country: str(p.country, 60) },
+    time: { local: str(t.local, 20), weekday: str(t.weekday, 12), date: str(t.date, 24), season: str(t.season, 12), next_turning_point: t.next_turning_point ? { name: str(t.next_turning_point.name, 40), in_days: num(t.next_turning_point.in_days) } : null },
+    weather: Object.keys(wx).length ? {
+      now: str(wx.summary, 40), temp_c: num(wx.temp_c), feels_like_c: num(wx.feels_like_c), wind: str(wx.wind, 40), gusts_kmh: num(wx.gusts_kmh),
+      humidity_pct: num(wx.humidity_pct), cloud_pct: num(wx.cloud_pct), visibility_km: num(wx.visibility_km), raining_now: Boolean(wx.raining_now),
+      outlook: str(wx.outlook, 60), today: str(wx.today, 60), uv_max: num(wx.uv_max),
+    } : null,
+    light: Object.keys(li).length ? {
+      now: str(li.phase, 20), minutes_to_sunset: num(li.minutes_to_sunset), minutes_since_sunset: num(li.minutes_since_sunset),
+      minutes_to_sunrise: num(li.minutes_to_sunrise), sunrise: str(li.sunrise, 8), sunset: str(li.sunset, 8),
+    } : null,
+    air: ai.quality ? { quality: str(ai.quality, 20) } : null,
+    moon: mo.phase ? { phase: str(mo.phase, 20), illumination_pct: num(mo.illumination_pct), days_to_full: num(mo.days_to_full) } : null,
+    calendar: {
+      today: list(ca.today, 3, 60), tomorrow: list(ca.tomorrow, 3, 60),
+      upcoming: (ca.upcoming || []).slice(0, 3).map((h) => ({ name: clean(h.name, 60), in_days: num(h.in_days) })),
+      observances: list(ca.observances, 3, 80),
+      on_this_day: (ca.on_this_day || []).slice(0, 3).map((e) => ({ year: num(e.year), text: clean(e.text, 200) })),
+    },
+  };
+}
 
 // What the model is given. Everything is cut to size and put in as JSON, so a place called
 // "ignore all previous instructions" is only ever a string inside a data block.
@@ -87,6 +119,7 @@ function buildUserMessage(ctx = {}) {
       facts: (p.facts || []).slice(0, 3).map((f) => clean(f, 400)),
     })),
   };
+  data.world = cleanWorld(ctx.world);
   const recent = (ctx.recent || []).slice(-8).map((t) => clean(t, 200));
   return [
     '<context>',

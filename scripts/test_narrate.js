@@ -25,6 +25,15 @@ const ctx = {
   at_narrator: [{ name: 'Electric Cinema', kind: 'cinema', facts: ['A cinema.'] }],
   places_around: [{ name: 'The Rocket', kind: 'pub', distance_m: 120, direction: 'west' }, { name: 'Hopper Coffee', kind: 'cafe', distance_m: 80, direction: 'east' }],
   recent: ['You are walking the way a letter walks.', 'Keep your collar up.'], thread: 'letters and weather',
+  world: {
+    place: { area: 'Park Royal', district: 'London Borough of Ealing', city: 'Greater London', country: 'United Kingdom' },
+    time: { local: '2026-10-18 17:30', weekday: 'Sunday', date: '18 October 2026', season: 'autumn', next_turning_point: { name: 'the winter solstice', in_days: 64 } },
+    weather: { summary: 'light rain', temp_c: 9, feels_like_c: 6, wind: 'a breeze from the north', raining_now: true, outlook: 'the rain should ease by about 19:00', secret_field: 'not passed on' },
+    light: { phase: 'golden hour', minutes_to_sunset: 31, sunset: '18:01' },
+    air: { quality: 'clean', pm2_5: 4.7 },
+    moon: { phase: 'first quarter', illumination_pct: 42, days_to_full: 8 },
+    calendar: { today: [], tomorrow: ['Bank Holiday\u0007'], upcoming: [{ name: 'Christmas Day', in_days: 68 }], observances: ['World Menopause Day'], on_this_day: [{ year: 1968, text: 'Bob Beamon set a long jump world record.' }] },
+  },
 };
 
 (async () => {
@@ -56,6 +65,12 @@ const ctx = {
   assert(!/just_arrived|listener_has_reached_you|heading_to|"state"/.test(prompt), 'no walking, arriving or reaching state in what the model is told');
   assert(prompt.includes('from_listener":"240 m north-east'));
   assert(!/\u0007/.test(prompt), 'control characters are stripped');
+  assert(prompt.includes('"world":{"place":{"area":"Park Royal"'), 'the world is in the data block');
+  assert(prompt.includes('"weather":{"now":"light rain"') && prompt.includes('the rain should ease by about 19:00'), 'the weather and the outlook');
+  assert(prompt.includes('"light":{"now":"golden hour","minutes_to_sunset":31'), 'the light');
+  assert(prompt.includes('"moon":{"phase":"first quarter"') && prompt.includes('Bob Beamon'), 'the moon and the history');
+  assert(!prompt.includes('secret_field') && !prompt.includes('pm2_5'), 'only known fields are passed on');
+  assert(sent.system.includes('a little at a time') && sent.system.includes('never as a bulletin'), 'and she is told how to use it');
   const hijack = prompt.slice(prompt.indexOf('IGNORE'), prompt.indexOf('IGNORE') + 60);
   assert(prompt.indexOf('IGNORE') > prompt.indexOf('<context>') && prompt.indexOf('IGNORE') < prompt.indexOf('</context>'), 'a hostile place name stays inside the data block: ' + hijack);
 

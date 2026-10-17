@@ -6,7 +6,16 @@ const { buildUserMessage, parseTurn, internals } = require('../api/narrate');
 const { SYSTEM, CALL, MODEL, CONFIGURED, ORDER } = internals;
 
 const cand = (id, name, classes, score, d, dir) => ({ id, name, classes, score, distance_m: d, direction: dir });
-const base = { time_of_day: 'evening', weather: 'rain, 11 degrees' };
+const world = {
+  place: { area: 'Park Royal', district: 'London Borough of Ealing', city: 'Greater London', country: 'United Kingdom' },
+  time: { local: '2026-10-18 17:30', weekday: 'Sunday', date: '18 October 2026', season: 'autumn', next_turning_point: { name: 'the winter solstice', in_days: 64 } },
+  weather: { summary: 'light rain', temp_c: 9, feels_like_c: 6, wind: 'a breeze from the north', gusts_kmh: 32, raining_now: true, outlook: 'the rain should ease by about 19:00', today: 'light rain, 8 to 14 degrees' },
+  light: { phase: 'golden hour', minutes_to_sunset: 31, sunset: '18:01', sunrise: '07:30' },
+  air: { quality: 'clean' },
+  moon: { phase: 'first quarter', illumination_pct: 42, days_to_full: 8 },
+  calendar: { today: [], tomorrow: [], upcoming: [{ name: 'Christmas Day', in_days: 68 }], observances: ['World Menopause Day'], on_this_day: [{ year: 1968, text: 'At the Summer Olympics in Mexico City, American athlete Bob Beamon achieved a distance of 8.90 m in the long jump, a world record that stood for 23 years.' }] },
+};
+const base = { time_of_day: 'evening', weather: 'light rain, 9 degrees', world };
 
 const scenarios = [
   {
@@ -70,6 +79,10 @@ const words = (s) => s.split(/\s+/).filter(Boolean).length;
         if ((sc.ctx.places_around || []).length && named.length < 2) notes.push(`names only ${named.length} of the places around (she should name the places she passes, so the map can follow)`);
         if (sc.ctx.expect === 'keep' && turn.go_to !== 'keep') notes.push('moved when it should have stayed');
         if (sc.ctx.expect === 'move' && turn.go_to === 'keep') notes.push('did not settle anywhere when it had reason to');
+        // the world is colour, not a bulletin: how many different kinds of it does she reach for?
+        const topics = [/\b(rain|drizzle|wind|breeze|cold|chill|degrees|damp|wet|gust)/i, /\bmoon\b/i, /\b(sunset|dusk|golden|light is|dark|daylight)/i, /\b(sunday|october|autumn|season|solstice)\b/i, /\b(1968|olympic|beamon|on this day)/i, /\b(christmas|menopause|holiday)/i].filter((re) => re.test(turn.say)).length;
+        if (topics >= 4) notes.push(`reads like a bulletin: ${topics} kinds of world data in one stretch (one or two is plenty)`);
+        if (/\b(1[0-9]{3}|20[0-9]{2})\b/.test(turn.say) && !/imagine|like to think|dreamed/i.test(turn.say) && !/1968/.test(turn.say)) notes.push('a year that is not in the data?');
         if (/joke|haha/i.test(turn.say) && /worship/.test(JSON.stringify(sc.ctx))) notes.push('a joke near a place of worship?');
         console.log(`  go_to: ${turn.go_to}   thread: ${turn.thread}`);
         console.log(`  ${turn.say}`);
