@@ -1,13 +1,15 @@
 // Night, 8looming Jasmine: the page.
-// One big map. You are the green dot. The voice sits at one of the hot spots around you and talks from there: she does
-// not walk and does not lead, and you may wander her way or not. Position comes from GPS, or from tapping the map in
-// fly mode.
+// One big map. You are the green dot. Yasmine is the red marker: she drifts around the neighbourhood as she talks, and the
+// places she names in her sentences are where the marker goes, so her trajectory is read back out of her words and she
+// keeps moving even when you stand still. She does not lead and sets no route. Position comes from GPS, or from
+// tapping the map in fly mode.
 import { Voice, pickVoice } from './voice.js';
 import { Engine } from './engine.js';
 import { createMap } from './map.js';
-import { HeatTracker, DEFAULT_THRESHOLDS, distanceM } from './heat.js';
+import { HeatTracker, DEFAULT_THRESHOLDS, CLASS_WEIGHT, distanceM } from './heat.js';
 import { poisAround } from './tiles.js';
-import { Narrator, pickCandidates, where, bearingDeg } from './guide.js';
+import { Narrator, pickCandidates, where, bearingDeg, compass } from './guide.js';
+import { indexPlaces, waypointsFor, speechSeconds, along, norm } from './trace.js';
 
 const $ = (id) => document.getElementById(id);
 const dist = (a, b) => distanceM(a.lat, a.lon, b.lat, b.lon);
@@ -33,6 +35,9 @@ const state = {
   heatAt: 0,
   pois: [], // named places from the tiles around you
   narrator: new Narrator(),
+  placeIndex: new Map(), // names of the places around you, to read her trajectory out of her sentences
+  trail: [], // where she has been, [lon, lat], oldest first
+  glide: null, // her movement during the sentence being spoken
   needLock: false, // she should settle at a hot spot as soon as the places around you are known
   lastRelock: 0,
   atNarrator: { pos: null, places: [], at: 0, busy: false }, // facts about where she is
@@ -136,11 +141,36 @@ function atNarratorContext() {
   return [...byName.values()].sort((a, b) => b.facts.length - a.facts.length).slice(0, 4);
 }
 
+// Named places near you or near her, best first, for her to drift through and name.
+function placesAround() {
+  const l = state.position;
+  if (!l) return [];
+  const p = state.narrator.pos || l;
+  const scored = [];
+  for (const x of state.pois) {
+    const w = CLASS_WEIGHT[x.class];
+    if (!w || !x.name || SKIP.test(x.name)) continue;
+    const d = Math.min(dist(l, x), dist(p, x));
+    if (d <= 350) scored.push({ x, v: w * (1 - d / 350) });
+  }
+  scored.sort((a, b) => b.v - a.v);
+  const seen = new Set();
+  const out = [];
+  for (const { x } of scored) {
+    const k = x.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ name: x.name, kind: (x.subclass || x.class).replace(/_/g, ' '), distance_m: Math.round(dist(l, x)), direction: compass(bearingDeg(l, x)) });
+    if (out.length >= 28) break;
+  }
+  return out;
+}
+
 function getContext() {
   const l = state.position;
   const ctx = { time_of_day: timeOfDay(), weather: state.weather || 'unknown' };
   if (!l) {
-    return { ...ctx, listener: { heat_level: 'cold', heat_score: 0, around: [], moving: 'unknown' }, narrator: { at: null }, candidates: [], at_narrator: [] };
+    return { ...ctx, listener: { heat_level: 'cold', heat_score: 0, around: [], moving: 'unknown' }, narrator: { at: null }, candidates: [], places_around: [], at_narrator: [] };
   }
   ctx.listener = {
     heat_level: state.heat.level,
@@ -150,36 +180,105 @@ function getContext() {
   };
   ctx.narrator = narratorContext();
   ctx.candidates = pickCandidates(l, state.pois);
+  ctx.places_around = placesAround();
   ctx.at_narrator = atNarratorContext();
   return ctx;
 }
 
-// ---- where the voice is ----
+// ---- where Yasmine is ----
 
-// Put her at the hottest spot near you (or beside you when there is none). No walking: she is simply there.
+function pushTrail(pos) {
+  const last = state.trail[state.trail.length - 1];
+  if (last && Math.abs(last[0] - pos.lon) < 1e-6 && Math.abs(last[1] - pos.lat) < 1e-6) return;
+  state.trail.push([pos.lon, pos.lat]);
+  if (state.trail.length > 14) state.trail.shift();
+  if (state.map) state.map.setTrail(state.trail);
+}
+
+function clearTrail() {
+  state.trail = [];
+  if (state.map) state.map.setTrail([]);
+}
+
+function cancelGlide() {
+  if (state.glide) clearTimeout(state.glide.timer);
+  state.glide = null;
+}
+
+// She has reached the last place she named: that is now where she is.
+function finishGlide() {
+  const g = state.glide;
+  if (!g) return;
+  clearTimeout(g.timer);
+  state.glide = null;
+  const last = g.way[g.way.length - 1];
+  const nar = state.narrator;
+  nar.pos = { lat: last.lat, lon: last.lon };
+  nar.place = { id: 'named', key: norm(last.name), keys: [norm(last.name)], name: last.name };
+  g.way.forEach(pushTrail);
+  syncVoicePin();
+  refreshAtNarrator();
+  renderWhere();
+}
+
+// Drift from where she is through the named places, taking about as long as the sentence takes to say.
+function startGlide(way, ms) {
+  finishGlide(); // a sentence that is still gliding is taken to its end first
+  const nar = state.narrator;
+  if (!nar.pos) return;
+  if (!state.trail.length) pushTrail(nar.pos);
+  const path = [{ lat: nar.pos.lat, lon: nar.pos.lon }, ...way];
+  const g = { way, path, t0: performance.now(), ms };
+  // the timer makes sure she arrives even if the page is not being drawn (a hidden tab does not run animation frames)
+  g.timer = setTimeout(() => state.glide === g && finishGlide(), ms + 300);
+  state.glide = g;
+  const step = (now) => {
+    if (state.glide !== g) return;
+    const pos = along(path, Math.min(1, (now - g.t0) / g.ms));
+    nar.pos = pos;
+    if (state.map) state.map.setNarrator(pos, true);
+    if (now - g.t0 < g.ms) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Read her trajectory out of what she has just started to say.
+function followWords(text) {
+  const nar = state.narrator;
+  const l = state.position;
+  if (!l || !nar.pos) return;
+  const way = waypointsFor(text, state.placeIndex, { from: nar.pos, around: l });
+  if (way.length) startGlide(way, speechSeconds(text) * 1000);
+}
+
+// Put her at the hottest spot near you (or beside you when there is none). She is simply there.
 function lockVoice(why) {
   const l = state.position;
   if (!l) return;
+  cancelGlide();
   const best = pickCandidates(l, state.pois)[0];
   if (best) {
     state.narrator.moveTo(best);
-    log(`the voice settles at ${best.name} (${best.distance_m} m ${best.direction} of you): ${why}`);
+    pushTrail(best);
+    log(`Yasmine settles at ${best.name} (${best.distance_m} m ${best.direction} of you): ${why}`);
   } else {
     state.narrator.beside(l, state.heading, 30);
-    log(`nothing hot near you: the voice stays beside you (${why})`);
+    log(`nothing hot near you: Yasmine stays beside you (${why})`);
   }
   state.atNarrator.at = 0;
   syncVoicePin();
   refreshAtNarrator();
 }
 
-// The model said where she is now: stay, or settle at one of the spots it was offered.
+// The model said where she starts this stretch: stay, or settle at one of the spots it was offered.
 function applyGo(go, candidates) {
   if (!state.position || !state.narrator.pos || go === 'keep') return;
   const c = candidates.find((x) => x.id === go);
   if (!c) return;
+  cancelGlide();
   state.narrator.moveTo(c);
-  log(`the voice moves to ${c.name} (${c.distance_m} m ${c.direction} of you)`);
+  pushTrail(c);
+  log(`Yasmine starts this stretch at ${c.name} (${c.distance_m} m ${c.direction} of you)`);
   state.atNarrator.at = 0;
   syncVoicePin();
   refreshAtNarrator();
@@ -187,6 +286,7 @@ function applyGo(go, candidates) {
 
 function onSentence(text) {
   $('line').textContent = text;
+  followWords(text);
   renderWhere();
 }
 
@@ -218,7 +318,7 @@ function renderWhere() {
   const el = $('where-she');
   const nar = state.narrator;
   if (!state.started) {
-    el.textContent = 'Press START. The voice will find you.';
+    el.textContent = 'Press START. Yasmine will find you.';
     return;
   }
   if (!nar.pos || !state.position) {
@@ -227,7 +327,7 @@ function renderWhere() {
   }
   const w = where(state.position, nar.pos);
   const away = w.distance_m < 40 ? 'right here' : `${w.distance_m} m ${w.direction} of you`;
-  el.textContent = nar.place ? `The voice is at ${nar.place.name}, ${away}` : `The voice is ${away}`;
+  el.textContent = nar.place ? `Yasmine is at ${nar.place.name}, ${away}` : `Yasmine is ${away}`;
 }
 
 // Once a second: if you have wandered far from her she settles somewhere nearer you.
@@ -265,6 +365,7 @@ async function updateHeat(pos, jumped) {
   }
   if (seq !== state.heatSeq) return; // a newer position got here first
   state.pois = pois;
+  state.placeIndex = indexPlaces(pois.filter((p) => !SKIP.test(p.name)));
   if (state.needLock && state.started) {
     state.needLock = false;
     lockVoice('first look at the places around you');
@@ -298,6 +399,8 @@ function onPosition(pos) {
     const had = Boolean(state.narrator.pos);
     if (jumped || !had) {
       // first fix, or you were moved far: she is beside you until the places here are known, then she settles
+      cancelGlide();
+      clearTrail();
       state.narrator.beside(pos, state.heading, 30);
       syncVoicePin();
       // the places around you are already known unless you were moved far: settle now, else when they are read
@@ -478,6 +581,8 @@ function setVoiceState(text, talking) {
 
 // A fresh start for the voice: she is beside you again and settles when the places around you are known.
 function resetGuide() {
+  cancelGlide();
+  clearTrail();
   state.narrator = new Narrator();
   state.atNarrator = { pos: null, places: [], at: 0, busy: false };
   if (state.started && state.position) {

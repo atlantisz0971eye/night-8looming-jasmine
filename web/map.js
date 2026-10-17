@@ -200,7 +200,15 @@ export function createMap({ container }) {
   });
 
   let heatOn = false;
+  let pendingTrail = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } };
   map.on('load', () => {
+    // where she has been: a faint dotted trail behind her, fading with each new stop
+    map.addSource('trail', { type: 'geojson', data: pendingTrail });
+    map.addLayer({
+      id: 'trail', type: 'line', source: 'trail',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': C.cream, 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 17, 3.5], 'line-dasharray': [0.5, 2.2] },
+    });
     // the heat picture: the same weights the voice uses, drawn as a glow. Hidden until asked for.
     map.addLayer(
       {
@@ -229,7 +237,7 @@ export function createMap({ container }) {
   const meMarker = new gl.Marker({ element: meEl });
   const voiceEl = document.createElement('div');
   voiceEl.className = 'voice-pin';
-  voiceEl.innerHTML = '<span>VOICE</span>';
+  voiceEl.innerHTML = '<span>YASMINE</span>';
   const voiceMarker = new gl.Marker({ element: voiceEl });
   const on = { me: false, voice: false };
   const put = (marker, key, pos) => {
@@ -246,6 +254,12 @@ export function createMap({ container }) {
     setNarrator(pos, atPlace) {
       put(voiceMarker, 'voice', pos);
       voiceEl.dataset.state = atPlace ? 'at-place' : 'near';
+    },
+    // coords: [[lon, lat], ...] oldest first
+    setTrail(coords) {
+      pendingTrail = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } };
+      const src = map.getSource('trail');
+      if (src) src.setData(pendingTrail);
     },
     flyTo(pos, zoom = 16) {
       map.easeTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), zoom), duration: 700 });

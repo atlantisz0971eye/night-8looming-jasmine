@@ -2,16 +2,16 @@
 
 A tribute to David Lynch. Working name until 2026-10-17: ANTs.
 
-A voice in your ear while you wander a city. It never stops talking, and it is not standing where you are: it sits at one of the hot spots around you, somewhere on the map, and talks from there. It does not walk, does not lead and sets no route: you may wander its way or not.
+A voice in your ear while you wander a city. Her name is Yasmine (the Arabic form of Jasmine; a nod to fakemink). She never stops talking, and she is not standing where you are: she drifts around the neighbourhood on her own, a few hundred metres at most, naming the places she passes, and the map follows her words. She does not lead and sets no route: you may wander her way or not, and if you stand still she keeps moving.
 
 Open https://night-8looming-jasmine.vercel.app on a phone (GPS needs https), put headphones in, press START.
 
 ## How it works
 
-- **One big map** (`web/map.js`): MapLibre (BSD) over OpenStreetMap vector tiles served free by OpenFreeMap, restyled in black, red and green. You are the green dot, the voice is the red VOICE marker. Named places are drawn from the tiles themselves: pubs and restaurants red, shops cream, landmarks green.
+- **One big map** (`web/map.js`): MapLibre (BSD) over OpenStreetMap vector tiles served free by OpenFreeMap, restyled in black, red and green. You are the green dot, Yasmine is the red YASMINE marker with a faint dotted trail behind her. Named places are drawn from the tiles themselves: pubs and restaurants red, shops cream, landmarks green.
 - **Heat** (`web/heat.js`, `web/tiles.js`): how much around you is worth talking about. The named places in the tiles are read in the page (no server, no key); each class has a weight (a history board or museum 6, a pub 2, a shop 0.3), faded to nothing at 150 m, de-duplicated, smoothed over time, with hysteresis so GPS jitter cannot flip the level. Cold below 2, warm 2 to 5, hot 5 and up (adjustable in the menu). The HEAT button draws the same weights as a glow.
-- **Where the voice is** (`web/guide.js`): she has her own position. From the hot spots 60 to 600 m from you, a few candidates are picked (c1..c5, spread out, best first, and nearer counts for much more than farther). She sits at one of them at once, with no walking. The model may move her to another spot when what there is to say here is said; if you wander more than 750 m from her she settles somewhere nearer you. The model chooses the place; the coordinates always come from our data.
-- **One voice** (`web/engine.js`, `api/narrate.js`): a single stream of sentences. While one stretch is being spoken the next is requested, and each carries on from what was said (the model is given the last sentences and a one-line "thread" it wrote itself). The same answer says where she is now (`go_to`: `keep`, which is the usual answer, or a candidate id). Heat is just one input among others; it does not switch the voice into other modes. She never asks you to come and never gives directions. When you are moved far away or wander off, what is queued is dropped and asked for again.
+- **Where Yasmine is** (`web/guide.js`, `web/trace.js`): she starts at one of a few hot spots 60 to 600 m from you (candidates c1..c5, spread out, best first, nearer counts for much more), and then her **trajectory is read back out of her sentences**: the prompt asks her to say the name of each place she passes, exactly as written in the data, and as each sentence begins the page finds those names among the places on the map and the marker glides through them in the order they are named, taking about as long as the sentence takes to say. So where the map shows her always agrees with what she has just said, and she keeps moving when you stand still. If you wander more than 750 m from her she settles somewhere nearer you. The model chooses where a stretch starts (`go_to`); the coordinates always come from our data; a name that matches no place on the map moves nobody.
+- **One voice** (`web/engine.js`, `api/narrate.js`): a single stream of sentences. While one stretch is being spoken the next is requested, and each carries on from what was said (the model is given the last sentences and a one-line "thread" it wrote itself). The same answer says where she is now (`go_to`: `keep`, which is the usual answer, or a candidate id). Heat is just one input among others; it does not switch the voice into other modes. She never asks you to come and never gives directions, and she names only places that are in the data. When you are moved far away or wander off, what is queued is dropped and asked for again.
 - **Honesty**: any specific fact must come from the places data (Wikipedia and OpenStreetMap, near where she stands); what the model invents it says is its own. Places of worship, memorials and graveyards are treated with respect; schools, nurseries and clinics are never talked about.
 - **No Google.** Google Maps and Places are deliberately not used: their terms keep Google's content inside Google's own maps.
 
@@ -46,9 +46,9 @@ Cost: the voice is nearly all of it. About 750 characters per minute of speech, 
 
 ## Checks
 
-`node scripts/test_heat.mjs` (heat maths), `node scripts/test_guide.mjs` (candidates, where she sits), `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_speak.js` (the voice endpoint against a stub).
+`node scripts/test_heat.mjs` (heat maths), `node scripts/test_guide.mjs` (candidates, where she sits), `node scripts/test_trace.mjs` (reading places out of her sentences, gliding), `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_speak.js` (the voice endpoint against a stub).
 
-Compare models on the same situations (they are checked for leading, directions, greeting again and moving at the wrong time) (keys from the environment): `GEMINI_API_KEY=... GEMINI_MODEL=... DEEPSEEK_API_KEY=... node scripts/compare_models.js`
+Compare models on the same situations (they are checked for leading, directions, greeting again, moving at the wrong time, and naming too few places for the map to follow) (keys from the environment): `GEMINI_API_KEY=... GEMINI_MODEL=... DEEPSEEK_API_KEY=... node scripts/compare_models.js`
 
 ## Credits
 

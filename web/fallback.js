@@ -48,6 +48,13 @@ export function localTurn(ctx = {}) {
     go = c.id;
     sentences.push(pick(PLACE_LINES)({ places: c.name, from: `${c.distance_m} m`, direction: c.direction }));
   }
+  // drift through two of the places around, naming them, so the map has a trajectory to follow even offline
+  const around = (ctx.places_around || []).slice(0, 12);
+  if (around.length >= 2) {
+    const a = around.splice(Math.floor(Math.random() * around.length), 1)[0];
+    const b = around[Math.floor(Math.random() * around.length)];
+    sentences.push(`Past ${a.name}, then on towards ${b.name}.`);
+  }
   sentences.push(...Array.from({ length: 2 }, () => pick(DRIFT)[0]));
   if (TIME[ctx.time_of_day] && Math.random() < 0.4) sentences.push(TIME[ctx.time_of_day]);
   return { say: sentences.join(' '), go_to: go, thread: '' };

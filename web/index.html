@@ -11,7 +11,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.js"></script>
 </head>
 <body>
-<div id="map" role="img" aria-label="Map of where you are and where the voice is"></div>
+<div id="map" role="img" aria-label="Map of where you are and where Yasmine is"></div>
 <div class="curtain l" aria-hidden="true"></div>
 <div class="curtain r" aria-hidden="true"></div>
 
@@ -21,7 +21,7 @@
 </header>
 
 <div class="tools">
-  <button type="button" class="small" id="map-her" title="Show both of you">VOICE</button>
+  <button type="button" class="small" id="map-her" title="Show you and Yasmine">YASMINE</button>
   <button type="button" class="small" id="map-me" title="Go to my position">ME</button>
   <button type="button" class="small" id="map-gps" title="Use my real position">GPS</button>
   <button type="button" class="small" id="map-fly" aria-pressed="false" title="Tap the map to move">FLY</button>
@@ -36,7 +36,7 @@
     <span id="heat" class="heat">HEAT -</span>
     <button type="button" class="small" id="sheet-hide" title="Hide this box">HIDE</button>
   </div>
-  <p id="where-she" class="meta">Press START. The voice will find you.</p>
+  <p id="where-she" class="meta">Press START. Yasmine will find you.</p>
   <p id="line">It will not stop talking.</p>
   <div class="controls">
     <button id="start" type="button">START</button>
@@ -69,6 +69,7 @@
     <h2>LOG</h2>
     <pre id="log"></pre>
     <p class="tribute">for David Lynch</p>
+    <p class="tribute" style="margin-top:6px">Yasmine, the Arabic form of Jasmine: a nod to fakemink</p>
     <p class="credits">Map and places: &copy; OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia (CC BY-SA). Routing: routing.openstreetmap.de.</p>
   </div>
 </aside>
