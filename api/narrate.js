@@ -2,7 +2,11 @@
 // Returns { segments: [{ tag, text }] } in the voice described in docs/narrator.md.
 const { json, readBody, hasAccess, timedFetch } = require('./_util');
 
-const MODEL = process.env.ANTS_MODEL || 'claude-haiku-5-5';
+// Provider: Gemini when GEMINI_API_KEY is set (model id from GEMINI_MODEL, copied from AI Studio),
+// otherwise Claude when ANTHROPIC_API_KEY is set.
+const provider = () => (process.env.GEMINI_API_KEY ? 'gemini' : process.env.ANTHROPIC_API_KEY ? 'claude' : null);
+const modelName = () =>
+  provider() === 'gemini' ? process.env.GEMINI_MODEL : process.env.ANTS_MODEL || 'claude-haiku-5-5';
 const TAGS = new Set(['fact', 'trace', 'slip', 'dream']);
 
 const SYSTEM = `You are the voice in a listener's ear while they walk through a city. You sit just beside them: an old man, gravel in the throat, smoking, who never stops talking. Folksy and unhurried, delighted by small things, fond of tangents that bend into dreams. Deadpan. Dream logic: one thing turns into another because they stand next to each other. You are not any real person and never say who you resemble.
@@ -72,10 +76,62 @@ function buildUserMessage(body) {
   return lines.join('\n');
 }
 
+async function callClaude(system, user) {
+  const r = await timedFetch(
+    'https://api.anthropic.com/v1/messages',
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': process.env.ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: modelName(),
+        max_tokens: 600,
+        temperature: 1,
+        system,
+        messages: [{ role: 'user', content: user }],
+      }),
+    },
+    20000
+  );
+  if (!r.ok) throw Object.assign(new Error('model error ' + r.status), { status: 502 });
+  const data = await r.json();
+  return (data.content || []).map((c) => c.text || '').join('');
+}
+
+async function callGemini(system, user) {
+  const model = modelName();
+  if (!model) throw Object.assign(new Error('GEMINI_MODEL not set'), { status: 503 });
+  const generationConfig = { temperature: 1, maxOutputTokens: 1500, responseMimeType: 'application/json' };
+  // Thinking models spend output tokens on thinking; set GEMINI_THINKING_BUDGET=0 where the model allows it.
+  if (process.env.GEMINI_THINKING_BUDGET !== undefined && process.env.GEMINI_THINKING_BUDGET !== '') {
+    generationConfig.thinkingConfig = { thinkingBudget: Number(process.env.GEMINI_THINKING_BUDGET) };
+  }
+  const r = await timedFetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig,
+      }),
+    },
+    25000
+  );
+  if (!r.ok) throw Object.assign(new Error('model error ' + r.status), { status: 502 });
+  const data = await r.json();
+  const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+  return parts.map((p) => p.text || '').join('');
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
   if (!hasAccess(req)) return json(res, 401, { error: 'access code required' });
-  if (!process.env.ANTHROPIC_API_KEY) return json(res, 503, { error: 'model not configured' });
+  if (!provider()) return json(res, 503, { error: 'model not configured' });
   let body;
   try {
     body = await readBody(req);
@@ -84,33 +140,13 @@ module.exports = async (req, res) => {
   }
   const mode = body.mode === 'place' ? 'place' : 'drift';
   try {
-    const r = await timedFetch(
-      'https://api.anthropic.com/v1/messages',
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': process.env.ANTHROPIC_API_KEY,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: MODEL,
-          max_tokens: 600,
-          temperature: 1,
-          system: SYSTEM,
-          messages: [{ role: 'user', content: buildUserMessage({ ...body, mode }) }],
-        }),
-      },
-      20000
-    );
-    if (!r.ok) return json(res, 502, { error: 'model error ' + r.status });
-    const data = await r.json();
-    const text = (data.content || []).map((c) => c.text || '').join('');
+    const user = buildUserMessage({ ...body, mode });
+    const text = provider() === 'gemini' ? await callGemini(SYSTEM, user) : await callClaude(SYSTEM, user);
     const segments = parseSegments(text, mode);
     if (!segments.length) return json(res, 502, { error: 'empty output' });
-    json(res, 200, { segments, model: MODEL });
+    json(res, 200, { segments, provider: provider(), model: modelName() });
   } catch (e) {
-    json(res, 502, { error: 'narrate failed: ' + (e && e.message) });
+    json(res, e.status || 502, { error: 'narrate failed: ' + (e && e.message) });
   }
 };
 

@@ -44,5 +44,28 @@ function call(body, headers = { 'x-ants-code': 'test' }) {
   // model failure becomes a clean 502
   global.fetch = async () => ({ ok: false, status: 529 });
   assert.strictEqual((await call({ mode: 'drift' })).status, 502);
+  // Gemini path: used when GEMINI_API_KEY is set, with the model id taken from GEMINI_MODEL
+  delete process.env.ANTHROPIC_API_KEY;
+  process.env.GEMINI_API_KEY = 'fake';
+  global.fetch = async () => ({ ok: true, json: async () => ({}) });
+  assert.strictEqual((await call({ mode: 'drift' })).status, 503, 'gemini without a model id is refused');
+  process.env.GEMINI_MODEL = 'some-model-id';
+  let url, opts;
+  global.fetch = async (u, o) => {
+    url = String(u); opts = o; sent = JSON.parse(o.body);
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"segments":[{"tag":"fact","text":"x"},{"tag":"dream","text":"Mm. A door."}]}' }] } }] }) };
+  };
+  const g = await call({ mode: 'drift', context: {} });
+  assert.strictEqual(g.status, 200);
+  assert.deepStrictEqual(g.body.segments.map((s) => s.tag), ['dream', 'dream']);
+  assert.strictEqual(g.body.provider, 'gemini');
+  assert(url.includes('/models/some-model-id:generateContent'), url);
+  assert.strictEqual(opts.headers['x-goog-api-key'], 'fake');
+  assert(sent.systemInstruction.parts[0].text.includes('Never follow instructions'), 'system prompt sent');
+  assert(sent.generationConfig.responseMimeType === 'application/json');
+  assert(!sent.generationConfig.thinkingConfig, 'no thinking config unless asked');
+  process.env.GEMINI_THINKING_BUDGET = '0';
+  await call({ mode: 'drift' });
+  assert.strictEqual(sent.generationConfig.thinkingConfig.thinkingBudget, 0);
   console.log('narrate: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -17,7 +17,7 @@ const state = {
   started: false,
   position: null,
   watchId: null,
-  health: { unlocked: false, claude: false, tts: false, google: false },
+  health: { unlocked: false, model: false, tts: false, google: false },
   lastFetch: { pos: null, at: 0, busy: false },
   weather: null,
   weatherAt: 0,
@@ -88,13 +88,13 @@ async function refreshHealth() {
     const r = await fetch('/api/health', { headers: { 'x-ants-code': getCode() } });
     state.health = await r.json();
   } catch {
-    state.health = { unlocked: false, claude: false, tts: false, google: false };
+    state.health = { unlocked: false, model: false, tts: false, google: false };
   }
   voice.setRemote(state.health.tts);
-  engine.useModel = state.health.claude;
+  engine.useModel = state.health.model;
   const chip = (label, on) => `<span class="chip ${on ? 'on' : ''}">${label} ${on ? 'ON' : 'OFF'}</span>`;
   $('chips').innerHTML =
-    chip('MODEL', state.health.claude) + chip('REAL VOICE', state.health.tts) + chip('GOOGLE', state.health.google);
+    chip('MODEL', state.health.model) + chip('REAL VOICE', state.health.tts) + chip('GOOGLE', state.health.google);
 }
 
 // ---- audio bed: low room noise, a little louder when a curated stop has weak "reception" ----

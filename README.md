@@ -34,7 +34,8 @@ Without any of these the page still works: it talks from curated lines, the plac
 | Variable | Switches on |
 |---|---|
 | `ANTS_ACCESS_CODE` | Required for everything below. The paid endpoints are public URLs, so they check this code (typed into SETTINGS on the page). Unset = all paid features off. |
-| `ANTHROPIC_API_KEY` | `/api/narrate`: Claude writes the rambling and the talk about places. `ANTS_MODEL` overrides the model (default `claude-haiku-5-5`). |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | `/api/narrate` with Gemini. `GEMINI_MODEL` is the exact model id copied from Google AI Studio (not guessed here). Optional `GEMINI_THINKING_BUDGET=0` if the model allows turning thinking off, so it doesn't eat the output budget. |
+| `ANTHROPIC_API_KEY` | `/api/narrate` with Claude instead, used only when no Gemini key is set. `ANTS_MODEL` overrides the model (default `claude-haiku-5-5`). |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `/api/speak`: a designed voice instead of the browser's. |
 | `GOOGLE_PLACES_API_KEY` | Other people's Google reviews near you (SETTINGS checkbox, off by default). Check Google's terms first; nothing is stored. |
 
