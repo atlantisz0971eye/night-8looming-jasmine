@@ -23,6 +23,13 @@ const C = {
 
 const byClass = (...cls) => ['in', ['get', 'class'], ['literal', cls]];
 
+// POI classes worth drawing, in three groups. Anything else (gates, bins, bollards, parking, ATMs, offices...) is hidden.
+const LANDMARK = ['railway', 'museum', 'castle', 'monument', 'theatre', 'cinema', 'library', 'place_of_worship', 'art_gallery', 'town_hall', 'information', 'cemetery', 'garden', 'zoo', 'attraction', 'stadium', 'lodging'];
+const FOOD = ['restaurant', 'cafe', 'bar', 'beer', 'pub', 'fast_food', 'ice_cream', 'bakery'];
+const SHOP = ['shop', 'grocery', 'clothing_store', 'butcher', 'alcohol_shop', 'bicycle', 'music', 'bookstore', 'florist', 'record'];
+const ALL_POI = [...LANDMARK, ...FOOD, ...SHOP];
+const poiFilter = (list) => ['in', ['get', 'class'], ['literal', list]];
+
 // Layers follow the OpenMapTiles schema that OpenFreeMap serves.
 function baseLayers() {
   return [
@@ -120,6 +127,38 @@ function baseLayers() {
       },
       paint: { 'text-color': C.neon, 'text-halo-color': C.black, 'text-halo-width': 2, 'text-opacity': 0.85 },
     },
+
+    // landmarks and places from the tiles' POI layer, with the noise (gates, bins, bike racks, bollards) left out
+    {
+      id: 'poi-dot', type: 'circle', source: 'omt', 'source-layer': 'poi', minzoom: 14,
+      filter: ['all', ['has', 'name'], poiFilter(ALL_POI)],
+      paint: {
+        'circle-color': ['case', poiFilter(LANDMARK), C.neon, poiFilter(FOOD), C.major, C.cream],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, ['case', poiFilter(LANDMARK), 3.5, 2], 17, ['case', poiFilter(LANDMARK), 7, 4.5]],
+        'circle-stroke-color': C.black,
+        'circle-stroke-width': 1.5,
+        'circle-opacity': ['case', poiFilter(LANDMARK), 1, 0.85],
+      },
+    },
+    {
+      id: 'poi-label', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 14,
+      filter: ['all', ['has', 'name'], poiFilter(ALL_POI), ['any', poiFilter(LANDMARK), ['>=', ['zoom'], 16]]],
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 14, 10, 17, 12],
+        'text-offset': [0, 0.9],
+        'text-anchor': 'top',
+        'text-max-width': 8,
+        'text-optional': true,
+        'symbol-sort-key': ['get', 'rank'],
+      },
+      paint: {
+        'text-color': ['case', poiFilter(LANDMARK), C.neon, poiFilter(FOOD), '#ff6b73', C.cream],
+        'text-halo-color': C.black,
+        'text-halo-width': 1.8,
+      },
+    },
   ];
 }
 
@@ -133,7 +172,7 @@ function lineBounds(line) {
 
 const empty = { type: 'FeatureCollection', features: [] };
 
-export function createTrailMap({ container, line, stops, places, onStopTap }) {
+export function createTrailMap({ container, line, stops, onStopTap }) {
   if (!window.maplibregl) throw new Error('MapLibre did not load');
   const gl = window.maplibregl;
   const [[w, s], [e, n]] = lineBounds(line);
@@ -172,14 +211,8 @@ export function createTrailMap({ container, line, stops, places, onStopTap }) {
     'bottom-right'
   );
 
-  const placePoints = {
-    type: 'FeatureCollection',
-    features: places.map((p) => ({ type: 'Feature', properties: { name: p.name, kind: p.kind }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })),
-  };
-
   map.on('load', () => {
     map.addSource('line', { type: 'geojson', data: line });
-    map.addSource('places', { type: 'geojson', data: placePoints });
     map.addLayer({
       id: 'route-glow', type: 'line', source: 'line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -194,18 +227,6 @@ export function createTrailMap({ container, line, stops, places, onStopTap }) {
       id: 'route', type: 'line', source: 'line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': C.neon, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 17, 6] },
-    });
-    map.addLayer({
-      id: 'places', type: 'circle', source: 'places', minzoom: 14.5,
-      paint: { 'circle-radius': 3.5, 'circle-color': C.cream, 'circle-opacity': 0.8, 'circle-stroke-color': C.black, 'circle-stroke-width': 1.5 },
-    });
-    map.addLayer({
-      id: 'place-labels', type: 'symbol', source: 'places', minzoom: 16.3,
-      layout: {
-        'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11,
-        'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-optional': true,
-      },
-      paint: { 'text-color': C.cream, 'text-halo-color': C.black, 'text-halo-width': 1.5 },
     });
   });
 

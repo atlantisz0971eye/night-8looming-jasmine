@@ -367,7 +367,6 @@ function setupMap() {
       container: 'map',
       line: state.line,
       stops,
-      places: state.snapshot.filter((p) => !SKIP_KINDS.test(p.kind) && !/nursery|school|academy/i.test(p.name)),
       onStopTap: (stop) => log(`stop ${stop.id}: ${stop.name}`),
     });
     state.trailMap.map.on('dragstart', () => (state.follow = false));
