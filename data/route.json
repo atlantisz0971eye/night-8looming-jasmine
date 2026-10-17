@@ -1,0 +1,73 @@
+{
+  "name": "Acton to White City",
+  "city": "London",
+  "language": "en",
+  "approx_length_km": 2.6,
+  "approx_walk_minutes": 32,
+  "direction": "west to east",
+  "stops": [
+    {
+      "id": "01-acton-central",
+      "name": "Acton Central / Churchfield Road",
+      "lat": 51.5087,
+      "lon": -0.2630,
+      "radius_m": 80,
+      "wikipedia": ["Acton Central railway station", "Churchfield Road"]
+    },
+    {
+      "id": "02-acton-town-hall",
+      "name": "Acton Town Hall",
+      "lat": 51.5063,
+      "lon": -0.2677,
+      "radius_m": 80,
+      "optional": true,
+      "wikipedia": ["Acton Town Hall", "Municipal Borough of Acton"]
+    },
+    {
+      "id": "03-acton-vale",
+      "name": "Acton Vale",
+      "lat": 51.5110,
+      "lon": -0.2580,
+      "radius_m": 100,
+      "wikipedia": ["Acton Vale, London"]
+    },
+    {
+      "id": "04-schools",
+      "name": "King Fahad Academy / Barbara Speake Stage School",
+      "lat": 51.5119,
+      "lon": -0.2519,
+      "radius_m": 100,
+      "wikipedia": ["King Fahad Academy", "Barbara Speake Stage School"]
+    },
+    {
+      "id": "05-st-thomas",
+      "name": "St Thomas Cathedral, Acton",
+      "lat": 51.5084,
+      "lon": -0.2459,
+      "radius_m": 80,
+      "wikipedia": ["St Thomas Cathedral, Acton"]
+    },
+    {
+      "id": "06-wormholt",
+      "name": "Wormholt Park / Cleverly estate",
+      "lat": 51.5102,
+      "lon": -0.2376,
+      "radius_m": 120,
+      "wikipedia": ["Wormholt Park", "Cleverly estate"]
+    },
+    {
+      "id": "07-white-city",
+      "name": "White City / Television Centre",
+      "lat": 51.5099,
+      "lon": -0.2263,
+      "radius_m": 150,
+      "wikipedia": [
+        "White City, London",
+        "Television Centre, London",
+        "Franco-British Exhibition",
+        "Japan–British Exhibition",
+        "2001 BBC bombing"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "id": "04-schools",
+  "name": "King Fahad Academy / Barbara Speake Stage School",
+  "lat": 51.5119,
+  "lon": -0.2519,
+  "radius_m": 100,
+  "sources": [
+    {
+      "title": "King Fahad Academy",
+      "url": "https://en.wikipedia.org/wiki/King_Fahad_Academy",
+      "revid": 1372603645,
+      "wikidata": "Q6411556",
+      "coordinates": {
+        "lat": 51.511928,
+        "lon": -0.25189,
+        "primary": "",
+        "globe": "earth"
+      },
+      "extract": "King Fahad Academy (KFA; Arabic: أكاديمية الملك فهد بلندن) was a private school in Acton in the London Borough of Ealing that provided an Islamic-based education for children aged from 3 to 18. The school was on the former site of the Faraday High School (closed in 1984).\nIt was a registered charity under English law, and the chairman of the board of trustees was Khalid bin Bandar Al Saud (born 1977). The school was founded in September 1985 under the authority of King Fahad Bin Abd Al-Aziz Al-Saud and catered to the children of Saudi diplomats, Arab Muslims, and the local community in London.\nIn February 2007, the school was featured on BBC's Newsnight programme. The school's director, Dr. Sumaya Aluyusuf, defended the use of Saudi textbooks describing religions other than Islam as \"worthless\" and comparing their adherents to pigs and monkeys. The books were later edited, and the controversial descriptions removed as they were found to not adhere to Islamic beliefs of equality and peace.\nThe school was financially supported by the Kingdom of Saudi Arabia since its inception. Due to a lack of funding, the school closed at the end of the academic year 2022/23 as alternate funding was not established.  Despite pushback from the Director General, the news regarding the closure was announced internally to staff on Tuesday 2 May 2023, and to parents by the trustees of the school on Friday 5 May 2023.\n\n\nSee also\n\nList of schools in Ealing\nBritish International School of Jeddah\nList of things named after Saudi kings\n\n\nReferences\n\n\nExternal links\nOfficial website\nOfficial website (in Arabic)\nOfsted: King Fahad Academy\nEdubase: King Fahad Academy[link removed]",
+      "license": "CC BY-SA 4.0 (Wikipedia contributors)",
+      "wikidata_description": {
+        "label": "King Fahad Academy",
+        "description": "school in Ealing, UK"
+      }
+    },
+    {
+      "title": "Barbara Speake Stage School",
+      "url": "https://en.wikipedia.org/wiki/Barbara_Speake_Stage_School",
+      "revid": 1368263993,
+      "wikidata": "Q16983651",
+      "coordinates": {
+        "lat": 51.51234,
+        "lon": -0.25517,
+        "primary": "",
+        "globe": "earth"
+      },
+      "extract": "The Barbara Speake Stage School was an independent performing arts school in London, England between 1945 and 2020. It was initially set up as a dancing school by the founding principal Barbara Speake, opening on 10 February 1945. Located in East Acton, the school was fee-paying but non-selective in its admissions. The school closed in 2020.\n\n\nHistory\nIn 1961, June Collins (mother of drummer/singer Phil Collins) joined forces with Barbara Speake to become the school's agent. Collins supplied the entertainment industry with children for every major production in the West End, TV and Theatre. Due to the success of both the agency and dancing school, in 1963 the decision was made to turn their successes in to a full-time educational establishment for the performing arts. Collins discovered Jack Wild playing football and decided that he was a child with potential, and persuaded his family to let him attend the full-time school. Wild went on to receive an Academy Award nomination for his portrayal of \"The Artful Dodger\" in Oliver! Collins died in November 2011.\nBarbara Speake was appointed a Member of the Order of the British Empire (MBE) in the 2007 New Year Honours, for services to drama in London.\nThe School received an Inadequate Ofsted rating at its last inspection (30 April 2019). The decline from a Satisfactory rating began with an emergency inspection on 4 July 2014 which found that the welfare, health and safety of pupils was at risk following the installation of CCTV without appropriate changing facilities being provided. The inspection found that there were no changing facilities for female pupils.\n\n\nAlumni\n\nAml Ameen (born 1985), actor\nAmma Asante, screenwriter, film director and former actress\nRachel Brennock actress, singer and songwriter\nNaomi Campbell, model\nKeith Chegwin, child actor and TV presenter\nJulie Dawn Cole, actress\nPhil Collins, Genesis member and solo artist, music producer, actor (and June Collins' son)\nBrian Conley, comedian, actor, singer and TV presenter\nAlison Dowling, actress\nMichelle Gayle, actress and singer\nKim Goody, actress and singer\nDenise Gyngell, singer, member of the 1980s pop group Tight Fit\nGrange Hill cast members Lindy Brill (Cathy), Paul McCarthy (Tommy), Mark Baxter (Duane), Mark Savage (Gripper), Gary Love (Jimmy), Ian Congdon-Lee (Ted), Darren Cudjoe (Clarke)\nDemi Holborn (born 1992), singer\nKeith Jayne, actor\nKwame Kwei-Armah, actor and playwright\nLindy Layton, lead vocalist of Beats International and 1989 number one single Dub Be Good to Me\nAngie Le Mar, comedian\nSylvestra Le Touzel, actress\nPaul J. Medford, actor\nDavid Parfitt, film producer\nJeff Stevenson, comedian\nSara Sugarman, writer, director, and actress\nMark Summers, casting director\nJack Wild, child actor \nKedar Williams-Stirling (born 1994), actor\n\n\nReferences\n\n\nExternal links\n\"Miss Barbara Speake, MBE...\" Official website. Barbara Speake Stage School. Archived from the original on 8 February 2012. Retrieved 27 November 2020. - Official biography of Barbara Speake",
+      "license": "CC BY-SA 4.0 (Wikipedia contributors)",
+      "wikidata_description": {
+        "label": "Barbara Speake Stage School",
+        "description": "independent school in Acton, London"
+      }
+    }
+  ],
+  "verified": false
+}

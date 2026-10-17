@@ -1,0 +1,28 @@
+{
+  "id": "03-acton-vale",
+  "name": "Acton Vale",
+  "lat": 51.511,
+  "lon": -0.258,
+  "radius_m": 100,
+  "sources": [
+    {
+      "title": "Acton Vale, London",
+      "url": "https://en.wikipedia.org/wiki/Acton_Vale,_London",
+      "revid": 1358059465,
+      "wikidata": "Q4677695",
+      "coordinates": {
+        "lat": 51.511,
+        "lon": -0.258,
+        "primary": "",
+        "globe": "earth"
+      },
+      "extract": "Acton Vale is a district in London, England. It lies between Acton to the west, and Shepherd's Bush to the east.\nIn 1897, it referred to the stretch of the Uxbridge Road between Acton High Street (starting at the railway bridge) and Askew Road. In 1908, it referred to the stretch of the Uxbridge Road between Acton High Street (starting at the railway bridge) and Larden Road\n\n\nReferences",
+      "license": "CC BY-SA 4.0 (Wikipedia contributors)",
+      "wikidata_description": {
+        "label": "Acton Vale",
+        "description": "area in the London Borough of Ealing, United Kingdom"
+      }
+    }
+  ],
+  "verified": false
+}
