@@ -198,7 +198,15 @@ export class Voice {
         headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
         body: JSON.stringify({ text: seg.text, tag: seg.tag }),
       })
-        .then((r) => (r.ok ? r.blob() : null))
+        .then((r) => {
+          if (r.ok) return r.blob();
+          // say why the real voice is not being used, at most once in a while
+          if (Date.now() - (this.lastSpeakWarn || 0) > 20000) {
+            this.lastSpeakWarn = Date.now();
+            r.json().then((j) => this.onWarn(`real voice refused (${r.status}): ${j.error || ''}`)).catch(() => this.onWarn(`real voice refused (${r.status})`));
+          }
+          return null;
+        })
         .then((b) => (b ? URL.createObjectURL(b) : null))
         .catch(() => null);
     }

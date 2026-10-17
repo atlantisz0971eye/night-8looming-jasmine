@@ -56,13 +56,13 @@ Without any of these the page still works: it talks from the curated lines and `
 | `DEEPSEEK_API_KEY` | `/api/narrate` with DeepSeek. `DEEPSEEK_MODEL` overrides the model (default `deepseek-chat`). |
 | `ANTHROPIC_API_KEY` | `/api/narrate` with Claude. `ANTS_MODEL` overrides the model (default `claude-haiku-5-5`). |
 | `NARRATE_PROVIDER` | Optional: `gemini`, `deepseek` or `claude` to pick which goes first. Otherwise Gemini, then DeepSeek, then Claude, whichever are configured. If one fails the next is tried. |
-| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `/api/speak`: a designed voice, used before the free one when set. |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `/api/speak`: a designed voice instead of the phone's. `ELEVENLABS_MODEL` overrides the model (default `eleven_v4_turbo`; `eleven_turbo_v2_5` is deprecated). |
 
 Voice: the browser's own voices, tuned in `web/voice.js` (pitch down, short phrases, breaths). Kokoro (an open-source voice model) is still in the code but only loads with `?lab=1` in the URL, because running a model on a phone makes the page lag. ElevenLabs works through `/api/speak` if keys are set.
 
 Compare models on the same scenarios (keys from the environment): `GEMINI_API_KEY=... GEMINI_MODEL=... DEEPSEEK_API_KEY=... node scripts/compare_models.js`
 
-Checks: `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_heat.mjs` (the heat maths).
+Checks: `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_heat.mjs` (the heat maths), `node scripts/test_speak.js` (the voice endpoint against a stub).
 
 `python3 -I scripts/check_segments.py` validates the segment files against the fact packs.
 
