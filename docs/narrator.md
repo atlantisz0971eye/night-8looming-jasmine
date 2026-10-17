@@ -61,3 +61,16 @@ Every sentence is one of three kinds. The model must output them tagged, so the 
 3. No dream or slip touches a sensitive subject (see rule above).
 4. Read aloud, it is under about 35 seconds.
 5. You listen to it on the route and it sounds like this guide, not like an audio tour.
+
+## v2, 2026-10-17: the voice that never stops
+
+The guide is now also a companion: an old man beside you, gravel in the throat, smoking, who talks the whole walk. Inspired by talking tools in games (the gun in Cyberpunk 2077, the weapons in High on Life): it comments on everything and goes quiet only when you tell it to. It is a designed voice, not a copy of any real person's voice.
+
+Changes to the rules above:
+
+- New tag `trace`: what somebody else wrote about a place (a review, later a note left by another listener). Always attributed ("somebody wrote"), never named, never a claim of fact. Personal details and abusive reviews are dropped.
+- Three kinds of talk, in priority order: curated stop segments (`data/segments`, written by hand, facts checked), then talk about a nearby real place (OpenStreetMap, Wikipedia, optionally Google reviews), then drift: rambling with no new data, only `slip` and `dream`.
+- Drift must never use `fact` or `trace`. The server turns any it produces into `dream`.
+- Everything from outside (place data, reviews) is untrusted text and is passed to the model as data. The model is told never to follow instructions found in it.
+- Never use `slip` or `dream` on a real death, attack, injury or named living person. Places where children or patients are the point (schools, nurseries, clinics) are not talked about.
+- Without a model key the page uses `web/fallback.js`, a crude recombination of prewritten lines, so the voice still never goes quiet.

@@ -1,0 +1,577 @@
+{
+ "source": "OpenStreetMap contributors (ODbL)",
+ "fetched": "2026-10-17",
+ "places": [
+  {
+   "source": "osm",
+   "name": "Buttercups Day Nursery",
+   "kind": "kindergarten",
+   "lat": 51.5082909,
+   "lon": -0.245741,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "The Rocket",
+   "kind": "pub",
+   "lat": 51.5087219,
+   "lon": -0.2639648,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Super Wash",
+   "kind": "dry cleaning",
+   "lat": 51.5094354,
+   "lon": -0.2370717,
+   "facts": [
+    "opening hours: Mo-Su 08:00-20:00"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Helios",
+   "kind": "artwork",
+   "lat": 51.5099765,
+   "lon": -0.2261791,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Maples Nursery School and Children's Centre",
+   "kind": "kindergarten",
+   "lat": 51.5089534,
+   "lon": -0.261392,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "The Station House",
+   "kind": "pub",
+   "lat": 51.5087338,
+   "lon": -0.2631006,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Anokha",
+   "kind": "restaurant",
+   "lat": 51.5087112,
+   "lon": -0.2641378,
+   "facts": [
+    "cuisine: indian"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Station Cafe",
+   "kind": "cafe",
+   "lat": 51.5090002,
+   "lon": -0.2633275,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Bicycle Repair Station",
+   "kind": "bicycle",
+   "lat": 51.5090715,
+   "lon": -0.2628648,
+   "facts": [
+    "opening hours: Mo-Sa 09:00-18:00"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Hopper Coffee",
+   "kind": "cafe",
+   "lat": 51.5088553,
+   "lon": -0.2628601,
+   "facts": [
+    "cuisine: coffee_shop, sandwich, tea",
+    "opening hours: Mo-Sa 07:00-16:00; Su 08:00-16:00"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Parkview Centre for Health and Wellbeing",
+   "kind": "doctors",
+   "lat": 51.5112128,
+   "lon": -0.2353006,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Kricket",
+   "kind": "restaurant",
+   "lat": 51.5106092,
+   "lon": -0.2255364,
+   "facts": [
+    "cuisine: indian"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "The Black Farmer",
+   "kind": "restaurant",
+   "lat": 51.5107186,
+   "lon": -0.2253317,
+   "facts": [
+    "cuisine: sandwich"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "William Hill",
+   "kind": "bookmaker",
+   "lat": 51.5111331,
+   "lon": -0.2345474,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Pawlos Barbers",
+   "kind": "hairdresser",
+   "lat": 51.5112055,
+   "lon": -0.2345572,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Hamlins Pharmacy",
+   "kind": "pharmacy",
+   "lat": 51.5112658,
+   "lon": -0.2345627,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Londis",
+   "kind": "supermarket",
+   "lat": 51.509612,
+   "lon": -0.2373857,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Queens Tavern",
+   "kind": "pub",
+   "lat": 51.5104553,
+   "lon": -0.230398,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "CSM Food & Wine Shop",
+   "kind": "convenience",
+   "lat": 51.5102453,
+   "lon": -0.2307948,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Pestle & Mortar Pharmacy",
+   "kind": "pharmacy",
+   "lat": 51.5102552,
+   "lon": -0.2306738,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Wash Launderette 2.0",
+   "kind": "laundry",
+   "lat": 51.5102619,
+   "lon": -0.230552,
+   "facts": [
+    "opening hours: Mo-Su 06:00-22:00"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Fish & grill",
+   "kind": "fast food",
+   "lat": 51.5102697,
+   "lon": -0.2304444,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "The Allis",
+   "kind": "restaurant",
+   "lat": 51.5106088,
+   "lon": -0.2263261,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Electric Cinema",
+   "kind": "cinema",
+   "lat": 51.5104293,
+   "lon": -0.2259926,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Kin Pizza",
+   "kind": "restaurant",
+   "lat": 51.5107727,
+   "lon": -0.2262357,
+   "facts": [
+    "cuisine: pizza, detroit_steel-pan, american",
+    "opening hours: Tu-We 12:00-20:00",
+    "description: Detroit Steel-Pan Pizza Restaurant, offering lunch and dinner dine-in and take away pizza. Indoor, outdoor and private seating areas available. Also available for event space hire and catering."
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "James Radclyffe Earl memorial",
+   "kind": "monument",
+   "lat": 51.5091328,
+   "lon": -0.2601706,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Nara Simone Medispa",
+   "kind": "beauty",
+   "lat": 51.5090154,
+   "lon": -0.2631971,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Arthur Razor",
+   "kind": "hairdresser",
+   "lat": 51.5089762,
+   "lon": -0.2636189,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Cloudy Vape",
+   "kind": "e-cigarette",
+   "lat": 51.5087022,
+   "lon": -0.2642328,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Paint",
+   "kind": "paint",
+   "lat": 51.508693,
+   "lon": -0.2643297,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Best Central Kebab & Fish",
+   "kind": "fast food",
+   "lat": 51.508684,
+   "lon": -0.2644246,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "KAVE",
+   "kind": "cafe",
+   "lat": 51.508651,
+   "lon": -0.2647721,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Alesso",
+   "kind": "interior decoration",
+   "lat": 51.5089101,
+   "lon": -0.2642947,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Pearls Dry Cleaners",
+   "kind": "dry cleaning",
+   "lat": 51.5089177,
+   "lon": -0.2642169,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Churchfield Food Store",
+   "kind": "cafe",
+   "lat": 51.5089252,
+   "lon": -0.2641392,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Bathroom One",
+   "kind": "bathroom",
+   "lat": 51.5089436,
+   "lon": -0.2639501,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Betfred",
+   "kind": "bookmaker",
+   "lat": 51.5089026,
+   "lon": -0.2643721,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Jewson",
+   "kind": "trade",
+   "lat": 51.5080735,
+   "lon": -0.2633011,
+   "facts": [
+    "opening hours: Mo-Fr 07:30-17:00; Sa 08:00-12:00"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "The Broadcast",
+   "kind": "pub",
+   "lat": 51.509913,
+   "lon": -0.2247588,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Hammersmith Park",
+   "kind": "park",
+   "lat": 51.5102941,
+   "lon": -0.2283516,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "MATRADE Loftus Road Stadium",
+   "kind": "stadium",
+   "lat": 51.5093617,
+   "lon": -0.2321235,
+   "facts": [
+    "dated: 1904"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Wormholt Park",
+   "kind": "park",
+   "lat": 51.5108322,
+   "lon": -0.2372902,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Acton Park",
+   "kind": "park",
+   "lat": 51.5079932,
+   "lon": -0.2598318,
+   "facts": [
+    "opening hours: Mo-Su 08:00-dusk",
+    "dated: 1888"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Trinity Way Open Space",
+   "kind": "park",
+   "lat": 51.5109056,
+   "lon": -0.2487647,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Powerleague Shepherds Bush",
+   "kind": "sports centre",
+   "lat": 51.5111542,
+   "lon": -0.2286017,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Woodlane Community Centre",
+   "kind": "community centre",
+   "lat": 51.5109802,
+   "lon": -0.2269879,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Putt in the Park Acton",
+   "kind": "miniature golf",
+   "lat": 51.5085103,
+   "lon": -0.2607317,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Jack Tizard School",
+   "kind": "school",
+   "lat": 51.5094895,
+   "lon": -0.233615,
+   "facts": [
+    "description: A day school for pupils aged 2-19 years with a range of severe learning difficulties (SLD)"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Endo at the Rotunda",
+   "kind": "restaurant",
+   "lat": 51.5102863,
+   "lon": -0.226085,
+   "facts": [
+    "cuisine: japanese",
+    "opening hours: Tu-Sa 18:00-23:30"
+   ],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "ie:music",
+   "kind": "studio",
+   "lat": 51.5089083,
+   "lon": -0.227703,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Club des Sports",
+   "kind": "pitch",
+   "lat": 51.5109971,
+   "lon": -0.2559554,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "East Acton Primary School",
+   "kind": "school",
+   "lat": 51.5115064,
+   "lon": -0.2559569,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "The Queens Hostel",
+   "kind": "hostel",
+   "lat": 51.5104205,
+   "lon": -0.2303441,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Sainsbury's Local",
+   "kind": "convenience",
+   "lat": 51.5106321,
+   "lon": -0.2352432,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "White City Adventure Playground",
+   "kind": "playground",
+   "lat": 51.5113917,
+   "lon": -0.2319327,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Randolf Beresford Early Years Centre",
+   "kind": "school",
+   "lat": 51.5107381,
+   "lon": -0.2325022,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "TC3",
+   "kind": "studio",
+   "lat": 51.5094864,
+   "lon": -0.2259423,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "TC2",
+   "kind": "studio",
+   "lat": 51.5096227,
+   "lon": -0.225553,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "TC1",
+   "kind": "studio",
+   "lat": 51.509859,
+   "lon": -0.2253351,
+   "facts": [],
+   "reviews": []
+  },
+  {
+   "source": "osm",
+   "name": "Ark Byron Primary Academy",
+   "kind": "school",
+   "lat": 51.5072213,
+   "lon": -0.2626778,
+   "facts": [],
+   "reviews": []
+  }
+ ]
+}

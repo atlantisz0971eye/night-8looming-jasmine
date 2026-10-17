@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TAGS = {"fact", "slip", "dream"}
+TAGS = {"fact", "trace", "slip", "dream"}
 MIN_WORDS, MAX_WORDS = 40, 90
 WORDS_PER_SECOND = 2.5  # slow, calm delivery
 MAX_SECONDS = 35

@@ -23,7 +23,22 @@ Plain HTML and JS, no build step. Press Start, then use "Walk here" on a stop to
 
 Phones only give GPS to pages served over HTTPS (localhost is the exception), so testing on the route needs a public HTTPS URL, for example a static deploy.
 
-Deployed at https://ants-prototype.vercel.app (Vercel project `ants-prototype`, team alexzhaos-projects). The deploy folder `deploy/` is git-ignored: it holds `web/`, `data/route.json`, `data/segments/` with the `support` quotes stripped, and a `vercel.json` that redirects `/` to `/web/` and sends `noindex`. Refresh it by copying those files in, then `cd deploy && npx vercel deploy --prod --yes`.
+Deployed at https://ants-prototype.vercel.app (Vercel project `ants-prototype`, team alexzhaos-projects). `scripts/build_deploy.sh` assembles the git-ignored `deploy/` folder (page, `api/` functions, route, segments without `support` quotes, places snapshot, `vercel.json`); then `cd deploy && npx vercel deploy --prod --yes`.
+
+Local run with the API: `ANTS_ACCESS_CODE=test node scripts/dev_server.js` (same URL as above).
+
+### Optional services (set as Vercel environment variables, never committed)
+
+Without any of these the page still works: it talks from curated lines, the places snapshot, and `web/fallback.js`.
+
+| Variable | Switches on |
+|---|---|
+| `ANTS_ACCESS_CODE` | Required for everything below. The paid endpoints are public URLs, so they check this code (typed into SETTINGS on the page). Unset = all paid features off. |
+| `ANTHROPIC_API_KEY` | `/api/narrate`: Claude writes the rambling and the talk about places. `ANTS_MODEL` overrides the model (default `claude-haiku-5-5`). |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `/api/speak`: a designed voice instead of the browser's. |
+| `GOOGLE_PLACES_API_KEY` | Other people's Google reviews near you (SETTINGS checkbox, off by default). Check Google's terms first; nothing is stored. |
+
+Places: `python3 -I scripts/fetch_places.py` refreshes `data/places.json` (OpenStreetMap, ODbL) when the Overpass servers are up. `node scripts/test_narrate.js` checks the narrate endpoint against a stubbed model.
 
 `python3 -I scripts/check_segments.py` validates the segment files against the fact packs.
 

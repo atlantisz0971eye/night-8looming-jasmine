@@ -1,34 +1,31 @@
-// ANTs prototype: play a stop's tagged segments when the listener enters its radius.
-// Position comes from GPS or from the simulated "walk to" buttons.
+// ANTs: the page. Position in (GPS or faked), a voice that keeps talking out.
+import { Voice, pickVoice } from './voice.js';
+import { Engine } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Voice and sound treatment per tag (see docs/narrator.md).
-const TAG_STYLE = {
-  fact: { rate: 0.92, pitch: 1.0, volume: 1.0, lead_ms: 0, noise_boost: 0 },
-  slip: { rate: 0.85, pitch: 0.9, volume: 1.0, lead_ms: 500, noise_boost: 0.02 },
-  dream: { rate: 0.78, pitch: 0.7, volume: 0.85, lead_ms: 300, noise_boost: 0.05 },
-};
-const GAP_MS = 600;
+const TAG_LABEL = { fact: 'FACT', trace: 'SOMEBODY WROTE', slip: 'SLIP', dream: 'DREAM' };
+const NEAR_RADIUS_M = 120; // how close a place has to be before it gets talked about
+const REFETCH_M = 45; // fetch nearby places again after moving this far
+const REFETCH_MS = 60000;
 
 const state = {
   route: null,
-  segments: {}, // stop id -> segments file
+  segments: {},
+  snapshot: [], // places from data/places.json, for when the live sources are down
   played: new Set(),
-  queue: [],
-  playing: false,
   started: false,
-  position: null, // {lat, lon, accuracy}
+  position: null,
   watchId: null,
-  audio: null, // {ctx, gain}
-  voice: null,
-  token: 0, // bumped on reset to cancel playback
+  health: { unlocked: false, claude: false, tts: false, google: false },
+  lastFetch: { pos: null, at: 0, busy: false },
+  weather: null,
+  weatherAt: 0,
+  audio: null,
 };
 
 function log(msg) {
-  const t = new Date().toLocaleTimeString();
-  $('log').textContent = `${t}  ${msg}\n` + $('log').textContent;
+  $('log').textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + $('log').textContent.slice(0, 4000);
 }
 
 function distanceM(a, b) {
@@ -36,22 +33,71 @@ function distanceM(a, b) {
   const rad = (d) => (d * Math.PI) / 180;
   const dLat = rad(b.lat - a.lat);
   const dLon = rad(b.lon - a.lon);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+
+function timeOfDay() {
+  const h = new Date().getHours();
+  return h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'night';
+}
+
+const WEATHER = [
+  [[0], 'clear'], [[1, 2, 3], 'clouds'], [[45, 48], 'fog'], [[51, 53, 55, 56, 57], 'drizzle'],
+  [[61, 63, 65, 66, 67, 80, 81, 82], 'rain'], [[71, 73, 75, 77, 85, 86], 'snow'], [[95, 96, 99], 'thunder'],
+];
+
+async function refreshWeather(pos) {
+  if (Date.now() - state.weatherAt < 15 * 60000) return;
+  state.weatherAt = Date.now();
+  try {
+    const r = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lon}&current=temperature_2m,weather_code`
+    );
+    const c = (await r.json()).current;
+    const word = (WEATHER.find(([codes]) => codes.includes(c.weather_code)) || [0, 'unsettled'])[1];
+    state.weather = `${word}, ${Math.round(c.temperature_2m)} degrees`;
+    log(`weather: ${state.weather}`);
+  } catch (e) {
+    log('weather unavailable');
+  }
+}
+
+// ---- data ----
 
 async function load() {
   const base = new URL('../data/', import.meta.url);
   state.route = await (await fetch(new URL('route.json', base))).json();
   for (const stop of state.route.stops) {
-    const res = await fetch(new URL(`segments/${stop.id}.json`, base));
-    state.segments[stop.id] = await res.json();
+    state.segments[stop.id] = await (await fetch(new URL(`segments/${stop.id}.json`, base))).json();
+  }
+  try {
+    const r = await fetch(new URL('places.json', base));
+    if (r.ok) state.snapshot = (await r.json()).places || [];
+  } catch {
+    /* no snapshot is fine */
   }
 }
 
-// ---- audio: a quiet noise bed whose level follows the stop's reception ----
+function getCode() {
+  return $('code').value.trim();
+}
+
+async function refreshHealth() {
+  try {
+    const r = await fetch('/api/health', { headers: { 'x-ants-code': getCode() } });
+    state.health = await r.json();
+  } catch {
+    state.health = { unlocked: false, claude: false, tts: false, google: false };
+  }
+  voice.setRemote(state.health.tts);
+  engine.useModel = state.health.claude;
+  const chip = (label, on) => `<span class="chip ${on ? 'on' : ''}">${label} ${on ? 'ON' : 'OFF'}</span>`;
+  $('chips').innerHTML =
+    chip('MODEL', state.health.claude) + chip('REAL VOICE', state.health.tts) + chip('GOOGLE', state.health.google);
+}
+
+// ---- audio bed: low room noise, a little louder when a curated stop has weak "reception" ----
 
 function startNoise() {
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -60,7 +106,6 @@ function startNoise() {
   const data = buf.getChannelData(0);
   let last = 0;
   for (let i = 0; i < len; i++) {
-    // brown noise: integrated white noise, soft and low
     last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
     data[i] = last * 3.5;
   }
@@ -81,94 +126,66 @@ function setNoise(level) {
   gain.gain.linearRampToValueAtTime(Math.min(level, 0.25), ctx.currentTime + 0.8);
 }
 
-// ---- speech ----
+// ---- nearby places ----
 
-function loadVoices() {
-  const select = $('voice');
-  const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
-  if (!voices.length) return;
-  select.innerHTML = '';
-  voices.forEach((v, i) => {
-    const o = document.createElement('option');
-    o.value = i;
-    o.textContent = `${v.name} (${v.lang})`;
-    select.appendChild(o);
-  });
-  const prefer = voices.findIndex((v) => v.lang === 'en-GB');
-  select.value = prefer >= 0 ? prefer : 0;
-  state.voice = voices[select.value];
-  select.onchange = () => (state.voice = voices[select.value]);
+// Places the voice should leave alone: anywhere children or patients are the point, and private businesses
+// that say nothing about the street.
+const SKIP_KINDS = /kindergarten|school|nursery|doctors|clinic|hospital|dentist|childcare|social facility|vape|e-cigarette|bookmaker|beauty|medispa/i;
+
+function snapshotNear(pos) {
+  return state.snapshot
+    .filter((p) => !SKIP_KINDS.test(p.kind) && !/nursery|school|academy/i.test(p.name))
+    .map((p) => ({ ...p, distance_m: Math.round(distanceM(pos, p)) }))
+    .filter((p) => p.distance_m <= NEAR_RADIUS_M);
 }
 
-function speak(text, style) {
-  return new Promise((resolve) => {
-    if (!('speechSynthesis' in window)) {
-      // no TTS: wait roughly as long as it would take to read
-      setTimeout(resolve, (text.split(/\s+/).length / 2.5) * 1000);
-      return;
-    }
-    const u = new SpeechSynthesisUtterance(text);
-    if (state.voice) u.voice = state.voice;
-    u.lang = state.voice ? state.voice.lang : 'en-GB';
-    u.rate = style.rate;
-    u.pitch = style.pitch;
-    u.volume = style.volume;
-    u.onend = resolve;
-    u.onerror = resolve;
-    speechSynthesis.speak(u);
-  });
-}
-
-// ---- playback ----
-
-async function playStop(stop) {
-  const file = state.segments[stop.id];
-  const token = state.token;
-  const base = 1 - file.reception;
-  log(`play ${stop.id} (reception ${file.reception})`);
-  $('now-meta').textContent = stop.name;
-  for (const seg of file.segments) {
-    if (token !== state.token) return;
-    const style = TAG_STYLE[seg.tag];
-    setNoise(base * 0.12 + style.noise_boost);
-    $('now-meta').textContent = `${stop.name} · ${seg.tag}`;
-    $('now-text').className = seg.tag;
-    $('now-text').textContent = seg.text;
-    if (style.lead_ms) await sleep(style.lead_ms);
-    await speak(seg.text, style);
-    if (token !== state.token) return;
-    await sleep(seg.pause_ms ?? GAP_MS);
+async function maybeFetchNearby(pos) {
+  const f = state.lastFetch;
+  const moved = f.pos ? distanceM(pos, f.pos) : Infinity;
+  if (f.busy || (moved < REFETCH_M && Date.now() - f.at < REFETCH_MS)) return;
+  f.busy = true;
+  f.pos = pos;
+  f.at = Date.now();
+  const useGoogle = $('google').checked && state.health.google;
+  let places = [];
+  try {
+    const r = await fetch(
+      `/api/nearby?lat=${pos.lat}&lon=${pos.lon}&radius=${NEAR_RADIUS_M}${useGoogle ? '&google=1' : ''}`,
+      { headers: { 'x-ants-code': getCode() } }
+    );
+    const data = await r.json();
+    places = (data.places || []).filter(
+      (p) =>
+        (p.distance_m === null || p.distance_m <= NEAR_RADIUS_M) &&
+        !SKIP_KINDS.test(p.kind) &&
+        !/nursery|school|academy/i.test(p.name)
+    );
+    if (data.errors && data.errors.length) log(`nearby partial: ${data.errors.join(', ')}`);
+    log(`nearby: ${places.length} places${data.google ? ' (with google)' : ''}`);
+  } catch (e) {
+    log(`nearby failed: ${e.message}`);
   }
-  setNoise(base * 0.12);
+  const seen = new Set(places.map((p) => p.name.toLowerCase()));
+  for (const p of snapshotNear(pos)) if (!seen.has(p.name.toLowerCase())) places.push(p);
+  engine.offerPlaces(places);
+  f.busy = false;
 }
 
-async function drain() {
-  if (state.playing) return;
-  state.playing = true;
-  const token = state.token;
-  while (state.queue.length && token === state.token) {
-    const stop = state.queue.shift();
-    await playStop(stop);
-  }
-  // a reset in the meantime already cleared the flag and may have started a new drain
-  if (token === state.token) state.playing = false;
-}
+// ---- position ----
 
 function onPosition(pos) {
   state.position = pos;
-  let nearest = null;
-  for (const stop of state.route.stops) {
-    const d = distanceM(pos, stop);
-    stop._d = d;
-    if (d <= stop.radius_m && !state.played.has(stop.id) && !state.queue.includes(stop)) {
-      if (!nearest || d < nearest._d) nearest = stop;
+  if (state.started) {
+    for (const stop of state.route.stops) {
+      if (!state.played.has(stop.id) && distanceM(pos, stop) <= stop.radius_m) {
+        state.played.add(stop.id);
+        // the curated stop already covers these pages: don't have the voice read them out again
+        for (const t of stop.wikipedia || []) engine.told.add(`wikipedia:${t}`.toLowerCase());
+        engine.addAnchor(stop, state.segments[stop.id].segments);
+      }
     }
-  }
-  if (nearest && state.started) {
-    state.played.add(nearest.id);
-    state.queue.push(nearest);
-    log(`entered ${nearest.id} at ${Math.round(nearest._d)} m`);
-    drain();
+    maybeFetchNearby(pos);
+    refreshWeather(pos);
   }
   renderStops();
 }
@@ -176,29 +193,23 @@ function onPosition(pos) {
 function renderStops() {
   const ol = $('stops');
   ol.innerHTML = '';
-  for (const stop of state.route.stops) {
-    const li = document.createElement('li');
+  state.route.stops.forEach((stop, i) => {
     const d = state.position ? Math.round(distanceM(state.position, stop)) : null;
-    const inside = d !== null && d <= stop.radius_m;
-    if (inside) li.classList.add('inside');
+    const li = document.createElement('li');
+    if (d !== null && d <= stop.radius_m) li.classList.add('near');
     if (state.played.has(stop.id)) li.classList.add('played');
     li.innerHTML =
-      `<span class="name">${stop.name}${stop.optional ? ' (optional)' : ''}</span>` +
+      `<span class="n">${i + 1}</span><span class="name">${stop.name}${stop.optional ? ' (maybe)' : ''}</span>` +
       `<span class="dist">${d === null ? '' : d + ' m'}</span>`;
-    const right = document.createElement('span');
     if ($('sim').checked) {
       const b = document.createElement('button');
-      b.className = 'small quiet';
-      b.textContent = 'Walk here';
+      b.className = 'small go';
+      b.textContent = 'WALK HERE';
       b.onclick = () => onPosition({ lat: stop.lat, lon: stop.lon, accuracy: 5 });
-      right.appendChild(b);
-    } else {
-      right.className = 'state';
-      right.textContent = state.played.has(stop.id) ? 'played' : '';
+      li.appendChild(b);
     }
-    li.appendChild(right);
     ol.appendChild(li);
-  }
+  });
 }
 
 function startWatching() {
@@ -207,11 +218,11 @@ function startWatching() {
     state.watchId = null;
   }
   if ($('sim').checked) {
-    $('gps-status').textContent = 'Simulated position. Use "Walk here" on a stop.';
+    $('gps-status').textContent = 'Faking position. Use WALK HERE on a stop.';
     return;
   }
   if (!('geolocation' in navigator)) {
-    $('gps-status').textContent = 'Geolocation is not available in this browser.';
+    $('gps-status').textContent = 'No geolocation in this browser.';
     return;
   }
   $('gps-status').textContent = 'Waiting for GPS...';
@@ -228,40 +239,116 @@ function startWatching() {
   );
 }
 
-function reset() {
-  state.token++;
-  state.queue = [];
-  state.playing = false;
-  state.played.clear();
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
-  setNoise(0);
-  $('now-meta').textContent = 'Waiting.';
-  $('now-text').textContent = '';
-  $('now-text').className = '';
-  log('reset');
-  renderStops();
+// ---- wiring ----
+
+const voice = new Voice({ getCode });
+const engine = new Engine({
+  voice,
+  getCode,
+  hooks: {
+    log,
+    getContext: () => ({ time_of_day: timeOfDay(), weather: state.weather || 'unknown' }),
+    onSegment(seg, { job }) {
+      $('tag').dataset.tag = seg.tag;
+      $('tag').textContent = TAG_LABEL[seg.tag] || seg.tag.toUpperCase();
+      $('line').className = seg.tag;
+      $('line').textContent = seg.text;
+      const where =
+        job.kind === 'anchor' ? job.stop.name : job.place ? `${job.place.name} (${job.place.kind})` : 'DRIFTING';
+      $('where').textContent = where.toUpperCase();
+      const reception = job.kind === 'anchor' ? state.segments[job.stop.id].reception : 0.7;
+      setNoise((1 - reception) * 0.12 + 0.015);
+    },
+  },
+});
+
+function setVoiceState(text, talking) {
+  $('voice-state').textContent = text;
+  $('voice-block').classList.toggle('talking', talking);
+}
+
+function loadVoices() {
+  const select = $('voice');
+  const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
+  if (!voices.length) return;
+  select.innerHTML = '';
+  voices.forEach((v, i) => select.add(new Option(`${v.name} (${v.lang})`, i)));
+  const best = pickVoice(voices);
+  select.value = Math.max(0, voices.indexOf(best));
+  voice.setVoice(voices[select.value]);
+  select.onchange = () => voice.setVoice(voices[select.value]);
 }
 
 async function main() {
+  const bars = $('bars');
+  for (let i = 0; i < 16; i++) {
+    const el = document.createElement('i');
+    el.style.animationDelay = `${(Math.random() * 0.7).toFixed(2)}s`;
+    el.style.animationDuration = `${(0.35 + Math.random() * 0.6).toFixed(2)}s`;
+    bars.appendChild(el);
+  }
+  try {
+    $('code').value = localStorage.getItem('ants_code') || '';
+  } catch {
+    /* storage blocked */
+  }
   await load();
   renderStops();
+  await refreshHealth();
   if ('speechSynthesis' in window) {
     loadVoices();
     speechSynthesis.onvoiceschanged = loadVoices;
   }
+  $('code').onchange = () => {
+    try {
+      localStorage.setItem('ants_code', getCode());
+    } catch {
+      /* storage blocked */
+    }
+    refreshHealth();
+  };
   $('start').onclick = () => {
     if (state.started) return;
     state.started = true;
     $('start').disabled = true;
+    $('hush').disabled = false;
     startNoise();
-    setNoise(0.02);
-    // some browsers need speech started inside a user gesture
+    setNoise(0.03);
+    voice.unlock();
     if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
     startWatching();
+    setVoiceState('TALKING', true);
     log('started');
+    engine.start();
     if (state.position) onPosition(state.position);
   };
-  $('reset').onclick = reset;
+  $('hush').onclick = () => {
+    if (!state.started) return;
+    if (engine.running) {
+      engine.stop();
+      setVoiceState('SHUT UP', false);
+      $('hush').textContent = 'TALK';
+      setNoise(0);
+    } else {
+      setVoiceState('TALKING', true);
+      $('hush').textContent = 'SHUT UP';
+      engine.start();
+    }
+  };
+  $('forget').onclick = () => {
+    const wasRunning = engine.running;
+    engine.stop();
+    engine.reset();
+    state.played.clear();
+    $('tag').textContent = 'NOTHING YET';
+    $('tag').dataset.tag = '';
+    $('line').textContent = 'Forgotten. Walk somewhere.';
+    $('line').className = '';
+    $('where').textContent = '';
+    log('forgot everything');
+    renderStops();
+    if (wasRunning) engine.start();
+  };
   $('sim').onchange = () => {
     if (state.started) startWatching();
     renderStops();
@@ -269,6 +356,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  $('now-meta').textContent = 'Failed to load: ' + e.message;
+  $('line').textContent = 'Failed to load: ' + e.message;
   console.error(e);
 });
