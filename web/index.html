@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>ANTs</title>
+<meta name="theme-color" content="#050606">
+<title>Night, 8looming Jasmine</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,17 +13,14 @@
   <filter id="warp"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.03" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="16"/></filter>
 </svg>
 
+<div class="curtain l" aria-hidden="true"></div>
+<div class="curtain r" aria-hidden="true"></div>
+<div class="floor" aria-hidden="true"></div>
+
 <header class="mast">
-  <div class="word" aria-label="ANTs">ANTs</div>
-  <svg class="clock" viewBox="0 0 160 150" aria-hidden="true">
-    <rect x="0" y="92" width="110" height="14" fill="#0c0c0c"/>
-    <path class="face" d="M10 40 C 10 4, 106 0, 112 44 C 118 80, 126 100, 112 128 C 98 150, 40 140, 28 110 C 14 90, 8 64, 10 40 Z" fill="#f1efe8" stroke="#0c0c0c" stroke-width="5"/>
-    <circle cx="62" cy="62" r="3.5" fill="#0c0c0c"/>
-    <path d="M62 62 L62 30 M62 62 L86 74" stroke="#0c0c0c" stroke-width="5" stroke-linecap="square"/>
-    <path class="drip" d="M118 98 L132 98 L130 148 L120 148 Z" fill="#ff3b00" stroke="#0c0c0c" stroke-width="4"/>
-  </svg>
+  <h1 class="word" aria-label="Night, 8looming Jasmine"><span class="w1">Night,</span><span class="w2">8looming</span><span class="w3">Jasmine</span></h1>
 </header>
-<div class="trail" aria-hidden="true"></div>
+<div class="zig" aria-hidden="true"></div>
 
 <main>
   <section class="slab voice" id="voice-block" aria-live="polite">
@@ -71,6 +69,7 @@
     <summary>LOG</summary>
     <pre id="log"></pre>
   </details>
+  <p class="tribute">for David Lynch</p>
 </main>
 <script type="module" src="app.js"></script>
 </body>

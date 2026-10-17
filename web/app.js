@@ -1,4 +1,4 @@
-// ANTs: the page. Position in (GPS or faked), a voice that keeps talking out.
+// Night, 8looming Jasmine: the page. Position in (GPS or faked), a voice that keeps talking out.
 import { Voice, pickVoice, KOKORO_VOICES } from './voice.js';
 import { Engine } from './engine.js';
 

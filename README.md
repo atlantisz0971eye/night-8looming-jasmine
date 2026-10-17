@@ -1,6 +1,8 @@
-# ANTs
+# Night, 8looming Jasmine
 
-A GPS-triggered surreal audio narrative. The listener is the ant; places carry traces (pheromones); a language model turns facts about a place into a dream. First prototype route: Acton Central to White City, London, about 2.6 km, 30 minutes, English first.
+A tribute to David Lynch. Working name until 2026-10-17: ANTs (the repo, the Vercel project and the live URL still use it).
+
+A GPS-triggered surreal audio walk. The listener is the ant; places carry traces (pheromones); a language model turns facts about a place into a dream. First prototype route: Acton Central to White City, London, about 2.6 km, 30 minutes, English first.
 
 ## Layout
 

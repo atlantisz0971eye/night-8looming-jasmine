@@ -1,4 +1,4 @@
-# Narrator: The Guide Who Forgets, tuned to a Signal
+# Narrator (project: Night, 8looming Jasmine, formerly ANTs): The Guide Who Forgets, tuned to a Signal
 
 Decided 2026-10-17. Skeleton: C (a guide who forgets). Atmosphere: B (a voice made of broadcast signal).
 The colony voice (A) is not in this version; it can return later when real traces from other listeners exist.
