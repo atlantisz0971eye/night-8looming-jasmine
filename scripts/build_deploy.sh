@@ -21,9 +21,7 @@ cat > deploy/vercel.json <<'JSON'
 {
   "redirects": [{ "source": "/", "destination": "/web/", "permanent": false }],
   "headers": [{ "source": "/(.*)", "headers": [
-    { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-    { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
-    { "key": "Cross-Origin-Embedder-Policy", "value": "require-corp" }
+    { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
   ] }],
   "functions": { "api/*.js": { "maxDuration": 30 } }
 }

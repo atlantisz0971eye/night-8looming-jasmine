@@ -55,10 +55,13 @@
     <label class="row stack">Access code
       <input type="password" id="code" autocomplete="off" placeholder="only needed for model, real voice, google">
     </label>
+    <div id="lab" hidden>
+    <p class="label">LAB (heavy: runs a voice model on this device, can make the page lag)</p>
     <label class="row"><input type="checkbox" id="kokoro"> Free voice on this phone (Kokoro). One-time download, 92 MB on CPU or 325 MB with a GPU: use wifi</label>
     <label class="row stack">Free voice engine <select id="kengine"><option value="auto">Auto (GPU if the phone has it)</option><option value="cpu">CPU only (smaller, slower)</option></select></label>
     <label class="row stack">Free voice <select id="kvoice"></select></label>
     <p id="kstatus" class="muted"></p>
+    </div>
     <label class="row stack">Fallback browser voice <select id="voice"></select></label>
     <p id="chips" class="chips"></p>
     <p id="gps-status" class="muted"></p>

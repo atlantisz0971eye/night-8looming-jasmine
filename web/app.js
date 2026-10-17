@@ -273,6 +273,9 @@ const engine = new Engine({
 });
 
 function setupKokoro() {
+  // the on-device voice model makes phones lag: it only exists behind ?lab=1
+  if (!new URLSearchParams(location.search).has('lab')) return;
+  $('lab').hidden = false;
   const sel = $('kvoice');
   for (const [id, label] of KOKORO_VOICES) sel.add(new Option(label, id));
   let saved = {};

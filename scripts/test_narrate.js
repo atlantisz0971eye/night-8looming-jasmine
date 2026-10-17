@@ -67,5 +67,38 @@ function call(body, headers = { 'x-ants-code': 'test' }) {
   process.env.GEMINI_THINKING_BUDGET = '0';
   await call({ mode: 'drift' });
   assert.strictEqual(sent.generationConfig.thinkingConfig.thinkingBudget, 0);
+  // DeepSeek path (OpenAI chat format), and fallback to the next provider when the first one fails
+  delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; delete process.env.GEMINI_THINKING_BUDGET;
+  process.env.DEEPSEEK_API_KEY = 'fake-ds';
+  global.fetch = async (u, o) => {
+    url = String(u); opts = o; sent = JSON.parse(o.body);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: '{"segments":[{"tag":"trace","text":"Somebody wrote it was fine."},{"tag":"slip","text":"Or fined."}]}' } }] }) };
+  };
+  const d = await call({ mode: 'place', place, context: {} });
+  assert.strictEqual(d.status, 200);
+  assert.strictEqual(d.body.provider, 'deepseek');
+  assert.strictEqual(url, 'https://api.deepseek.com/chat/completions');
+  assert.strictEqual(opts.headers.authorization, 'Bearer fake-ds');
+  assert.strictEqual(sent.model, 'deepseek-chat');
+  assert.strictEqual(sent.response_format.type, 'json_object');
+  assert.deepStrictEqual(d.body.segments.map((x) => x.tag), ['trace', 'slip']);
+  assert(sent.messages[0].role === 'system' && sent.messages[1].content.includes('<place_data>'));
+
+  process.env.GEMINI_API_KEY = 'fake'; process.env.GEMINI_MODEL = 'm1'; process.env.ANTHROPIC_API_KEY = 'fake-c';
+  const calls = [];
+  global.fetch = async (u) => {
+    calls.push(String(u));
+    if (String(u).includes('googleapis')) return { ok: false, status: 503 };
+    if (String(u).includes('deepseek')) return { ok: true, json: async () => ({ choices: [{ message: { content: 'not json at all' } }] }) };
+    return { ok: true, json: async () => ({ content: [{ text: '{"segments":[{"tag":"dream","text":"Fine."}]}' }] }) };
+  };
+  const f = await call({ mode: 'drift' });
+  assert.strictEqual(f.status, 200);
+  assert.strictEqual(f.body.provider, 'claude', 'falls through gemini and deepseek to claude');
+  assert.strictEqual(calls.length, 3);
+  process.env.NARRATE_PROVIDER = 'deepseek';
+  calls.length = 0;
+  await call({ mode: 'drift' });
+  assert(calls[0].includes('deepseek'), 'NARRATE_PROVIDER goes first');
   console.log('narrate: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

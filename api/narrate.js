@@ -2,11 +2,24 @@
 // Returns { segments: [{ tag, text }] } in the voice described in docs/narrator.md.
 const { json, readBody, hasAccess, timedFetch } = require('./_util');
 
-// Provider: Gemini when GEMINI_API_KEY is set (model id from GEMINI_MODEL, copied from AI Studio),
-// otherwise Claude when ANTHROPIC_API_KEY is set.
-const provider = () => (process.env.GEMINI_API_KEY ? 'gemini' : process.env.ANTHROPIC_API_KEY ? 'claude' : null);
-const modelName = () =>
-  provider() === 'gemini' ? process.env.GEMINI_MODEL : process.env.ANTS_MODEL || 'claude-haiku-5-5';
+// Providers. NARRATE_PROVIDER picks one (gemini | deepseek | claude); otherwise the first configured wins in
+// that order. If the chosen one fails, the next configured one is tried before giving up.
+const ORDER = ['gemini', 'deepseek', 'claude'];
+const CONFIGURED = {
+  gemini: () => Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL),
+  deepseek: () => Boolean(process.env.DEEPSEEK_API_KEY),
+  claude: () => Boolean(process.env.ANTHROPIC_API_KEY),
+};
+const MODEL = {
+  gemini: () => process.env.GEMINI_MODEL,
+  deepseek: () => process.env.DEEPSEEK_MODEL || 'deepseek-chat',
+  claude: () => process.env.ANTS_MODEL || 'claude-haiku-5-5',
+};
+function providers() {
+  const want = process.env.NARRATE_PROVIDER;
+  const list = ORDER.filter((p) => CONFIGURED[p]());
+  return want && list.includes(want) ? [want, ...list.filter((p) => p !== want)] : list;
+}
 const TAGS = new Set(['fact', 'trace', 'slip', 'dream']);
 
 const SYSTEM = `You are the voice in a listener's ear while they walk through a city. You sit just beside them: an old man, gravel in the throat, smoking, who never stops talking. Folksy and unhurried, delighted by small things, fond of tangents that bend into dreams. Deadpan. Dream logic: one thing turns into another because they stand next to each other. You are not any real person and never say who you resemble.
@@ -87,7 +100,7 @@ async function callClaude(system, user) {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: modelName(),
+        model: MODEL.claude(),
         max_tokens: 600,
         temperature: 1,
         system,
@@ -102,7 +115,7 @@ async function callClaude(system, user) {
 }
 
 async function callGemini(system, user) {
-  const model = modelName();
+  const model = MODEL.gemini();
   if (!model) throw Object.assign(new Error('GEMINI_MODEL not set'), { status: 503 });
   const generationConfig = { temperature: 1, maxOutputTokens: 1500, responseMimeType: 'application/json' };
   // Thinking models spend output tokens on thinking; set GEMINI_THINKING_BUDGET=0 where the model allows it.
@@ -128,10 +141,35 @@ async function callGemini(system, user) {
   return parts.map((p) => p.text || '').join('');
 }
 
+// DeepSeek speaks the OpenAI chat format. json_object mode needs the word "json" in the prompt, which SYSTEM has.
+async function callDeepSeek(system, user) {
+  const r = await timedFetch(
+    'https://api.deepseek.com/chat/completions',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
+      body: JSON.stringify({
+        model: MODEL.deepseek(),
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+        temperature: 1.2,
+        max_tokens: 800,
+        response_format: { type: 'json_object' },
+      }),
+    },
+    25000
+  );
+  if (!r.ok) throw Object.assign(new Error('model error ' + r.status), { status: 502 });
+  const data = await r.json();
+  return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+}
+
+const CALL = { gemini: callGemini, deepseek: callDeepSeek, claude: callClaude };
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
   if (!hasAccess(req)) return json(res, 401, { error: 'access code required' });
-  if (!provider()) return json(res, 503, { error: 'model not configured' });
+  const chain = providers();
+  if (!chain.length) return json(res, 503, { error: 'model not configured' });
   let body;
   try {
     body = await readBody(req);
@@ -139,16 +177,22 @@ module.exports = async (req, res) => {
     return json(res, 400, { error: 'bad json' });
   }
   const mode = body.mode === 'place' ? 'place' : 'drift';
-  try {
-    const user = buildUserMessage({ ...body, mode });
-    const text = provider() === 'gemini' ? await callGemini(SYSTEM, user) : await callClaude(SYSTEM, user);
-    const segments = parseSegments(text, mode);
-    if (!segments.length) return json(res, 502, { error: 'empty output' });
-    json(res, 200, { segments, provider: provider(), model: modelName() });
-  } catch (e) {
-    json(res, e.status || 502, { error: 'narrate failed: ' + (e && e.message) });
+  const user = buildUserMessage({ ...body, mode });
+  const failures = [];
+  for (const name of chain) {
+    try {
+      const text = await CALL[name](SYSTEM, user);
+      const segments = parseSegments(text, mode);
+      if (!segments.length) throw new Error('empty output');
+      return json(res, 200, { segments, provider: name, model: MODEL[name]() });
+    } catch (e) {
+      failures.push(`${name}: ${e && e.message}`);
+    }
   }
+  json(res, 502, { error: 'narrate failed', failures });
 };
 
 module.exports.parseSegments = parseSegments;
 module.exports.buildUserMessage = buildUserMessage;
+module.exports.providers = providers;
+module.exports.internals = { SYSTEM, CALL, MODEL, CONFIGURED, ORDER };
