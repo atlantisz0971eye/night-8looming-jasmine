@@ -34,6 +34,7 @@
   <div class="status">
     <span id="voice-state" class="state">ASLEEP</span>
     <span id="heat" class="heat">HEAT -</span>
+    <button type="button" class="small" id="sheet-hide" title="Hide this box">HIDE</button>
   </div>
   <p id="where-she" class="meta">Press START. The voice will find you.</p>
   <p id="line">It will not stop talking.</p>
@@ -44,10 +45,17 @@
   </div>
 </section>
 
+<div class="pill" id="pill" hidden>
+  <span id="pill-state" class="pill-state">ASLEEP</span>
+  <button type="button" class="small" id="pill-main">START</button>
+  <button type="button" class="small" id="pill-show">SHOW</button>
+</div>
+
 <aside class="panel" id="panel" hidden>
   <div class="panel-inner">
     <button type="button" class="small" id="panel-close">CLOSE</button>
     <h2>SETTINGS</h2>
+    <label class="row"><input type="checkbox" id="show-sheet" checked> Show the info box at the bottom</label>
     <label class="row"><input type="checkbox" id="sim" checked> Fake my position (tap the map with FLY on)</label>
     <label class="row stack">Access code
       <input type="password" id="code" autocomplete="off" placeholder="needed for the model and the real voice">

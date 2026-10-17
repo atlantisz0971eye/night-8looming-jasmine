@@ -1,16 +1,14 @@
-// The guide: where the narrator is, where she is heading, and what she could lead you to.
-// Pure functions and one small class, no network and no DOM, so the page and the tests share them.
+// The guide: where the voice is. Pure functions and one small class, no network and no DOM, so the page and the
+// tests share them.
 //
-// The narrator is not at your exact position. She is somewhere in the same city, a little ahead, and she walks
-// towards a place chosen from the hot spots around you. The model picks the place; the coordinates always come
-// from here, so she can never be sent somewhere that does not exist.
+// She is not at your exact position, and she does not walk and does not lead. She sits at one of the hot spots
+// around you, and talks from there; you may wander her way or not. The model picks which spot; the coordinates
+// always come from here, so she can never be put somewhere that does not exist.
 import { heatAt, distanceM, CLASS_WEIGHT } from './heat.js';
 
-export const CANDIDATE_RADIUS_M = 600; // how far from the listener she may lead
-export const MIN_LEAD_M = 90; // nearer than this is where you already are: not somewhere to be led to
-export const SPEED_MPS = 1.4; // her walking pace, a little faster than most people
-export const ARRIVE_M = 20; // she has reached her place
-export const MEET_M = 50; // the listener has reached her
+export const CANDIDATE_RADIUS_M = 600; // how far from the listener the spot she sits at may be
+export const MIN_DISTANCE_M = 60; // closer than this is on top of you: she should be somewhere a little apart
+export const FAR_M = 750; // when you have wandered this far from her, she settles somewhere nearer you
 const SEPARATION_M = 120; // two candidates this close are the same hot spot
 const HEAT_RADIUS_M = 150;
 
@@ -48,19 +46,20 @@ export const where = (from, to) => ({
   direction: compass(bearingDeg(from, to)),
 });
 
-// Hot spots around the listener she could lead to: a place is worth more when there is a cluster of things around it,
-// and a little more when it is nearer. Spread out, best first, ids c1, c2, ...
-// `visited` holds the lower-case names of places the two of you have already been to: a hot spot with any of
-// them in it counts as visited, so a neighbouring shop cannot pose as somewhere new.
+// Hot spots around the listener she could sit at: a place is worth more when there is a cluster of things around it,
+// and much more when it is nearer. Not on top of you (MIN_DISTANCE_M). Spread out, best first, ids c1, c2, ...
+// `visited` holds lower-case names to leave out: a hot spot with any of them in it is skipped, so a neighbouring
+// shop cannot pose as somewhere new.
 export function pickCandidates(listener, pois, { visited = new Set(), radius = CANDIDATE_RADIUS_M, k = 5, minScore = 1.5 } = {}) {
   const near = pois.filter((p) => CLASS_WEIGHT[p.class] && p.name && distanceM(listener.lat, listener.lon, p.lat, p.lon) <= radius + HEAT_RADIUS_M);
   const scored = [];
   for (const p of near) {
     const d = distanceM(listener.lat, listener.lon, p.lat, p.lon);
-    if (d > radius || d < MIN_LEAD_M) continue;
+    if (d > radius || d < MIN_DISTANCE_M) continue;
     const { score, items } = heatAt(p, near, HEAT_RADIUS_M);
     if (score < minScore) continue;
-    scored.push({ p, d, score, items, value: score * (1 - 0.5 * (d / radius)) });
+    // near matters a lot: the voice should be close enough to feel like part of where you are
+    scored.push({ p, d, score, items, value: score * Math.pow(1 - d / radius, 1.5) });
   }
   scored.sort((a, b) => b.value - a.value);
   const chosen = [];
@@ -86,53 +85,26 @@ export function pickCandidates(listener, pois, { visited = new Set(), radius = C
   return chosen;
 }
 
-// The narrator's own position and movement.
+// Where the voice is. She is either at a hot spot (`place` set) or, before one has been chosen, beside the listener.
 export class Narrator {
   constructor() {
     this.pos = null; // {lat, lon}
-    this.target = null; // {id, key, name, lat, lon}
-    this.state = 'unplaced'; // unplaced | with-you | walking | arrived
+    this.place = null; // {id, key, keys, name} when she sits at a hot spot
   }
 
-  // Put her down beside the listener, a little ahead (or at the same spot when there is no heading).
-  place(listener, headingDeg = null, ahead = 30) {
+  // Beside the listener, a little ahead (or at the same spot when there is no heading).
+  beside(listener, headingDeg = null, ahead = 30) {
     this.pos = headingDeg === null ? { lat: listener.lat, lon: listener.lon } : destination(listener, headingDeg, ahead);
-    this.target = null;
-    this.state = 'with-you';
+    this.place = null;
   }
 
-  setTarget(candidate) {
-    this.target = { id: candidate.id, key: candidate.key, keys: candidate.keys || [], name: candidate.name, lat: candidate.lat, lon: candidate.lon };
-    this.state = 'walking';
+  // Sit at a hot spot, at once.
+  moveTo(candidate) {
+    this.pos = { lat: candidate.lat, lon: candidate.lon };
+    this.place = { id: candidate.id, key: candidate.key, keys: candidate.keys || [], name: candidate.name };
   }
 
-  // Come back towards the listener, stopping a little short of them.
-  comeNear(listener, stopShort = 35) {
-    if (!this.pos) return;
-    const d = distanceM(this.pos.lat, this.pos.lon, listener.lat, listener.lon);
-    if (d <= stopShort + 25) return;
-    const b = bearingDeg(listener, this.pos);
-    const spot = destination(listener, b, stopShort);
-    this.target = { id: 'near', key: null, keys: [], name: 'beside you', lat: spot.lat, lon: spot.lon };
-    this.state = 'walking';
-  }
-
-  // Move for `seconds`. Returns events: ['arrived'] when she reaches her place.
-  step(seconds) {
-    if (!this.pos || !this.target || this.state !== 'walking') return [];
-    const d = distanceM(this.pos.lat, this.pos.lon, this.target.lat, this.target.lon);
-    const move = SPEED_MPS * seconds;
-    if (d <= Math.max(ARRIVE_M, move)) {
-      this.pos = { lat: this.target.lat, lon: this.target.lon };
-      this.state = 'arrived';
-      return ['arrived'];
-    }
-    this.pos = destination(this.pos, bearingDeg(this.pos, this.target), move);
-    return [];
-  }
-
-  // The listener has caught up with her at her place.
-  met(listener) {
-    return this.state === 'arrived' && distanceM(this.pos.lat, this.pos.lon, listener.lat, listener.lon) <= MEET_M;
+  isFar(listener, far = FAR_M) {
+    return Boolean(this.pos) && distanceM(this.pos.lat, this.pos.lon, listener.lat, listener.lon) > far;
   }
 }

@@ -1,6 +1,6 @@
 // Checks for web/guide.js. Run: node scripts/test_guide.mjs
 import assert from 'node:assert';
-import { bearingDeg, compass, destination, where, pickCandidates, Narrator, SPEED_MPS, ARRIVE_M } from '../web/guide.js';
+import { bearingDeg, compass, destination, where, pickCandidates, Narrator, FAR_M } from '../web/guide.js';
 import { distanceM } from '../web/heat.js';
 
 const here = { lat: 51.5, lon: -0.25 };
@@ -40,42 +40,36 @@ assert(c[0].name.includes('Old Museum') && c[0].direction === 'north', 'the stro
 assert(c[1].name.includes('Corner') && c[1].direction === 'east');
 assert(c[0].score > c[1].score);
 assert(c.every((x) => x.distance_m > 0 && x.lat && x.lon && x.classes.length));
-// a hot spot you are standing in is not somewhere to be led to
+// not on top of you: the cluster you are standing in is not offered, the others still are
 const standing = pickCandidates(at(300), pois);
 assert(!standing.some((x) => x.name.includes('Old Museum')), 'the cluster under your feet is not offered');
 assert(standing.some((x) => x.name.includes('Corner')), 'but the others still are');
+// near beats far: the same cluster 150 m away outranks a copy of it 500 m away
+const twin = (m, tag) => [
+  { name: `${tag} Cinema`, class: 'cinema', ...at(m, 270) },
+  { name: `${tag} Gallery`, class: 'art_gallery', ...destination(at(m, 270), 0, 20) },
+  { name: `${tag} Pub`, class: 'beer', ...destination(at(m, 270), 180, 20) },
+];
+const ranked = pickCandidates(here, [...twin(500, 'Far'), ...twin(150, 'Near')]);
+assert(ranked[0].name.includes('Near') && ranked[1].name.includes('Far'), 'the nearer twin comes first');
 const c2 = pickCandidates(here, pois, { visited: new Set(c[0].keys) });
 assert.strictEqual(c2.length, 1, 'a visited place is left out');
 assert(c2[0].name.includes('Corner'));
 assert.strictEqual(pickCandidates(here, []).length, 0);
 
-// the narrator walks to her place and arrives
+// the voice sits at a hot spot at once, and she does not walk
 const n = new Narrator();
-n.place(here);
-assert.strictEqual(n.state, 'with-you');
-n.setTarget(c[0]);
-assert.strictEqual(n.state, 'walking');
-let seconds = 0;
-let arrived = false;
-while (!arrived && seconds < 1000) {
-  arrived = n.step(1).includes('arrived');
-  seconds++;
-}
-assert(arrived, 'she gets there');
-const expected = (c[0].distance_m - ARRIVE_M) / SPEED_MPS;
-assert(Math.abs(seconds - expected) < 15, `it takes about ${Math.round(expected)} s, took ${seconds}`);
-assert.strictEqual(n.state, 'arrived');
-assert.strictEqual(n.met(here), false, 'the listener is far away');
-assert.strictEqual(n.met(destination(n.pos, 45, 30)), true, 'but within 50 m counts as meeting');
-assert.deepStrictEqual(n.step(5), [], 'she waits once she has arrived');
-
-// coming back near the listener
-const far = { lat: here.lat, lon: here.lon };
-n.comeNear(far);
-assert.strictEqual(n.state, 'walking');
-assert(distanceM(n.target.lat, n.target.lon, far.lat, far.lon) < 40, 'she stops a little short of you');
-const m = new Narrator();
-m.place(here);
-m.comeNear(here);
-assert.strictEqual(m.state, 'with-you', 'already beside you: nothing to do');
+n.beside(here);
+assert.strictEqual(n.place, null, 'before one is chosen she is beside you');
+assert.strictEqual(distanceM(n.pos.lat, n.pos.lon, here.lat, here.lon) < 1, true);
+n.beside(here, 90, 30);
+assert(Math.abs(distanceM(n.pos.lat, n.pos.lon, here.lat, here.lon) - 30) < 1, 'a little ahead along your heading');
+n.moveTo(c[0]);
+assert.strictEqual(n.place.name, c[0].name);
+assert.strictEqual(n.pos.lat, c[0].lat, 'she is there at once');
+assert.deepStrictEqual(n.place.keys, c[0].keys);
+assert.strictEqual(typeof n.step, 'undefined', 'no walking any more');
+assert.strictEqual(n.isFar(here), false, 'the museum cluster is 300 m away: not far');
+assert.strictEqual(n.isFar(destination(here, 180, FAR_M + 50)), true, 'you have wandered off: far');
+assert.strictEqual(new Narrator().isFar(here), false, 'no position, nothing to be far from');
 console.log('guide: all checks passed');

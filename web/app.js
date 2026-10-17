@@ -1,6 +1,7 @@
 // Night, 8looming Jasmine: the page.
-// One big map. You are the green dot. The voice is somewhere else on it, walking to a place she has chosen from the
-// hot spots around you, and talking all the way. Position comes from GPS, or from tapping the map in fly mode.
+// One big map. You are the green dot. The voice sits at one of the hot spots around you and talks from there: she does
+// not walk and does not lead, and you may wander her way or not. Position comes from GPS, or from tapping the map in
+// fly mode.
 import { Voice, pickVoice } from './voice.js';
 import { Engine } from './engine.js';
 import { createMap } from './map.js';
@@ -11,7 +12,8 @@ import { Narrator, pickCandidates, where, bearingDeg } from './guide.js';
 const $ = (id) => document.getElementById(id);
 const dist = (a, b) => distanceM(a.lat, a.lon, b.lat, b.lon);
 
-const JUMP_M = 300; // a move this big is a teleport, not a step: she catches up with you
+const JUMP_M = 300; // a move this big is a teleport, not a step: she settles near you again
+const RELOCK_MS = 20000; // at least this long between two times she is moved because you wandered off
 const POI_RADIUS_M = 650; // how much of the surroundings is read from the tiles
 const LEVEL_WORD = { cold: 'COLD', warm: 'WARM', hot: 'HOT' };
 
@@ -31,10 +33,9 @@ const state = {
   heatAt: 0,
   pois: [], // named places from the tiles around you
   narrator: new Narrator(),
-  visited: new Set(), // names of places the two of you have been to
-  flags: { justArrived: false, metHandled: false },
-  atNarrator: { pos: null, places: [], at: 0, busy: false }, // facts about where she stands
-  guide: { key: '', at: 0, busy: false, walk: null }, // the walking line from you to her place
+  needLock: false, // she should settle at a hot spot as soon as the places around you are known
+  lastRelock: 0,
+  atNarrator: { pos: null, places: [], at: 0, busy: false }, // facts about where she is
   weather: null,
   weatherAt: 0,
   follow: false,
@@ -112,19 +113,12 @@ function loadVoices() {
 function narratorContext() {
   const nar = state.narrator;
   const l = state.position;
-  if (!nar.pos || !l) return { state: 'with-you' };
+  if (!nar.pos || !l) return { at: null };
   const w = where(l, nar.pos);
-  return {
-    state: nar.state,
-    heading_to: nar.target && nar.target.id !== 'near' ? nar.target.name : null,
-    distance_to_listener_m: w.distance_m,
-    direction_from_listener: w.direction,
-    just_arrived: state.flags.justArrived,
-    listener_met: state.flags.metHandled,
-  };
+  return { at: nar.place ? nar.place.name : null, distance_to_listener_m: w.distance_m, direction_from_listener: w.direction };
 }
 
-// The places where she stands: names from the tiles, with facts from Wikipedia and OpenStreetMap where we have them.
+// The places where she is: names from the tiles, with facts from Wikipedia and OpenStreetMap where we have them.
 function atNarratorContext() {
   const p = state.narrator.pos;
   if (!p) return [];
@@ -146,9 +140,8 @@ function getContext() {
   const l = state.position;
   const ctx = { time_of_day: timeOfDay(), weather: state.weather || 'unknown' };
   if (!l) {
-    return { ...ctx, listener: { heat_level: 'cold', heat_score: 0, around: [], moving: 'unknown' }, narrator: { state: 'with-you' }, candidates: [], at_narrator: [] };
+    return { ...ctx, listener: { heat_level: 'cold', heat_score: 0, around: [], moving: 'unknown' }, narrator: { at: null }, candidates: [], at_narrator: [] };
   }
-  const nar = state.narrator;
   ctx.listener = {
     heat_level: state.heat.level,
     heat_score: Math.round(state.heat.smoothed * 10) / 10,
@@ -156,32 +149,40 @@ function getContext() {
     moving: state.moving,
   };
   ctx.narrator = narratorContext();
-  ctx.candidates = pickCandidates(l, state.pois, { visited: state.visited }).map((c) =>
-    nar.pos ? { ...c, from_narrator_m: Math.round(dist(nar.pos, c)) } : c
-  );
+  ctx.candidates = pickCandidates(l, state.pois);
   ctx.at_narrator = atNarratorContext();
   return ctx;
 }
 
-// ---- what happens when she says where she is going ----
+// ---- where the voice is ----
 
-function applyGo(go, candidates) {
-  state.flags.justArrived = false;
-  const nar = state.narrator;
-  if (!state.position || !nar.pos || go === 'keep') return;
-  if (go === 'near') {
-    nar.comeNear(state.position);
-    state.flags.metHandled = false;
-    log('she comes back to you');
+// Put her at the hottest spot near you (or beside you when there is none). No walking: she is simply there.
+function lockVoice(why) {
+  const l = state.position;
+  if (!l) return;
+  const best = pickCandidates(l, state.pois)[0];
+  if (best) {
+    state.narrator.moveTo(best);
+    log(`the voice settles at ${best.name} (${best.distance_m} m ${best.direction} of you): ${why}`);
   } else {
-    const c = candidates.find((x) => x.id === go);
-    if (!c) return;
-    nar.setTarget(c);
-    state.flags.metHandled = false;
-    log(`she heads for ${c.name} (${c.distance_m} m ${c.direction} of you)`);
+    state.narrator.beside(l, state.heading, 30);
+    log(`nothing hot near you: the voice stays beside you (${why})`);
   }
-  refreshGuideLine(true);
-  syncGuide();
+  state.atNarrator.at = 0;
+  syncVoicePin();
+  refreshAtNarrator();
+}
+
+// The model said where she is now: stay, or settle at one of the spots it was offered.
+function applyGo(go, candidates) {
+  if (!state.position || !state.narrator.pos || go === 'keep') return;
+  const c = candidates.find((x) => x.id === go);
+  if (!c) return;
+  state.narrator.moveTo(c);
+  log(`the voice moves to ${c.name} (${c.distance_m} m ${c.direction} of you)`);
+  state.atNarrator.at = 0;
+  syncVoicePin();
+  refreshAtNarrator();
 }
 
 function onSentence(text) {
@@ -189,7 +190,7 @@ function onSentence(text) {
   renderWhere();
 }
 
-// Facts about where she stands, from the server, when she has moved on.
+// Facts about the place where she is, from the server, when she has moved.
 async function refreshAtNarrator() {
   const p = state.narrator.pos;
   const a = state.atNarrator;
@@ -201,53 +202,16 @@ async function refreshAtNarrator() {
   try {
     const data = await (await fetch(`/api/nearby?lat=${p.lat}&lon=${p.lon}&radius=120`)).json();
     a.places = (data.places || []).filter((x) => !SKIP.test(x.name) && !SKIP.test(x.kind || '')).map((x) => ({ name: x.name, kind: x.kind, facts: x.facts || [] }));
-    log(`facts where she stands: ${a.places.length} places`);
+    log(`facts where she is: ${a.places.length} places`);
   } catch (e) {
     log(`facts failed: ${e.message}`);
   }
   a.busy = false;
 }
 
-// The walking line from you to the place she is heading for. A straight line first so there is something at once,
-// then the real streets from the OpenStreetMap foot router (a free community service, so not too often).
-async function refreshGuideLine(force) {
+function syncVoicePin() {
   const nar = state.narrator;
-  const l = state.position;
-  if (!state.map) return;
-  if (!l || !nar.target || nar.target.id === 'near') {
-    state.map.setGuideLine(null);
-    state.guide.key = '';
-    state.guide.walk = null;
-    return;
-  }
-  const g = state.guide;
-  const key = `${nar.target.id}|${Math.round(l.lat * 1000)},${Math.round(l.lon * 1000)}`;
-  if (!force && (key === g.key || g.busy || Date.now() - g.at < 20000)) return;
-  g.key = key;
-  g.at = Date.now();
-  g.busy = true;
-  const t = nar.target;
-  state.map.setGuideLine([[l.lon, l.lat], [t.lon, t.lat]]);
-  try {
-    const r = await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${l.lon},${l.lat};${t.lon},${t.lat}?overview=full&geometries=geojson`);
-    const d = await r.json();
-    const route = d.routes && d.routes[0];
-    if (route && key === g.key) {
-      state.map.setGuideLine(route.geometry.coordinates);
-      g.walk = { distance_m: Math.round(route.distance), minutes: Math.max(1, Math.round(route.duration / 60)) };
-      renderWhere();
-    }
-  } catch {
-    /* the straight line stays */
-  }
-  g.busy = false;
-}
-
-function syncGuide() {
-  const nar = state.narrator;
-  if (!state.map || !nar.pos) return;
-  state.map.setNarrator(nar.pos, nar.state);
-  state.map.setTarget(nar.target && nar.target.id !== 'near' ? nar.target : null);
+  if (state.map && nar.pos) state.map.setNarrator(nar.pos, Boolean(nar.place));
 }
 
 function renderWhere() {
@@ -262,33 +226,19 @@ function renderWhere() {
     return;
   }
   const w = where(state.position, nar.pos);
-  const near = w.distance_m < 60;
-  const walk = state.guide.walk ? `, ${state.guide.walk.minutes} min walk` : '';
-  if (nar.state === 'arrived') el.textContent = `Waiting at ${nar.target.name}: ${w.distance_m} m ${w.direction}${walk}`;
-  else if (nar.state === 'walking' && nar.target && nar.target.id !== 'near')
-    el.textContent = `${near ? 'Beside you' : `${w.distance_m} m ${w.direction}`}, going to ${nar.target.name}${walk}`;
-  else el.textContent = near ? 'Beside you' : `${w.distance_m} m ${w.direction} of you`;
+  const away = w.distance_m < 40 ? 'right here' : `${w.distance_m} m ${w.direction} of you`;
+  el.textContent = nar.place ? `The voice is at ${nar.place.name}, ${away}` : `The voice is ${away}`;
 }
 
-// Once a second: she walks, and we notice when she arrives and when you reach her.
+// Once a second: if you have wandered far from her she settles somewhere nearer you.
 function tick() {
   const nar = state.narrator;
   if (!state.started || !state.position || !nar.pos) return;
-  const events = nar.step(1);
-  if (events.includes('arrived') && nar.target && nar.target.id !== 'near') {
-    state.flags.justArrived = true;
-    log(`she has arrived at ${nar.target.name}`);
-    engine.interrupt('she arrived');
+  if (nar.isFar(state.position) && Date.now() - state.lastRelock > RELOCK_MS) {
+    state.lastRelock = Date.now();
+    lockVoice('you wandered off');
+    engine.interrupt('you wandered off');
   }
-  if (nar.state === 'arrived' && !state.flags.metHandled && nar.met(state.position)) {
-    state.flags.metHandled = true;
-    (nar.target.keys || []).forEach((k) => state.visited.add(k));
-    log('you reached her');
-    engine.interrupt('you reached her');
-  }
-  syncGuide();
-  refreshAtNarrator();
-  refreshGuideLine(false);
   renderWhere();
 }
 
@@ -315,6 +265,10 @@ async function updateHeat(pos, jumped) {
   }
   if (seq !== state.heatSeq) return; // a newer position got here first
   state.pois = pois;
+  if (state.needLock && state.started) {
+    state.needLock = false;
+    lockVoice('first look at the places around you');
+  }
   renderHeat(state.heat.update(pos, pois.filter((p) => !SKIP.test(p.name) && !SKIP.test(p.class)), { jumped }));
 }
 
@@ -343,11 +297,12 @@ function onPosition(pos) {
     refreshWeather(pos);
     const had = Boolean(state.narrator.pos);
     if (jumped || !had) {
-      // first fix, or you were moved far: she is beside you again, and says nothing of it
-      state.narrator.place(pos, state.heading, 30);
-      state.flags = { justArrived: false, metHandled: false };
-      refreshGuideLine(true);
-      syncGuide();
+      // first fix, or you were moved far: she is beside you until the places here are known, then she settles
+      state.narrator.beside(pos, state.heading, 30);
+      syncVoicePin();
+      // the places around you are already known unless you were moved far: settle now, else when they are read
+      if (!jumped && state.pois.length) lockVoice('start');
+      else state.needLock = true;
       if (had) engine.interrupt('you were moved');
     }
   }
@@ -518,23 +473,53 @@ function setupHeatSettings() {
 function setVoiceState(text, talking) {
   $('voice-state').textContent = text;
   $('voice-block').classList.toggle('talking', talking);
+  syncPill();
 }
 
-// A fresh start for the guide: she is beside you again and nothing is remembered.
+// A fresh start for the voice: she is beside you again and settles when the places around you are known.
 function resetGuide() {
   state.narrator = new Narrator();
-  state.visited.clear();
-  state.flags = { justArrived: false, metHandled: false };
   state.atNarrator = { pos: null, places: [], at: 0, busy: false };
-  state.guide = { key: '', at: 0, busy: false, walk: null };
-  if (state.map) {
-    state.map.setGuideLine(null);
-    state.map.setTarget(null);
-  }
   if (state.started && state.position) {
-    state.narrator.place(state.position, state.heading, 30);
-    syncGuide();
+    state.narrator.beside(state.position, state.heading, 30);
+    state.needLock = true;
+    syncVoicePin();
   }
+}
+
+// ---- the info box: it can be hidden, and a small bar keeps start/shut up and a way back ----
+
+function syncPill() {
+  const running = state.started && engine.running;
+  $('pill-state').textContent = !state.started ? 'ASLEEP' : running ? 'TALKING' : 'SHUT UP';
+  $('pill').classList.toggle('talking', running);
+  $('pill-main').textContent = !state.started ? 'START' : running ? 'SHUT UP' : 'TALK';
+}
+
+function setSheetHidden(hidden, remember = true) {
+  $('voice-block').classList.toggle('is-hidden', hidden);
+  $('pill').hidden = !hidden;
+  document.body.classList.toggle('sheet-hidden', hidden);
+  $('show-sheet').checked = !hidden;
+  syncPill();
+  if (remember) {
+    try { localStorage.setItem('ants_sheet', hidden ? 'hidden' : 'shown'); } catch { /* storage blocked */ }
+  }
+}
+
+function setupSheet() {
+  let hidden = false;
+  try {
+    hidden = localStorage.getItem('ants_sheet') === 'hidden';
+  } catch {
+    /* storage blocked */
+  }
+  $('sheet-hide').onclick = () => setSheetHidden(true);
+  $('pill-show').onclick = () => setSheetHidden(false);
+  $('show-sheet').onchange = () => setSheetHidden(!$('show-sheet').checked);
+  // the bar's main button does what START and SHUT UP do
+  $('pill-main').onclick = () => (state.started ? $('hush').click() : $('start').click());
+  setSheetHidden(hidden, false);
 }
 
 // ---- start ----
@@ -562,12 +547,7 @@ async function main() {
     }
     refreshHealth();
   };
-  // tap the status bar to fold the sheet and give the map room
-  $('voice-block').querySelector('.status').onclick = () => {
-    const folded = $('voice-block').classList.toggle('collapsed');
-    $('voice-block').dataset.folded = String(folded);
-    if (state.map) setTimeout(() => state.map.resize(), 50);
-  };
+  setupSheet();
   $('menu').onclick = () => {
     $('panel').hidden = false;
     $('menu').setAttribute('aria-expanded', 'true');
@@ -594,6 +574,7 @@ async function main() {
       onPosition(state.position);
     }
     engine.start();
+    syncPill();
   };
   $('hush').onclick = () => {
     if (!state.started) return;
@@ -601,10 +582,12 @@ async function main() {
       engine.stop();
       setVoiceState('SHUT UP', false);
       $('hush').textContent = 'TALK';
+      syncPill();
     } else {
       setVoiceState('TALKING', true);
       $('hush').textContent = 'SHUT UP';
       engine.start();
+      syncPill();
     }
   };
   $('forget').onclick = () => {

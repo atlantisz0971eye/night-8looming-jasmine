@@ -30,26 +30,23 @@ const TIME = {
   night: 'It is night, and the city has taken its face off to let it breathe.',
 };
 
-const LEAD = [
-  (c) => `Come this way. ${c.places} is ${c.from} away, ${c.direction}. I will be waiting.`,
-  (c) => `There is something ${c.direction} of you, ${c.from} off: ${c.places}. Follow me, I know the way.`,
-  (c) => `Walk ${c.direction}. ${c.places}, ${c.from} from you. I have gone on ahead.`,
+const PLACE_LINES = [
+  (c) => `I am over by ${c.places}, ${c.from} ${c.direction} of you. Nobody has to come.`,
+  (c) => `There is ${c.places}, ${c.direction} of you, ${c.from} off. I will sit here a while.`,
+  (c) => `${c.places}. ${c.from} ${c.direction}. That is where I am, if you were wondering.`,
 ];
 
-// The offline narrator: no model, so no continuity beyond what is written here. It still leads: it takes the
-// hottest place nearby and walks towards it, so the guiding can be tried without any keys.
+// The offline voice: no model, so no continuity beyond what is written here. It still settles at the hottest place
+// near you, so the map can be tried without any keys.
 export function localTurn(ctx = {}) {
   const sentences = [pick(MUTTER)];
   const n = ctx.narrator || {};
   const candidates = ctx.candidates || [];
   let go = 'keep';
-  const needsPlace = n.state !== 'walking' || n.listener_met;
-  if (needsPlace && candidates.length) {
+  if (!n.at && candidates.length) {
     const c = candidates[0];
     go = c.id;
-    sentences.push(pick(LEAD)({ places: c.name, from: `${c.distance_m} m`, direction: c.direction }));
-  } else if (needsPlace) {
-    go = 'near';
+    sentences.push(pick(PLACE_LINES)({ places: c.name, from: `${c.distance_m} m`, direction: c.direction }));
   }
   sentences.push(...Array.from({ length: 2 }, () => pick(DRIFT)[0]));
   if (TIME[ctx.time_of_day] && Math.random() < 0.4) sentences.push(TIME[ctx.time_of_day]);

@@ -167,8 +167,6 @@ function baseLayers() {
 // Where the map opens before it knows where you are: west London, between Acton and White City.
 const DEFAULT_VIEW = { center: [-0.2446, 51.5102], zoom: 13.4 };
 
-const emptyLine = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } };
-
 export function createMap({ container }) {
   if (!window.maplibregl) throw new Error('MapLibre did not load');
   const gl = window.maplibregl;
@@ -202,25 +200,7 @@ export function createMap({ container }) {
   });
 
   let heatOn = false;
-  let pendingLine = emptyLine;
   map.on('load', () => {
-    map.addSource('guide-line', { type: 'geojson', data: pendingLine });
-    // the way from you to her: a glow, a black casing, then a dashed neon line on top
-    map.addLayer({
-      id: 'guide-glow', type: 'line', source: 'guide-line',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': C.neon, 'line-opacity': 0.28, 'line-blur': 7, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 18] },
-    });
-    map.addLayer({
-      id: 'guide-casing', type: 'line', source: 'guide-line',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': C.black, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 5, 17, 11] },
-    });
-    map.addLayer({
-      id: 'guide-line', type: 'line', source: 'guide-line',
-      layout: { 'line-cap': 'butt', 'line-join': 'round' },
-      paint: { 'line-color': C.neon, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 17, 6], 'line-dasharray': [2, 1.4] },
-    });
     // the heat picture: the same weights the voice uses, drawn as a glow. Hidden until asked for.
     map.addLayer(
       {
@@ -243,7 +223,7 @@ export function createMap({ container }) {
     );
   });
 
-  // "you", "her" and the place she is heading to, as HTML markers so they can pulse with CSS
+  // "you" and "her", as HTML markers so they can pulse with CSS
   const meEl = document.createElement('div');
   meEl.className = 'me-dot';
   const meMarker = new gl.Marker({ element: meEl });
@@ -251,10 +231,7 @@ export function createMap({ container }) {
   voiceEl.className = 'voice-pin';
   voiceEl.innerHTML = '<span>VOICE</span>';
   const voiceMarker = new gl.Marker({ element: voiceEl });
-  const targetEl = document.createElement('div');
-  targetEl.className = 'target-ring';
-  const targetMarker = new gl.Marker({ element: targetEl });
-  const on = { me: false, voice: false, target: false };
+  const on = { me: false, voice: false };
   const put = (marker, key, pos) => {
     marker.setLngLat([pos.lon, pos.lat]);
     if (!on[key]) {
@@ -266,25 +243,9 @@ export function createMap({ container }) {
   return {
     map,
     setMe: (pos) => put(meMarker, 'me', pos),
-    setNarrator(pos, state) {
+    setNarrator(pos, atPlace) {
       put(voiceMarker, 'voice', pos);
-      voiceEl.dataset.state = state;
-    },
-    setTarget(t) {
-      if (!t) {
-        if (on.target) {
-          targetMarker.remove();
-          on.target = false;
-        }
-        return;
-      }
-      put(targetMarker, 'target', t);
-    },
-    // coords: [[lon, lat], ...] from you to her, or null for none
-    setGuideLine(coords) {
-      pendingLine = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords || [] } };
-      const src = map.getSource('guide-line');
-      if (src) src.setData(pendingLine);
+      voiceEl.dataset.state = atPlace ? 'at-place' : 'near';
     },
     flyTo(pos, zoom = 16) {
       map.easeTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), zoom), duration: 700 });
