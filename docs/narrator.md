@@ -16,9 +16,9 @@ Heat (how much nearby is worth talking about) is only one input among others. It
 
 ## How she moves: her trajectory is read from her words
 
-She is asked to say the name of each place she passes, exactly as written in the data and once, as she reaches it ("past the Rocket", "by Hopper Coffee"). As each sentence begins, the page looks for those names among the named places on the map (`web/trace.js`): lower case, accents and apostrophes ignored, "the" dropped, whole words only, and names too generic to mean one place ("pub", "park", "church") ignored. Where several places share a name (a chain), the one nearest to her is meant. Places more than 700 m from the listener are ignored, so she cannot wander off the map. The marker then glides through the named places, in the order they are named, taking about as long as the sentence takes to say, and a faint dotted trail records where she has been.
+She is asked to say the name of each place she passes, exactly as written in the data and once, as she reaches it ("past the Rocket", "by Hopper Coffee"). As each sentence begins, the page looks for those names among the named places on the map (`web/trace.js`): lower case, accents and apostrophes ignored, "the" dropped, whole words only, and names too generic to mean one place ("pub", "park", "church") ignored. Where several places share a name (a chain), the one nearest to her is meant. Places more than 700 m from the listener are ignored, so she cannot wander off the map. The named places join her path in the order they are named, and a faint dotted trail records where she has been. She does not fly to them: her speed is shaped (`web/motion.js`), at most 3 m/s and changing by at most 0.4 m/s each second, rising when she is further behind her words and easing to a stop at the last place. A name more than 220 m from the one before is not followed, and when she is more than 150 m behind her own words the places in between are dropped and she heads for the latest.
 
-So the map and the words cannot disagree, and a name that matches no place moves nobody.
+So the map follows the words, a few seconds behind, and a name that matches no place moves nobody.
 
 The model is also shown a few candidate hot spots (ids c1 to c5, with how hot each is and its distance and direction from the listener) and the places around, and answers with:
 

@@ -59,39 +59,25 @@ export function findMentions(text, index, { from, around, radius = 700 }) {
   return found.filter((f, i) => i === 0 || f.name !== found[i - 1].name);
 }
 
-// Where she goes during one sentence: the places it names, in order. Nothing named means she stays put.
+// The farthest apart two places she names one after another may be. She drifts through the neighbourhood: a name
+// much farther on than this is not followed, so she never makes a long leap, whatever the sentence says.
+export const MAX_HOP_M = 220;
+
+// Where she goes during one sentence: the places it names, in order, each within a hop of the one before (the first
+// within a hop of where she is, `from`). Nothing named, or nothing near enough, means she stays put.
 export function waypointsFor(text, index, opts) {
   const mentions = findMentions(text, index, opts);
-  if (opts.from) {
-    // already standing at the first one: no move to make
-    while (mentions.length && distanceM(opts.from.lat, opts.from.lon, mentions[0].lat, mentions[0].lon) < 8) mentions.shift();
-  }
-  return mentions.map(({ name, lat, lon }) => ({ name, lat, lon }));
-}
-
-// How long a sentence takes to say: the glide should last about that long.
-export function speechSeconds(text) {
-  return Math.max(3, String(text).split(/\s+/).filter(Boolean).length / 2.4);
-}
-
-// Position part-way along a path of points, `f` from 0 (start) to 1 (end), by distance covered.
-export function along(path, f) {
-  if (path.length === 1 || f <= 0) return { lat: path[0].lat, lon: path[0].lon };
-  const legs = [];
-  let total = 0;
-  for (let i = 1; i < path.length; i++) {
-    const d = distanceM(path[i - 1].lat, path[i - 1].lon, path[i].lat, path[i].lon);
-    legs.push(d);
-    total += d;
-  }
-  if (total === 0 || f >= 1) return { lat: path[path.length - 1].lat, lon: path[path.length - 1].lon };
-  let left = f * total;
-  for (let i = 0; i < legs.length; i++) {
-    if (left <= legs[i] || i === legs.length - 1) {
-      const t = legs[i] === 0 ? 1 : Math.min(1, left / legs[i]);
-      return { lat: path[i].lat + (path[i + 1].lat - path[i].lat) * t, lon: path[i].lon + (path[i + 1].lon - path[i].lon) * t };
+  const maxHop = opts.maxHop ?? MAX_HOP_M;
+  const out = [];
+  let prev = opts.from || null;
+  for (const m of mentions) {
+    if (prev) {
+      const d = distanceM(prev.lat, prev.lon, m.lat, m.lon);
+      if (d < 8) continue; // already standing there
+      if (d > maxHop) continue; // too far to drift to
     }
-    left -= legs[i];
+    out.push({ name: m.name, lat: m.lat, lon: m.lon });
+    prev = m;
   }
-  return { lat: path[path.length - 1].lat, lon: path[path.length - 1].lon };
+  return out;
 }

@@ -1,6 +1,6 @@
 // Checks for web/trace.js. Run: node scripts/test_trace.mjs
 import assert from 'node:assert';
-import { norm, indexPlaces, findMentions, waypointsFor, along, speechSeconds } from '../web/trace.js';
+import { norm, indexPlaces, findMentions, waypointsFor, MAX_HOP_M } from '../web/trace.js';
 import { destination } from '../web/guide.js';
 import { distanceM } from '../web/heat.js';
 
@@ -45,12 +45,15 @@ const w1 = waypointsFor('Now the Rocket, then Hopper Coffee.', idx, { from: at(1
 assert.deepStrictEqual(w1.map((w) => w.name), ['Hopper Coffee'], 'already at the Rocket');
 assert.deepStrictEqual(waypointsFor('Silence.', idx, opts), []);
 
-// gliding along a path, by distance covered
-const path = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.001 }, { lat: 0.001, lon: 0.001 }];
-assert.deepStrictEqual(along(path, 0), { lat: 0, lon: 0 });
-assert.deepStrictEqual(along(path, 1), { lat: 0.001, lon: 0.001 });
-const mid = along(path, 0.5);
-assert(Math.abs(mid.lon - 0.001) < 1e-9 && Math.abs(mid.lat) < 1e-9, 'half way is the corner when the two legs are equal');
-assert.deepStrictEqual(along([{ lat: 1, lon: 2 }], 0.7), { lat: 1, lon: 2 });
-assert(speechSeconds('one two three') === 3 && speechSeconds(new Array(48).fill('word').join(' ')) === 20);
+// a name too far from the last one is not followed: no long leaps whatever the sentence says
+const idx2 = indexPlaces([
+  { name: 'Near One', ...at(100, 90) },
+  { name: 'Near Two', ...destination(at(100, 90), 90, 120) },
+  { name: 'Faraway Place', ...at(650, 270) },
+]);
+const wide = { from: here, around: here, radius: 900 };
+assert.deepStrictEqual(waypointsFor('Near One, then Faraway Place, then Near Two.', idx2, wide).map((w) => w.name), ['Near One', 'Near Two'], 'the far name is skipped and the path carries on');
+assert.deepStrictEqual(waypointsFor('Faraway Place first.', idx2, wide), [], 'too far from where she is');
+assert.deepStrictEqual(waypointsFor('Faraway Place first.', idx2, { ...wide, from: at(600, 270) }).map((w) => w.name), ['Faraway Place'], 'but fine when she is near it');
+assert.strictEqual(MAX_HOP_M, 220);
 console.log('trace: all checks passed');
