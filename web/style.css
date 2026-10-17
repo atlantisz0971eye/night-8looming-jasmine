@@ -197,3 +197,6 @@ pre { white-space: pre-wrap; font: 0.78rem/1.4 var(--mono); color: var(--smoke);
 .credits { margin: 6px 0 0; text-align: center; font-size: 0.7rem; color: var(--smoke); line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { .stop-pin.near, .me-dot { animation: none; } }
 .stop-pin.optional { border-style: dashed; opacity: .8; }
+
+.mapbtns .small.on { background: var(--neon); color: var(--black); border-color: var(--neon); box-shadow: 4px 4px 0 var(--red-deep); }
+.mapbtns .small[hidden] { display: none; }

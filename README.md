@@ -8,6 +8,8 @@ A GPS-triggered surreal audio walk. The listener is the ant; places carry traces
 
 `web/map.js` draws the trail with MapLibre (BSD) over OpenStreetMap vector tiles served free by OpenFreeMap, restyled in black, red and green. No keys. The walking line in `data/route_line.geojson` comes from `python3 -I scripts/fetch_route_line.py` (OpenStreetMap foot router, one request per run). Google Maps and Google Places are deliberately not used: their terms keep Google's content inside Google's own maps. Credits for OpenStreetMap (ODbL), OpenFreeMap/OpenMapTiles and Wikipedia (CC BY-SA) are in the page footer and the map's attribution button.
 
+Fly mode (for testing): with "Fake my position" ticked, the FLY button on the map is on and tapping anywhere on the map moves "you" there, anywhere in the world: stops trigger, nearby places are looked up, the voice talks. Turn FLY off to pan and zoom normally; tick the box off to use real GPS.
+
 ## Layout
 
 ```

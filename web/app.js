@@ -17,6 +17,7 @@ const state = {
   line: null, // walking route as a GeoJSON feature
   trailMap: null,
   follow: false,
+  fly: true, // tap the map to teleport (only while the position is faked)
   snapshot: [], // places from data/places.json, for when the live sources are down
   played: new Set(),
   started: false,
@@ -379,6 +380,30 @@ function setupMap() {
       state.follow = true;
       state.trailMap.flyToMe(state.position);
     };
+    // fly mode: with a faked position, tapping the map puts "me" there
+    const syncFly = () => {
+      const available = $('sim').checked;
+      $('map-fly').hidden = !available;
+      const on = available && state.fly;
+      $('map-fly').classList.toggle('on', on);
+      $('map-fly').setAttribute('aria-pressed', String(on));
+      $('map-fly').textContent = on ? 'FLY: ON' : 'FLY';
+      state.trailMap.setFlyCursor(on);
+      state.trailMap.setBounded(!on);
+    };
+    state.syncFly = syncFly;
+    $('map-fly').onclick = () => {
+      state.fly = !state.fly;
+      syncFly();
+    };
+    state.trailMap.map.on('click', (ev) => {
+      if (!($('sim').checked && state.fly)) return;
+      const pos = { lat: ev.lngLat.lat, lon: ev.lngLat.lng, accuracy: 5 };
+      log(`flew to ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}`);
+      state.follow = false;
+      onPosition(pos);
+    });
+    syncFly();
     state.trailMap.map.on('error', (e) => log(`map: ${e.error && e.error.message}`));
   } catch (e) {
     $('map').hidden = true;
@@ -484,6 +509,7 @@ async function main() {
   };
   $('sim').onchange = () => {
     if (state.started) startWatching();
+    if (state.syncFly) state.syncFly();
     renderStops();
   };
 }

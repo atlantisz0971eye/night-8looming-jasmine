@@ -138,6 +138,7 @@ export function createTrailMap({ container, line, stops, places, onStopTap }) {
   const gl = window.maplibregl;
   const [[w, s], [e, n]] = lineBounds(line);
   const pad = 0.025;
+  const limits = [[w - pad, s - pad * 0.7], [e + pad, n + pad * 0.7]];
   const map = new gl.Map({
     container,
     style: {
@@ -148,7 +149,7 @@ export function createTrailMap({ container, line, stops, places, onStopTap }) {
     },
     bounds: [[w, s], [e, n]],
     fitBoundsOptions: { padding: 36 },
-    maxBounds: [[w - pad, s - pad * 0.7], [e + pad, n + pad * 0.7]],
+    maxBounds: limits,
     minZoom: 11.5,
     maxZoom: 18,
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
@@ -245,6 +246,14 @@ export function createTrailMap({ container, line, stops, places, onStopTap }) {
     },
     fitRoute() {
       map.fitBounds([[w, s], [e, n]], { padding: 36, duration: 700 });
+    },
+    // fly mode lets the map go anywhere, so a test position can be put outside the trail
+    setBounded(on) {
+      map.setMaxBounds(on ? limits : null);
+      map.setMinZoom(on ? 11.5 : 9);
+    },
+    setFlyCursor(on) {
+      map.getCanvas().style.cursor = on ? 'crosshair' : '';
     },
     resize: () => map.resize(),
   };
