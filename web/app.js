@@ -380,6 +380,33 @@ function setupMap() {
       state.follow = true;
       state.trailMap.flyToMe(state.position);
     };
+    // GPS: go back to where you really are. Switches the fake position off, so real GPS takes over.
+    $('map-gps').onclick = () => {
+      const note = (text) => {
+        $('map-note').hidden = !text;
+        $('map-note').textContent = text || '';
+      };
+      if (!('geolocation' in navigator)) return note('This browser has no geolocation.');
+      note('Finding you...');
+      navigator.geolocation.getCurrentPosition(
+        (p) => {
+          note('');
+          const pos = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
+          $('sim').checked = false;
+          $('sim').onchange();
+          log(`real position ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)} (accuracy ${Math.round(pos.accuracy)} m)`);
+          onPosition(pos);
+          state.follow = true;
+          state.trailMap.flyToMe(pos, 16);
+        },
+        (e) => {
+          const why = e.code === 1 ? 'permission was denied. Allow location for this site in the browser settings.' : e.code === 3 ? 'it took too long.' : 'the position is not available.';
+          note(`Could not get your real position: ${why}`);
+          log(`gps button error ${e.code} ${e.message}`);
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+      );
+    };
     // fly mode: with a faked position, tapping the map puts "me" there
     const syncFly = () => {
       const available = $('sim').checked;
