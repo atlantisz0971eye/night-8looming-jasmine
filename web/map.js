@@ -164,22 +164,14 @@ function baseLayers() {
   ];
 }
 
-function lineBounds(line) {
-  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
-  for (const [lon, lat] of line.geometry.coordinates) {
-    w = Math.min(w, lon); e = Math.max(e, lon); s = Math.min(s, lat); n = Math.max(n, lat);
-  }
-  return [[w, s], [e, n]];
-}
+// Where the map opens before it knows where you are: west London, between Acton and White City.
+const DEFAULT_VIEW = { center: [-0.2446, 51.5102], zoom: 13.4 };
 
-const empty = { type: 'FeatureCollection', features: [] };
+const emptyLine = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } };
 
-export function createTrailMap({ container, line, stops, onStopTap }) {
+export function createMap({ container }) {
   if (!window.maplibregl) throw new Error('MapLibre did not load');
   const gl = window.maplibregl;
-  const [[w, s], [e, n]] = lineBounds(line);
-  const pad = 0.025;
-  const limits = [[w - pad, s - pad * 0.7], [e + pad, n + pad * 0.7]];
   const map = new gl.Map({
     container,
     style: {
@@ -188,10 +180,9 @@ export function createTrailMap({ container, line, stops, onStopTap }) {
       sources: { omt: { type: 'vector', url: TILES } },
       layers: baseLayers(),
     },
-    bounds: [[w, s], [e, n]],
-    fitBoundsOptions: { padding: 36 },
-    maxBounds: limits,
-    minZoom: 11.5,
+    center: DEFAULT_VIEW.center,
+    zoom: DEFAULT_VIEW.zoom,
+    minZoom: 9,
     maxZoom: 18,
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     attributionControl: false,
@@ -200,36 +191,35 @@ export function createTrailMap({ container, line, stops, onStopTap }) {
     fadeDuration: 0,
   });
   map.touchZoomRotate.disableRotation();
-  // start with the attribution folded; the full credits are in the page footer
+  map.addControl(new gl.AttributionControl({ compact: true, customAttribution: 'OSM contributors (ODbL)' }), 'bottom-right');
+  // start with the attribution folded; the full credits are in the page
   map.on('load', () => {
-    const a = container.querySelector ? container.querySelector('.maplibregl-ctrl-attrib') : document.querySelector('#' + container + ' .maplibregl-ctrl-attrib');
+    const a = document.querySelector('#' + container + ' .maplibregl-ctrl-attrib');
     if (a) {
       a.classList.remove('maplibregl-compact-show');
       a.removeAttribute('open');
     }
   });
-  map.addControl(
-    new gl.AttributionControl({ compact: true, customAttribution: 'OSM contributors (ODbL)' }),
-    'bottom-right'
-  );
 
   let heatOn = false;
+  let pendingLine = emptyLine;
   map.on('load', () => {
-    map.addSource('line', { type: 'geojson', data: line });
+    map.addSource('guide-line', { type: 'geojson', data: pendingLine });
+    // the way from you to her: a glow, a black casing, then a dashed neon line on top
     map.addLayer({
-      id: 'route-glow', type: 'line', source: 'line',
+      id: 'guide-glow', type: 'line', source: 'guide-line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': C.neon, 'line-opacity': 0.3, 'line-blur': 8, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 18] },
+      paint: { 'line-color': C.neon, 'line-opacity': 0.28, 'line-blur': 7, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 18] },
     });
     map.addLayer({
-      id: 'route-casing', type: 'line', source: 'line',
+      id: 'guide-casing', type: 'line', source: 'guide-line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': C.black, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 5, 17, 11] },
     });
     map.addLayer({
-      id: 'route', type: 'line', source: 'line',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': C.neon, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 17, 6] },
+      id: 'guide-line', type: 'line', source: 'guide-line',
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': C.neon, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 17, 6], 'line-dasharray': [2, 1.4] },
     });
     // the heat picture: the same weights the voice uses, drawn as a glow. Hidden until asked for.
     map.addLayer(
@@ -253,55 +243,63 @@ export function createTrailMap({ container, line, stops, onStopTap }) {
     );
   });
 
-  // numbered stops and "you", as HTML markers so they can pulse with CSS
-  const stopEls = new Map();
-  stops.forEach((st, i) => {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = st.optional ? 'stop-pin optional' : 'stop-pin';
-    el.textContent = String(i + 1);
-    el.setAttribute('aria-label', `Stop ${i + 1}: ${st.name}`);
-    el.onclick = () => onStopTap && onStopTap(st);
-    new gl.Marker({ element: el }).setLngLat([st.lon, st.lat]).addTo(map);
-    stopEls.set(st.id, el);
-  });
+  // "you", "her" and the place she is heading to, as HTML markers so they can pulse with CSS
   const meEl = document.createElement('div');
   meEl.className = 'me-dot';
-  const me = new gl.Marker({ element: meEl });
-  let meOn = false;
+  const meMarker = new gl.Marker({ element: meEl });
+  const voiceEl = document.createElement('div');
+  voiceEl.className = 'voice-pin';
+  voiceEl.innerHTML = '<span>VOICE</span>';
+  const voiceMarker = new gl.Marker({ element: voiceEl });
+  const targetEl = document.createElement('div');
+  targetEl.className = 'target-ring';
+  const targetMarker = new gl.Marker({ element: targetEl });
+  const on = { me: false, voice: false, target: false };
+  const put = (marker, key, pos) => {
+    marker.setLngLat([pos.lon, pos.lat]);
+    if (!on[key]) {
+      marker.addTo(map);
+      on[key] = true;
+    }
+  };
 
   return {
     map,
-    setMe(pos) {
-      me.setLngLat([pos.lon, pos.lat]);
-      if (!meOn) {
-        me.addTo(map);
-        meOn = true;
-      }
+    setMe: (pos) => put(meMarker, 'me', pos),
+    setNarrator(pos, state) {
+      put(voiceMarker, 'voice', pos);
+      voiceEl.dataset.state = state;
     },
-    setStopStates({ near, played }) {
-      for (const [id, el] of stopEls) {
-        el.classList.toggle('near', near.has(id));
-        el.classList.toggle('played', played.has(id));
+    setTarget(t) {
+      if (!t) {
+        if (on.target) {
+          targetMarker.remove();
+          on.target = false;
+        }
+        return;
       }
+      put(targetMarker, 'target', t);
     },
-    flyToMe(pos, zoom = 16.2) {
+    // coords: [[lon, lat], ...] from you to her, or null for none
+    setGuideLine(coords) {
+      pendingLine = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords || [] } };
+      const src = map.getSource('guide-line');
+      if (src) src.setData(pendingLine);
+    },
+    flyTo(pos, zoom = 16) {
       map.easeTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), zoom), duration: 700 });
     },
-    fitRoute() {
-      map.fitBounds([[w, s], [e, n]], { padding: 36, duration: 700 });
+    // show both of you, with room for the sheet at the bottom
+    fit(a, b, bottomPad = 260) {
+      const w = Math.min(a.lon, b.lon), e = Math.max(a.lon, b.lon), s = Math.min(a.lat, b.lat), n = Math.max(a.lat, b.lat);
+      map.fitBounds([[w, s], [e, n]], { padding: { top: 90, left: 50, right: 50, bottom: bottomPad }, maxZoom: 17, duration: 700 });
     },
-    // fly mode lets the map go anywhere, so a test position can be put outside the trail
-    setBounded(on) {
-      map.setMaxBounds(on ? limits : null);
-      map.setMinZoom(on ? 11.5 : 9);
+    setHeatVisible(visible) {
+      heatOn = visible;
+      if (map.getLayer('heat')) map.setLayoutProperty('heat', 'visibility', visible ? 'visible' : 'none');
     },
-    setHeatVisible(on) {
-      heatOn = on;
-      if (map.getLayer('heat')) map.setLayoutProperty('heat', 'visibility', on ? 'visible' : 'none');
-    },
-    setFlyCursor(on) {
-      map.getCanvas().style.cursor = on ? 'crosshair' : '';
+    setFlyCursor(flying) {
+      map.getCanvas().style.cursor = flying ? 'crosshair' : '';
     },
     resize: () => map.resize(),
   };

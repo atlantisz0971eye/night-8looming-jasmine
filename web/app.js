@@ -1,51 +1,50 @@
-// Night, 8looming Jasmine: the page. Position in (GPS or faked), a voice that keeps talking out.
-import { Voice, pickVoice, KOKORO_VOICES } from './voice.js';
+// Night, 8looming Jasmine: the page.
+// One big map. You are the green dot. The voice is somewhere else on it, walking to a place she has chosen from the
+// hot spots around you, and talking all the way. Position comes from GPS, or from tapping the map in fly mode.
+import { Voice, pickVoice } from './voice.js';
 import { Engine } from './engine.js';
-import { createTrailMap } from './map.js';
-import { HeatTracker, DEFAULT_THRESHOLDS, distanceM as heatDistance } from './heat.js';
+import { createMap } from './map.js';
+import { HeatTracker, DEFAULT_THRESHOLDS, distanceM } from './heat.js';
 import { poisAround } from './tiles.js';
+import { Narrator, pickCandidates, where, bearingDeg } from './guide.js';
 
 const $ = (id) => document.getElementById(id);
+const dist = (a, b) => distanceM(a.lat, a.lon, b.lat, b.lon);
 
-const TAG_LABEL = { fact: 'FACT', trace: 'SOMEBODY WROTE', slip: 'SLIP', dream: 'DREAM' };
-const NEAR_RADIUS_M = 120; // how close a place has to be before it gets talked about
-const REFETCH_M = 45; // fetch nearby places again after moving this far
-const REFETCH_MS = 60000;
+const JUMP_M = 300; // a move this big is a teleport, not a step: she catches up with you
+const POI_RADIUS_M = 650; // how much of the surroundings is read from the tiles
+const LEVEL_WORD = { cold: 'COLD', warm: 'WARM', hot: 'HOT' };
+
+// Places the voice should leave alone: anywhere children or patients are the point.
+const SKIP = /kindergarten|school|nursery|doctors|clinic|hospital|dentist|childcare|social facility|vape|e-cigarette|bookmaker|beauty|medispa|academy/i;
 
 const state = {
-  route: null,
-  segments: {},
-  stopFacts: {},
-  line: null, // walking route as a GeoJSON feature
-  trailMap: null,
-  follow: false,
-  fly: true, // tap the map to teleport (only while the position is faked)
+  position: null, // you
+  lastPosAt: 0,
+  heading: null, // degrees, from your last real movement
+  moving: 'unknown',
+  started: false,
+  watchId: null,
+  health: { unlocked: false, model: false, tts: false },
   heat: new HeatTracker(),
   heatSeq: 0,
   heatAt: 0,
-  heatShow: null, // null = auto (on while flying), true/false = chosen with the HEAT button
-  played: new Set(),
-  started: false,
-  position: null,
-  watchId: null,
-  health: { unlocked: false, model: false, tts: false },
-  lastFetch: { pos: null, at: 0, busy: false },
+  pois: [], // named places from the tiles around you
+  narrator: new Narrator(),
+  visited: new Set(), // names of places the two of you have been to
+  flags: { justArrived: false, metHandled: false },
+  atNarrator: { pos: null, places: [], at: 0, busy: false }, // facts about where she stands
+  guide: { key: '', at: 0, busy: false, walk: null }, // the walking line from you to her place
   weather: null,
   weatherAt: 0,
-  audio: null,
+  follow: false,
+  fly: true, // tap the map to teleport (only while the position is faked)
+  heatShow: null, // null = auto (on while flying), true/false = chosen with the HEAT button
+  map: null,
 };
 
 function log(msg) {
   $('log').textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + $('log').textContent.slice(0, 4000);
-}
-
-function distanceM(a, b) {
-  const R = 6371000;
-  const rad = (d) => (d * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLon = rad(b.lon - a.lon);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
 }
 
 function timeOfDay() {
@@ -62,130 +61,238 @@ async function refreshWeather(pos) {
   if (Date.now() - state.weatherAt < 15 * 60000) return;
   state.weatherAt = Date.now();
   try {
-    const r = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lon}&current=temperature_2m,weather_code`
-    );
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lon}&current=temperature_2m,weather_code`);
     const c = (await r.json()).current;
     const word = (WEATHER.find(([codes]) => codes.includes(c.weather_code)) || [0, 'unsettled'])[1];
     state.weather = `${word}, ${Math.round(c.temperature_2m)} degrees`;
     log(`weather: ${state.weather}`);
-  } catch (e) {
+  } catch {
     log('weather unavailable');
   }
 }
 
-// ---- data ----
+const getCode = () => $('code').value.trim();
 
-async function load() {
-  const base = new URL('../data/', import.meta.url);
-  state.route = await (await fetch(new URL('route.json', base))).json();
-  try {
-    state.line = await (await fetch(new URL('route_line.geojson', base))).json();
-  } catch {
-    state.line = null;
-  }
-  try {
-    state.stopFacts = await (await fetch(new URL('stop_facts.json', base))).json();
-  } catch {
-    state.stopFacts = {};
-  }
-  for (const stop of state.route.stops) {
-    state.segments[stop.id] = await (await fetch(new URL(`segments/${stop.id}.json`, base))).json();
-  }
-}
+// ---- the voice and the engine ----
 
-function getCode() {
-  return $('code').value.trim();
-}
+const voice = new Voice({ getCode });
+voice.onWarn = (m) => log(m);
+
+const engine = new Engine({
+  voice,
+  getCode,
+  hooks: { log, getContext, applyGo, onSentence },
+});
 
 async function refreshHealth() {
   try {
-    const r = await fetch('/api/health', { headers: { 'x-ants-code': getCode() } });
-    state.health = await r.json();
+    state.health = await (await fetch('/api/health', { headers: { 'x-ants-code': getCode() } })).json();
   } catch {
     state.health = { unlocked: false, model: false, tts: false };
   }
   voice.setRemote(state.health.tts);
   engine.useModel = state.health.model;
-  renderChips();
-}
-
-function renderChips() {
   const chip = (label, on) => `<span class="chip ${on ? 'on' : ''}">${label} ${on ? 'ON' : 'OFF'}</span>`;
-  $('chips').innerHTML =
-    chip('MODEL', state.health.model) +
-    chip('REAL VOICE', state.health.tts)
-    + ($('lab').hidden ? '' : chip('FREE VOICE', voice.kokoro.state === 'ready'));
+  $('chips').innerHTML = chip('MODEL', state.health.model) + chip('REAL VOICE', state.health.tts);
 }
 
-// ---- audio bed: low room noise, a little louder when a curated stop has weak "reception" ----
+function loadVoices() {
+  const select = $('voice');
+  const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
+  if (!voices.length) return;
+  select.innerHTML = '';
+  voices.forEach((v, i) => select.add(new Option(`${v.name} (${v.lang})`, i)));
+  select.value = Math.max(0, voices.indexOf(pickVoice(voices)));
+  voice.setVoice(voices[select.value]);
+  select.onchange = () => voice.setVoice(voices[select.value]);
+}
 
-function startNoise() {
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const len = ctx.sampleRate * 4;
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < len; i++) {
-    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-    data[i] = last * 3.5;
+// ---- what the model is told ----
+
+function narratorContext() {
+  const nar = state.narrator;
+  const l = state.position;
+  if (!nar.pos || !l) return { state: 'with-you' };
+  const w = where(l, nar.pos);
+  return {
+    state: nar.state,
+    heading_to: nar.target && nar.target.id !== 'near' ? nar.target.name : null,
+    distance_to_listener_m: w.distance_m,
+    direction_from_listener: w.direction,
+    just_arrived: state.flags.justArrived,
+    listener_met: state.flags.metHandled,
+  };
+}
+
+// The places where she stands: names from the tiles, with facts from Wikipedia and OpenStreetMap where we have them.
+function atNarratorContext() {
+  const p = state.narrator.pos;
+  if (!p) return [];
+  const byName = new Map();
+  state.pois
+    .filter((x) => x.name && dist(p, x) <= 90 && !SKIP.test(x.name))
+    .sort((a, b) => dist(p, a) - dist(p, b))
+    .slice(0, 6)
+    .forEach((x) => byName.set(x.name.toLowerCase(), { name: x.name, kind: (x.subclass || x.class).replace(/_/g, ' '), facts: [] }));
+  for (const a of state.atNarrator.places) {
+    const e = byName.get(a.name.toLowerCase());
+    if (e) e.facts = a.facts;
+    else byName.set(a.name.toLowerCase(), { name: a.name, kind: a.kind, facts: a.facts });
   }
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.loop = true;
-  const gain = ctx.createGain();
-  gain.gain.value = 0;
-  src.connect(gain).connect(ctx.destination);
-  src.start();
-  state.audio = { ctx, gain };
+  return [...byName.values()].sort((a, b) => b.facts.length - a.facts.length).slice(0, 4);
 }
 
-function setNoise(level) {
-  if (!state.audio) return;
-  const { ctx, gain } = state.audio;
-  gain.gain.cancelScheduledValues(ctx.currentTime);
-  gain.gain.linearRampToValueAtTime(Math.min(level, 0.25), ctx.currentTime + 0.8);
+function getContext() {
+  const l = state.position;
+  const ctx = { time_of_day: timeOfDay(), weather: state.weather || 'unknown' };
+  if (!l) {
+    return { ...ctx, listener: { heat_level: 'cold', heat_score: 0, around: [], moving: 'unknown' }, narrator: { state: 'with-you' }, candidates: [], at_narrator: [] };
+  }
+  const nar = state.narrator;
+  ctx.listener = {
+    heat_level: state.heat.level,
+    heat_score: Math.round(state.heat.smoothed * 10) / 10,
+    around: state.heat.items.slice(0, 4).map((i) => i.name),
+    moving: state.moving,
+  };
+  ctx.narrator = narratorContext();
+  ctx.candidates = pickCandidates(l, state.pois, { visited: state.visited }).map((c) =>
+    nar.pos ? { ...c, from_narrator_m: Math.round(dist(nar.pos, c)) } : c
+  );
+  ctx.at_narrator = atNarratorContext();
+  return ctx;
 }
 
-// ---- nearby places and heat ----
+// ---- what happens when she says where she is going ----
 
-// Places the voice should leave alone: anywhere children or patients are the point, and private businesses
-// that say nothing about the street.
-const SKIP_KINDS = /kindergarten|school|nursery|doctors|clinic|hospital|dentist|childcare|social facility|vape|e-cigarette|bookmaker|beauty|medispa/i;
+function applyGo(go, candidates) {
+  state.flags.justArrived = false;
+  const nar = state.narrator;
+  if (!state.position || !nar.pos || go === 'keep') return;
+  if (go === 'near') {
+    nar.comeNear(state.position);
+    state.flags.metHandled = false;
+    log('she comes back to you');
+  } else {
+    const c = candidates.find((x) => x.id === go);
+    if (!c) return;
+    nar.setTarget(c);
+    state.flags.metHandled = false;
+    log(`she heads for ${c.name} (${c.distance_m} m ${c.direction} of you)`);
+  }
+  refreshGuideLine(true);
+  syncGuide();
+}
 
-// Extra facts for what is nearby (Wikipedia, plus OpenStreetMap tags when its server answers). The places
-// themselves, and the heat, come from the map tiles (see updateHeat).
-async function maybeFetchNearby(pos) {
-  const f = state.lastFetch;
-  const moved = f.pos ? distanceM(pos, f.pos) : Infinity;
-  // a cold stretch has little to look up, so look less often
-  const cold = state.heat.level === 'cold';
-  const minMove = cold ? 150 : REFETCH_M;
-  const minWait = cold ? 120000 : REFETCH_MS;
-  if (f.busy || (moved < minMove && Date.now() - f.at < minWait)) return;
-  f.busy = true;
-  f.pos = pos;
-  f.at = Date.now();
-  let places = [];
+function onSentence(text) {
+  $('line').textContent = text;
+  renderWhere();
+}
+
+// Facts about where she stands, from the server, when she has moved on.
+async function refreshAtNarrator() {
+  const p = state.narrator.pos;
+  const a = state.atNarrator;
+  if (!p || a.busy || Date.now() - a.at < 15000) return;
+  if (a.pos && dist(p, a.pos) < 60) return;
+  a.busy = true;
+  a.at = Date.now();
+  a.pos = { lat: p.lat, lon: p.lon };
   try {
-    const r = await fetch(`/api/nearby?lat=${pos.lat}&lon=${pos.lon}&radius=${NEAR_RADIUS_M}`);
-    const data = await r.json();
-    places = (data.places || []).filter(
-      (p) =>
-        (p.distance_m === null || p.distance_m <= NEAR_RADIUS_M) &&
-        !SKIP_KINDS.test(p.kind) &&
-        !/nursery|school|academy/i.test(p.name)
-    );
-    if (data.errors && data.errors.length) log(`nearby partial: ${data.errors.join(', ')}`);
-    log(`nearby facts: ${places.length} places`);
+    const data = await (await fetch(`/api/nearby?lat=${p.lat}&lon=${p.lon}&radius=120`)).json();
+    a.places = (data.places || []).filter((x) => !SKIP.test(x.name) && !SKIP.test(x.kind || '')).map((x) => ({ name: x.name, kind: x.kind, facts: x.facts || [] }));
+    log(`facts where she stands: ${a.places.length} places`);
   } catch (e) {
-    log(`nearby failed: ${e.message}`);
+    log(`facts failed: ${e.message}`);
   }
-  engine.setPool('api', places);
-  f.busy = false;
+  a.busy = false;
 }
 
-const LEVEL_WORD = { cold: 'COLD', warm: 'WARM', hot: 'HOT' };
+// The walking line from you to the place she is heading for. A straight line first so there is something at once,
+// then the real streets from the OpenStreetMap foot router (a free community service, so not too often).
+async function refreshGuideLine(force) {
+  const nar = state.narrator;
+  const l = state.position;
+  if (!state.map) return;
+  if (!l || !nar.target || nar.target.id === 'near') {
+    state.map.setGuideLine(null);
+    state.guide.key = '';
+    state.guide.walk = null;
+    return;
+  }
+  const g = state.guide;
+  const key = `${nar.target.id}|${Math.round(l.lat * 1000)},${Math.round(l.lon * 1000)}`;
+  if (!force && (key === g.key || g.busy || Date.now() - g.at < 20000)) return;
+  g.key = key;
+  g.at = Date.now();
+  g.busy = true;
+  const t = nar.target;
+  state.map.setGuideLine([[l.lon, l.lat], [t.lon, t.lat]]);
+  try {
+    const r = await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${l.lon},${l.lat};${t.lon},${t.lat}?overview=full&geometries=geojson`);
+    const d = await r.json();
+    const route = d.routes && d.routes[0];
+    if (route && key === g.key) {
+      state.map.setGuideLine(route.geometry.coordinates);
+      g.walk = { distance_m: Math.round(route.distance), minutes: Math.max(1, Math.round(route.duration / 60)) };
+      renderWhere();
+    }
+  } catch {
+    /* the straight line stays */
+  }
+  g.busy = false;
+}
+
+function syncGuide() {
+  const nar = state.narrator;
+  if (!state.map || !nar.pos) return;
+  state.map.setNarrator(nar.pos, nar.state);
+  state.map.setTarget(nar.target && nar.target.id !== 'near' ? nar.target : null);
+}
+
+function renderWhere() {
+  const el = $('where-she');
+  const nar = state.narrator;
+  if (!state.started) {
+    el.textContent = 'Press START. The voice will find you.';
+    return;
+  }
+  if (!nar.pos || !state.position) {
+    el.textContent = 'Finding you...';
+    return;
+  }
+  const w = where(state.position, nar.pos);
+  const near = w.distance_m < 60;
+  const walk = state.guide.walk ? `, ${state.guide.walk.minutes} min walk` : '';
+  if (nar.state === 'arrived') el.textContent = `Waiting at ${nar.target.name}: ${w.distance_m} m ${w.direction}${walk}`;
+  else if (nar.state === 'walking' && nar.target && nar.target.id !== 'near')
+    el.textContent = `${near ? 'Beside you' : `${w.distance_m} m ${w.direction}`}, going to ${nar.target.name}${walk}`;
+  else el.textContent = near ? 'Beside you' : `${w.distance_m} m ${w.direction} of you`;
+}
+
+// Once a second: she walks, and we notice when she arrives and when you reach her.
+function tick() {
+  const nar = state.narrator;
+  if (!state.started || !state.position || !nar.pos) return;
+  const events = nar.step(1);
+  if (events.includes('arrived') && nar.target && nar.target.id !== 'near') {
+    state.flags.justArrived = true;
+    log(`she has arrived at ${nar.target.name}`);
+    engine.interrupt('she arrived');
+  }
+  if (nar.state === 'arrived' && !state.flags.metHandled && nar.met(state.position)) {
+    state.flags.metHandled = true;
+    (nar.target.keys || []).forEach((k) => state.visited.add(k));
+    log('you reached her');
+    engine.interrupt('you reached her');
+  }
+  syncGuide();
+  refreshAtNarrator();
+  refreshGuideLine(false);
+  renderWhere();
+}
+
+// ---- heat ----
 
 function renderHeat(r) {
   $('voice-block').dataset.heat = r.level;
@@ -200,90 +307,51 @@ async function updateHeat(pos, jumped) {
   const seq = ++state.heatSeq;
   let pois;
   try {
-    pois = await poisAround(pos.lon, pos.lat, 200);
+    pois = await poisAround(pos.lon, pos.lat, POI_RADIUS_M);
   } catch (e) {
     $('heat').textContent = 'HEAT ?  (the map tiles could not be read)';
     log(`heat: ${e.message}`);
     return;
   }
   if (seq !== state.heatSeq) return; // a newer position got here first
-  const r = state.heat.update(pos, pois, { jumped });
-  const usable = r.items.filter((i) => !SKIP_KINDS.test(i.class) && !/nursery|school|academy/i.test(i.name));
-  engine.setPool(
-    'tiles',
-    usable.map((i) => ({
-      source: 'osm', name: i.name, kind: (i.subclass || i.class).replace(/_/g, ' '), class: i.class,
-      lat: i.lat, lon: i.lon, distance_m: i.distance_m, contribution: i.contribution, facts: [], reviews: [],
-    }))
-  );
-  engine.setHeat(r);
-  renderHeat(r);
+  state.pois = pois;
+  renderHeat(state.heat.update(pos, pois.filter((p) => !SKIP.test(p.name) && !SKIP.test(p.class)), { jumped }));
 }
 
 // ---- position ----
 
 function onPosition(pos) {
-  const jumped = !state.position || distanceM(pos, state.position) > 150;
+  const prev = state.position;
+  const now = Date.now();
+  const jumped = !prev || dist(pos, prev) > JUMP_M;
+  if (prev && !jumped) {
+    const d = dist(pos, prev);
+    const dt = (now - state.lastPosAt) / 1000;
+    if (d > 8) state.heading = bearingDeg(prev, pos);
+    if (dt > 0) state.moving = d / dt > 0.5 ? 'walking' : 'still';
+  } else {
+    state.moving = 'unknown';
+  }
   state.position = pos;
-  if (state.trailMap) {
-    state.trailMap.setMe(pos);
-    if (state.follow) state.trailMap.map.easeTo({ center: [pos.lon, pos.lat], duration: 600 });
+  state.lastPosAt = now;
+  if (state.map) {
+    state.map.setMe(pos);
+    if (state.follow) state.map.map.easeTo({ center: [pos.lon, pos.lat], duration: 600 });
   }
   updateHeat(pos, jumped);
   if (state.started) {
-    for (const stop of state.route.stops) {
-      if (!state.played.has(stop.id) && distanceM(pos, stop) <= stop.radius_m) {
-        state.played.add(stop.id);
-        // the curated stop already covers these pages: don't have the voice read them out again
-        for (const t of stop.wikipedia || []) engine.told.add(t.toLowerCase());
-        const sf = state.stopFacts[stop.id];
-        // the stop's own facts, plus what the tiles say is around it (those places are not talked about again)
-        const around = state.heat.items.slice(0, 4).map((i) => `${i.name} (${i.class.replace(/_/g, ' ')})`);
-        const place = sf && sf.facts.length
-          ? {
-              key: `stop:${stop.id}`, source: 'wikipedia', name: sf.name, kind: 'stop on the walk',
-              facts: around.length ? [...sf.facts, `Also here: ${around.join(', ')}.`] : sf.facts, reviews: [],
-            }
-          : null;
-        engine.addAnchor(stop, state.segments[stop.id].segments, place);
-      }
-    }
-    maybeFetchNearby(pos);
     refreshWeather(pos);
-  }
-  renderStops();
-}
-
-function renderStops() {
-  if (state.trailMap) {
-    const near = new Set(
-      state.position ? state.route.stops.filter((s) => distanceM(state.position, s) <= s.radius_m).map((s) => s.id) : []
-    );
-    state.trailMap.setStopStates({ near, played: state.played });
-  }
-  const ol = $('stops');
-  ol.innerHTML = '';
-  state.route.stops.forEach((stop, i) => {
-    const d = state.position ? Math.round(distanceM(state.position, stop)) : null;
-    const li = document.createElement('li');
-    if (d !== null && d <= stop.radius_m) li.classList.add('near');
-    if (state.played.has(stop.id)) li.classList.add('played');
-    li.innerHTML =
-      `<span class="n">${i + 1}</span><span class="name">${stop.name}${stop.optional ? ' (maybe)' : ''}</span>` +
-      `<span class="dist">${d === null ? '' : d + ' m'}</span>`;
-    if ($('sim').checked) {
-      const b = document.createElement('button');
-      b.className = 'small go';
-      b.textContent = 'WALK HERE';
-      b.onclick = () => {
-        const pos = { lat: stop.lat, lon: stop.lon, accuracy: 5 };
-        onPosition(pos);
-        if (state.trailMap) state.trailMap.flyToMe(pos);
-      };
-      li.appendChild(b);
+    const had = Boolean(state.narrator.pos);
+    if (jumped || !had) {
+      // first fix, or you were moved far: she is beside you again, and says nothing of it
+      state.narrator.place(pos, state.heading, 30);
+      state.flags = { justArrived: false, metHandled: false };
+      refreshGuideLine(true);
+      syncGuide();
+      if (had) engine.interrupt('you were moved');
     }
-    ol.appendChild(li);
-  });
+  }
+  renderWhere();
 }
 
 function startWatching() {
@@ -292,7 +360,7 @@ function startWatching() {
     state.watchId = null;
   }
   if ($('sim').checked) {
-    $('gps-status').textContent = 'Faking position. Use WALK HERE on a stop.';
+    $('gps-status').textContent = 'Faking position. Turn FLY on and tap the map.';
     return;
   }
   if (!('geolocation' in navigator)) {
@@ -313,186 +381,107 @@ function startWatching() {
   );
 }
 
-// ---- wiring ----
-
-const voice = new Voice({ getCode });
-voice.onWarn = (m) => log(m);
-const engine = new Engine({
-  voice,
-  getCode,
-  hooks: {
-    log: (m) => {
-      const sp = voice.kokoroSpeed();
-      log(sp ? `${m}  [kokoro ${sp.toFixed(1)}x realtime]` : m);
-    },
-    getContext: () => ({ time_of_day: timeOfDay(), weather: state.weather || 'unknown' }),
-    onSegment(seg, { job }) {
-      $('tag').dataset.tag = seg.tag;
-      $('tag').textContent = TAG_LABEL[seg.tag] || seg.tag.toUpperCase();
-      $('line').className = seg.tag;
-      $('line').textContent = seg.text;
-      const where =
-        job.kind === 'anchor' ? job.stop.name : job.place ? `${job.place.name} (${job.place.kind})` : 'DRIFTING';
-      const how = { model: 'LIVE', offline: 'OFFLINE LINES', scripted: 'SCRIPTED' }[job.source] || '';
-      $('where').textContent = `${where.toUpperCase()}${how ? ' / ' + how : ''}`;
-      const reception = job.kind === 'anchor' ? state.segments[job.stop.id].reception : 0.7;
-      setNoise((1 - reception) * 0.12 + 0.015);
-    },
-  },
-});
-
-function setupKokoro() {
-  // the on-device voice model makes phones lag: it only exists behind ?lab=1
-  if (!new URLSearchParams(location.search).has('lab')) return;
-  $('lab').hidden = false;
-  const sel = $('kvoice');
-  for (const [id, label] of KOKORO_VOICES) sel.add(new Option(label, id));
-  let saved = {};
-  try {
-    saved = { on: localStorage.getItem('ants_kokoro') === '1', voice: localStorage.getItem('ants_kvoice'), engine: localStorage.getItem('ants_kengine') };
-  } catch {
-    /* storage blocked */
-  }
-  if (saved.voice && KOKORO_VOICES.some(([id]) => id === saved.voice)) sel.value = saved.voice;
-  voice.setKokoroVoice(sel.value);
-  voice.onKokoroStatus = (status, pct, err) => {
-    $('kstatus').textContent =
-      status === 'loading' ? `Downloading the voice... ${pct}% (${err === 'webgpu' ? 'GPU' : 'CPU'} version)` :
-      status === 'ready' ? `Free voice ready on the ${err === 'webgpu' ? 'GPU' : 'CPU'}. It is cached on this phone now.` :
-      status === 'failed' ? `Free voice failed: ${err || 'unknown error'}. Using the system voice.` : '';
-    renderChips();
-  };
-  if (saved.engine === 'cpu') $('kengine').value = 'cpu';
-  const turnOn = () => {
-    try { localStorage.setItem('ants_kokoro', '1'); } catch { /* storage blocked */ }
-    voice.enableKokoro($('kengine').value);
-  };
-  $('kengine').onchange = () => {
-    try { localStorage.setItem('ants_kengine', $('kengine').value); } catch { /* storage blocked */ }
-    $('kstatus').textContent = 'Engine changes apply after you reload the page.';
-  };
-  $('kokoro').onchange = () => {
-    if ($('kokoro').checked) turnOn();
-    else {
-      try { localStorage.setItem('ants_kokoro', '0'); } catch { /* storage blocked */ }
-      voice.disableKokoro();
-    }
-  };
-  sel.onchange = () => {
-    voice.setKokoroVoice(sel.value);
-    try { localStorage.setItem('ants_kvoice', sel.value); } catch { /* storage blocked */ }
-  };
-  // once ticked, load it on later visits too (from the browser cache, so it is quick)
-  if (saved.on) {
-    $('kokoro').checked = true;
-    turnOn();
-  }
-}
+// ---- the map and its buttons ----
 
 function setupMap() {
-  const meta = $('trail-meta');
-  if (state.line) {
-    const p = state.line.properties;
-    meta.textContent = `west to east, ${(p.distance_m / 1000).toFixed(1)} km, about ${Math.round(p.duration_s / 600) * 10} min`;
-  }
-  const stops = state.route.stops;
   try {
-    if (!state.line) throw new Error('no route line');
-    state.trailMap = createTrailMap({
-      container: 'map',
-      line: state.line,
-      stops,
-      onStopTap: (stop) => log(`stop ${stop.id}: ${stop.name}`),
-    });
-    state.trailMap.map.on('dragstart', () => (state.follow = false));
-    $('map-route').onclick = () => {
-      state.follow = false;
-      state.trailMap.fitRoute();
-    };
-    $('map-me').onclick = () => {
-      if (!state.position) return;
-      state.follow = true;
-      state.trailMap.flyToMe(state.position);
-    };
-    // GPS: go back to where you really are. Switches the fake position off, so real GPS takes over.
-    $('map-gps').onclick = () => {
-      const note = (text) => {
-        $('map-note').hidden = !text;
-        $('map-note').textContent = text || '';
-      };
-      if (!('geolocation' in navigator)) return note('This browser has no geolocation.');
-      note('Finding you...');
-      navigator.geolocation.getCurrentPosition(
-        (p) => {
-          note('');
-          const pos = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
-          $('sim').checked = false;
-          $('sim').onchange();
-          log(`real position ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)} (accuracy ${Math.round(pos.accuracy)} m)`);
-          onPosition(pos);
-          state.follow = true;
-          state.trailMap.flyToMe(pos, 16);
-        },
-        (e) => {
-          const why = e.code === 1 ? 'permission was denied. Allow location for this site in the browser settings.' : e.code === 3 ? 'it took too long.' : 'the position is not available.';
-          note(`Could not get your real position: ${why}`);
-          log(`gps button error ${e.code} ${e.message}`);
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
-      );
-    };
-    // fly mode: with a faked position, tapping the map puts "me" there
-    // the heat glow: on while flying unless the HEAT button was used to choose
-    const applyHeatVisible = () => {
-      const on = state.heatShow === null ? $('sim').checked && state.fly : state.heatShow;
-      $('map-heat').classList.toggle('on', on);
-      $('map-heat').setAttribute('aria-pressed', String(on));
-      state.trailMap.setHeatVisible(on);
-    };
-    $('map-heat').onclick = () => {
-      const current = $('map-heat').classList.contains('on');
-      state.heatShow = !current;
-      applyHeatVisible();
-    };
-    const syncFly = () => {
-      const on = $('sim').checked && state.fly;
-      $('map-fly').classList.toggle('on', on);
-      $('map-fly').setAttribute('aria-pressed', String(on));
-      $('map-fly').textContent = on ? 'FLY: ON' : 'FLY';
-      state.trailMap.setFlyCursor(on);
-      state.trailMap.setBounded(!on);
-      applyHeatVisible();
-    };
-    state.syncFly = syncFly;
-    // always available: from real GPS it switches to a faked position and turns flying on
-    $('map-fly').onclick = () => {
-      if (!$('sim').checked) {
-        $('sim').checked = true;
-        state.fly = true;
-        $('sim').onchange();
-        log('fly mode on: tap the map to move');
-        return;
-      }
-      state.fly = !state.fly;
-      syncFly();
-    };
-    state.trailMap.map.on('click', (ev) => {
-      if (!($('sim').checked && state.fly)) return;
-      const pos = { lat: ev.lngLat.lat, lon: ev.lngLat.lng, accuracy: 5 };
-      log(`flew to ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}`);
-      state.follow = false;
-      onPosition(pos);
-    });
-    syncFly();
-    state.trailMap.map.on('error', (e) => log(`map: ${e.error && e.error.message}`));
+    state.map = createMap({ container: 'map' });
   } catch (e) {
     $('map').hidden = true;
-    document.querySelector('.mapbtns').hidden = true;
     $('map-note').hidden = false;
-    $('map-note').textContent = `The map could not start (${e.message}). The list below still works.`;
+    $('map-note').textContent = `The map could not start (${e.message}).`;
     log(`map failed: ${e.message}`);
+    return;
   }
+  const map = state.map;
+  const note = (text) => {
+    $('map-note').hidden = !text;
+    $('map-note').textContent = text || '';
+  };
+  map.map.on('dragstart', () => (state.follow = false));
+  map.map.on('error', (e) => log(`map: ${e.error && e.error.message}`));
+
+  $('map-her').onclick = () => {
+    state.follow = false;
+    if (state.position && state.narrator.pos) map.fit(state.position, state.narrator.pos);
+    else if (state.position) map.flyTo(state.position);
+  };
+  $('map-me').onclick = () => {
+    if (!state.position) return note('No position yet.');
+    note('');
+    state.follow = true;
+    map.flyTo(state.position);
+  };
+
+  // GPS: go back to where you really are. Switches the fake position off, so real GPS takes over.
+  $('map-gps').onclick = () => {
+    if (!('geolocation' in navigator)) return note('This browser has no geolocation.');
+    note('Finding you...');
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        note('');
+        const pos = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
+        $('sim').checked = false;
+        $('sim').onchange();
+        log(`real position ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)} (accuracy ${Math.round(pos.accuracy)} m)`);
+        onPosition(pos);
+        state.follow = true;
+        map.flyTo(pos, 16);
+      },
+      (e) => {
+        const why = e.code === 1 ? 'permission was denied. Allow location for this site in the browser settings.' : e.code === 3 ? 'it took too long.' : 'the position is not available.';
+        note(`Could not get your real position: ${why}`);
+        log(`gps button error ${e.code} ${e.message}`);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+    );
+  };
+
+  // the heat glow: on while flying unless the HEAT button was used to choose
+  const applyHeatVisible = () => {
+    const on = state.heatShow === null ? $('sim').checked && state.fly : state.heatShow;
+    $('map-heat').classList.toggle('on', on);
+    $('map-heat').setAttribute('aria-pressed', String(on));
+    map.setHeatVisible(on);
+  };
+  $('map-heat').onclick = () => {
+    state.heatShow = !$('map-heat').classList.contains('on');
+    applyHeatVisible();
+  };
+
+  // fly mode: with a faked position, tapping the map puts you there
+  const syncFly = () => {
+    const on = $('sim').checked && state.fly;
+    $('map-fly').classList.toggle('on', on);
+    $('map-fly').setAttribute('aria-pressed', String(on));
+    $('map-fly').textContent = on ? 'FLY: ON' : 'FLY';
+    map.setFlyCursor(on);
+    applyHeatVisible();
+  };
+  state.syncFly = syncFly;
+  // always available: from real GPS it switches to a faked position and turns flying on
+  $('map-fly').onclick = () => {
+    if (!$('sim').checked) {
+      $('sim').checked = true;
+      state.fly = true;
+      $('sim').onchange();
+      log('fly mode on: tap the map to move');
+      return;
+    }
+    state.fly = !state.fly;
+    syncFly();
+  };
+  map.map.on('click', (ev) => {
+    if (!($('sim').checked && state.fly)) return;
+    const pos = { lat: ev.lngLat.lat, lon: ev.lngLat.lng, accuracy: 5 };
+    log(`flew to ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}`);
+    state.follow = false;
+    onPosition(pos);
+  });
+  syncFly();
 }
+
+// ---- settings ----
 
 function setupHeatSettings() {
   let th = { ...DEFAULT_THRESHOLDS };
@@ -531,39 +520,35 @@ function setVoiceState(text, talking) {
   $('voice-block').classList.toggle('talking', talking);
 }
 
-function loadVoices() {
-  const select = $('voice');
-  const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
-  if (!voices.length) return;
-  select.innerHTML = '';
-  voices.forEach((v, i) => select.add(new Option(`${v.name} (${v.lang})`, i)));
-  const best = pickVoice(voices);
-  select.value = Math.max(0, voices.indexOf(best));
-  voice.setVoice(voices[select.value]);
-  select.onchange = () => voice.setVoice(voices[select.value]);
+// A fresh start for the guide: she is beside you again and nothing is remembered.
+function resetGuide() {
+  state.narrator = new Narrator();
+  state.visited.clear();
+  state.flags = { justArrived: false, metHandled: false };
+  state.atNarrator = { pos: null, places: [], at: 0, busy: false };
+  state.guide = { key: '', at: 0, busy: false, walk: null };
+  if (state.map) {
+    state.map.setGuideLine(null);
+    state.map.setTarget(null);
+  }
+  if (state.started && state.position) {
+    state.narrator.place(state.position, state.heading, 30);
+    syncGuide();
+  }
 }
 
-// handle for debugging from the browser console
-window.ants = { voice, engine, state };
+// ---- start ----
+
+window.ants = { state, engine, voice }; // a handle for debugging from the browser console
 
 async function main() {
-  const bars = $('bars');
-  for (let i = 0; i < 16; i++) {
-    const el = document.createElement('i');
-    el.style.animationDelay = `${(Math.random() * 0.7).toFixed(2)}s`;
-    el.style.animationDuration = `${(0.35 + Math.random() * 0.6).toFixed(2)}s`;
-    bars.appendChild(el);
-  }
+  setupMap();
+  setupHeatSettings();
   try {
     $('code').value = localStorage.getItem('ants_code') || '';
   } catch {
     /* storage blocked */
   }
-  await load();
-  setupMap();
-  setupHeatSettings();
-  renderStops();
-  setupKokoro();
   await refreshHealth();
   if ('speechSynthesis' in window) {
     loadVoices();
@@ -577,21 +562,38 @@ async function main() {
     }
     refreshHealth();
   };
+  // tap the status bar to fold the sheet and give the map room
+  $('voice-block').querySelector('.status').onclick = () => {
+    const folded = $('voice-block').classList.toggle('collapsed');
+    $('voice-block').dataset.folded = String(folded);
+    if (state.map) setTimeout(() => state.map.resize(), 50);
+  };
+  $('menu').onclick = () => {
+    $('panel').hidden = false;
+    $('menu').setAttribute('aria-expanded', 'true');
+  };
+  $('panel-close').onclick = () => {
+    $('panel').hidden = true;
+    $('menu').setAttribute('aria-expanded', 'false');
+  };
   $('start').onclick = () => {
     if (state.started) return;
     state.started = true;
     $('start').disabled = true;
     $('hush').disabled = false;
-    startNoise();
-    setNoise(0.03);
-    voice.setContext(state.audio.ctx);
     voice.unlock();
     if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
     startWatching();
     setVoiceState('TALKING', true);
     log('started');
+    // with a faked position and nowhere chosen yet, begin at the middle of the map
+    if (!state.position && $('sim').checked && state.map) {
+      const c = state.map.map.getCenter();
+      onPosition({ lat: c.lat, lon: c.lng, accuracy: 50 });
+    } else if (state.position) {
+      onPosition(state.position);
+    }
     engine.start();
-    if (state.position) onPosition(state.position);
   };
   $('hush').onclick = () => {
     if (!state.started) return;
@@ -599,7 +601,6 @@ async function main() {
       engine.stop();
       setVoiceState('SHUT UP', false);
       $('hush').textContent = 'TALK';
-      setNoise(0);
     } else {
       setVoiceState('TALKING', true);
       $('hush').textContent = 'SHUT UP';
@@ -611,21 +612,18 @@ async function main() {
     engine.stop();
     engine.reset();
     state.heat = new HeatTracker(state.heat.th);
-    state.played.clear();
-    $('tag').textContent = 'NOTHING YET';
-    $('tag').dataset.tag = '';
+    resetGuide();
     $('line').textContent = 'Forgotten. Walk somewhere.';
-    $('line').className = '';
-    $('where').textContent = '';
     log('forgot everything');
-    renderStops();
+    if (state.position) updateHeat(state.position, true);
+    renderWhere();
     if (wasRunning) engine.start();
   };
   $('sim').onchange = () => {
     if (state.started) startWatching();
     if (state.syncFly) state.syncFly();
-    renderStops();
   };
+  setInterval(tick, 1000);
 }
 
 main().catch((e) => {

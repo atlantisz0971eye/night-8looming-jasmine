@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#050606">
 <title>Night, 8looming Jasmine</title>
@@ -11,77 +11,60 @@
 <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.js"></script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="warp"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.03" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="16"/></filter>
-</svg>
-
+<div id="map" role="img" aria-label="Map of where you are and where the voice is"></div>
 <div class="curtain l" aria-hidden="true"></div>
 <div class="curtain r" aria-hidden="true"></div>
-<div class="floor" aria-hidden="true"></div>
 
-<header class="mast">
-  <h1 class="word" aria-label="Night, 8looming Jasmine"><span class="w1">Night,</span><span class="w2">8looming</span><span class="w3">Jasmine</span></h1>
+<header class="top">
+  <h1 class="word" aria-label="Night, 8looming Jasmine"><span class="w1">Night,</span> <span class="w2">8looming</span> <span class="w3">Jasmine</span></h1>
+  <button type="button" class="small" id="menu" aria-expanded="false" aria-controls="panel">MENU</button>
 </header>
-<div class="zig" aria-hidden="true"></div>
 
-<main>
-  <section class="slab voice" id="voice-block" aria-live="polite">
-    <p class="label">THE VOICE</p>
-    <p id="voice-state" class="state">ASLEEP</p>
-    <div class="bars" id="bars" aria-hidden="true"></div>
-    <p id="heat" class="heat">HEAT -</p>
-  </section>
+<div class="tools">
+  <button type="button" class="small" id="map-her" title="Show both of you">VOICE</button>
+  <button type="button" class="small" id="map-me" title="Go to my position">ME</button>
+  <button type="button" class="small" id="map-gps" title="Use my real position">GPS</button>
+  <button type="button" class="small" id="map-fly" aria-pressed="false" title="Tap the map to move">FLY</button>
+  <button type="button" class="small" id="map-heat" aria-pressed="false" title="Show the heat">HEAT</button>
+  <p id="map-note" class="muted" hidden></p>
+</div>
 
-  <section class="slab sky" aria-live="polite">
-    <span id="tag" class="stamp">NOTHING YET</span>
-    <p id="line">Press START. It will not stop talking.</p>
-    <p id="where" class="meta"></p>
-  </section>
-
+<section class="sheet" id="voice-block" aria-live="polite">
+  <div class="zig" aria-hidden="true"></div>
+  <div class="status">
+    <span id="voice-state" class="state">ASLEEP</span>
+    <span id="heat" class="heat">HEAT -</span>
+  </div>
+  <p id="where-she" class="meta">Press START. The voice will find you.</p>
+  <p id="line">It will not stop talking.</p>
   <div class="controls">
     <button id="start" type="button">START</button>
     <button id="hush" type="button" class="alt" disabled>SHUT UP</button>
     <button id="forget" type="button" class="alt">FORGET</button>
   </div>
+</section>
 
-  <section class="slab route">
-    <p class="label">THE TRAIL <span class="muted" id="trail-meta"></span></p>
-    <div class="mapwrap">
-      <div id="map" role="img" aria-label="Map of the walk"></div>
-      <div class="mapbtns"><button type="button" class="small" id="map-route">ROUTE</button><button type="button" class="small" id="map-me">ME</button><button type="button" class="small" id="map-gps">GPS</button><button type="button" class="small" id="map-fly" aria-pressed="false">FLY</button><button type="button" class="small" id="map-heat" aria-pressed="false">HEAT</button></div>
-      <p id="map-note" class="muted" hidden></p>
-    </div>
-    <ol id="stops"></ol>
-  </section>
-
-  <details class="slab">
-    <summary>SETTINGS</summary>
-    <label class="row"><input type="checkbox" id="sim" checked> Fake my position (use WALK HERE buttons)</label>
+<aside class="panel" id="panel" hidden>
+  <div class="panel-inner">
+    <button type="button" class="small" id="panel-close">CLOSE</button>
+    <h2>SETTINGS</h2>
+    <label class="row"><input type="checkbox" id="sim" checked> Fake my position (tap the map with FLY on)</label>
     <label class="row stack">Access code
-      <input type="password" id="code" autocomplete="off" placeholder="only needed for the model and the real voice">
+      <input type="password" id="code" autocomplete="off" placeholder="needed for the model and the real voice">
     </label>
-    <div id="lab" hidden>
-    <p class="label">LAB (heavy: runs a voice model on this device, can make the page lag)</p>
-    <label class="row"><input type="checkbox" id="kokoro"> Free voice on this phone (Kokoro). One-time download, 92 MB on CPU or 325 MB with a GPU: use wifi</label>
-    <label class="row stack">Free voice engine <select id="kengine"><option value="auto">Auto (GPU if the phone has it)</option><option value="cpu">CPU only (smaller, slower)</option></select></label>
-    <label class="row stack">Free voice <select id="kvoice"></select></label>
-    <p id="kstatus" class="muted"></p>
-    </div>
-    <label class="row stack">Fallback browser voice <select id="voice"></select></label>
+    <label class="row stack">Phone voice, if the real voice is off <select id="voice"></select></label>
     <p class="label" style="margin-top:16px">HEAT: how much nearby is worth talking about</p>
     <div class="row"><label>Warm from <input type="number" id="th-warm" step="0.5" min="0.5"></label><label>Hot from <input type="number" id="th-hot" step="0.5" min="1"></label><button type="button" class="small" id="th-reset">reset</button></div>
     <p id="th-note" class="muted"></p>
     <p id="chips" class="chips"></p>
     <p id="gps-status" class="muted"></p>
-  </details>
-
-  <details class="slab">
-    <summary>LOG</summary>
+    <h2>LOG</h2>
     <pre id="log"></pre>
-  </details>
-  <p class="tribute">for David Lynch</p>
-  <p class="credits">Map and places: &copy; OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia (CC BY-SA). Routing: routing.openstreetmap.de.</p>
-</main>
+    <p class="tribute">for David Lynch</p>
+    <p class="credits">Map and places: &copy; OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia (CC BY-SA). Routing: routing.openstreetmap.de.</p>
+  </div>
+</aside>
+<div class="floor" aria-hidden="true"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

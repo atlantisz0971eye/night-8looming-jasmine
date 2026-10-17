@@ -30,33 +30,28 @@ const TIME = {
   night: 'It is night, and the city has taken its face off to let it breathe.',
 };
 
-const PLACE = [
-  (n, k) => [[`${n}. A ${k}. I do not trust a name that honest.`, 'slip']],
-  (n, k) => [[`Right here, ${n}. They say it is a ${k}. They said that about the moon once, too.`, 'dream']],
-  (n, k) => [[`Hold on. ${n}. I knew a ${k} like this. It had a back room that was bigger than the front.`, 'dream']],
+const LEAD = [
+  (c) => `Come this way. ${c.places} is ${c.from} away, ${c.direction}. I will be waiting.`,
+  (c) => `There is something ${c.direction} of you, ${c.from} off: ${c.places}. Follow me, I know the way.`,
+  (c) => `Walk ${c.direction}. ${c.places}, ${c.from} from you. I have gone on ahead.`,
 ];
 
-const TRACE = (n, text) => [
-  [`Somebody wrote this about ${n}.`, 'trace'],
-  [`"${text}"`, 'trace'],
-  [`Then they went home. Think about that. They went home, and it was still true.`, 'dream'],
-];
-
-export function localNarration({ place, time_of_day, mode = 'drift' }) {
-  const segs = [];
-  segs.push({ tag: 'dream', text: pick(MUTTER) });
-  if (place) {
-    const k = place.kind || 'place';
-    const review = (place.reviews || [])[0];
-    for (const [text, tag] of review ? TRACE(place.name, review.text) : pick(PLACE)(place.name, k)) {
-      segs.push({ tag, text });
-    }
-    const fact = (place.facts || []).find((f) => f.length < 160);
-    if (fact) segs.push({ tag: 'fact', text: `${place.name}. ${fact}` });
+// The offline narrator: no model, so no continuity beyond what is written here. It still leads: it takes the
+// hottest place nearby and walks towards it, so the guiding can be tried without any keys.
+export function localTurn(ctx = {}) {
+  const sentences = [pick(MUTTER)];
+  const n = ctx.narrator || {};
+  const candidates = ctx.candidates || [];
+  let go = 'keep';
+  const needsPlace = n.state !== 'walking' || n.listener_met;
+  if (needsPlace && candidates.length) {
+    const c = candidates[0];
+    go = c.id;
+    sentences.push(pick(LEAD)({ places: c.name, from: `${c.distance_m} m`, direction: c.direction }));
+  } else if (needsPlace) {
+    go = 'near';
   }
-  // hot: stay on the place, one line of ramble; warm: a place and a ramble; cold: ramble, a little longer
-  const rambles = mode === 'place' ? 1 : mode === 'glimpse' ? 1 : 3;
-  for (const [text, tag] of Array.from({ length: rambles }, () => pick(DRIFT))) segs.push({ tag, text });
-  if (!place && TIME[time_of_day] && Math.random() < 0.4) segs.push({ tag: 'dream', text: TIME[time_of_day] });
-  return segs;
+  sentences.push(...Array.from({ length: 2 }, () => pick(DRIFT)[0]));
+  if (TIME[ctx.time_of_day] && Math.random() < 0.4) sentences.push(TIME[ctx.time_of_day]);
+  return { say: sentences.join(' '), go_to: go, thread: '' };
 }

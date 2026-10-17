@@ -17,21 +17,24 @@ function call(body, headers = { 'x-ants-code': 'test' }) {
   assert.strictEqual((await call({ text: 'hi' }, {})).status, 401, 'needs the access code');
   const calls = [];
   global.fetch = async (url, opts) => { calls.push({ url: String(url), opts, body: JSON.parse(opts.body) }); return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }; };
-  const r = await call({ text: 'Mm. Hold on.', tag: 'dream' });
+  const r = await call({ text: 'Mm. Hold on.', previous: 'Before.', next: 'After.' });
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.headers['content-type'], 'audio/mpeg');
   assert(calls[0].url.startsWith('https://api.elevenlabs.io/v1/text-to-speech/voice123?'));
   assert.strictEqual(calls[0].opts.headers['xi-api-key'], 'xi-fake');
   assert.strictEqual(calls[0].body.model_id, 'eleven_v4_turbo', 'current model by default');
-  assert(calls[0].body.voice_settings.style > 0.5, 'dream is delivered looser');
+  assert.strictEqual(calls[0].body.previous_text, 'Before.', 'neighbouring sentences are passed on');
+  assert.strictEqual(calls[0].body.next_text, 'After.');
+  assert(calls[0].body.voice_settings.stability > 0, 'one steady delivery');
 
-  // a model that refuses the voice settings: retry once without them
+  // a model that refuses the neighbouring text, then the voice settings: it is retried with less each time
   calls.length = 0;
-  global.fetch = async (url, opts) => { const b = JSON.parse(opts.body); calls.push(b); return b.voice_settings ? { ok: false, status: 422 } : { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([9]).buffer }; };
-  const retry = await call({ text: 'x', tag: 'fact' });
+  global.fetch = async (url, opts) => { const b = JSON.parse(opts.body); calls.push(b); return b.previous_text || b.voice_settings ? { ok: false, status: 422 } : { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([9]).buffer }; };
+  const retry = await call({ text: 'x', previous: 'p', next: 'n' });
   assert.strictEqual(retry.status, 200);
-  assert.strictEqual(calls.length, 2);
-  assert(!calls[1].voice_settings);
+  assert.strictEqual(calls.length, 3);
+  assert(calls[1].voice_settings && !calls[1].previous_text, 'second try drops the neighbours');
+  assert(!calls[2].voice_settings, 'third try drops the settings too');
 
   // other failures stay failures: the reason from ElevenLabs comes through, the key never does
   global.fetch = async () => ({ ok: false, status: 404, text: async () => JSON.stringify({ detail: { status: 'voice_not_found', message: 'A voice with the voice_id voice123 was not found. key xi-fake' } }) });

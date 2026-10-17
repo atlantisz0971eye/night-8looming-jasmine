@@ -1,18 +1,15 @@
-// POST /api/speak  { text, tag }  ->  audio/mpeg
-// Text-to-speech through ElevenLabs with a voice the owner designed there. Returns 503 when not
-// configured, and the page then falls back to the browser's own voices.
+// POST /api/speak  { text, previous?, next? }  ->  audio/mpeg
+// Text-to-speech through ElevenLabs with a voice the owner chose there. Returns 503 when not configured, and the
+// page then falls back to the phone's own voice.
+// `previous` and `next` are the sentences either side of this one: ElevenLabs uses them so the voice carries on
+// from one sentence to the next instead of starting fresh each time.
 const { json, readBody, hasAccess, timedFetch } = require('./_util');
 
 // eleven_v4_turbo is the current low-latency model (eleven_turbo_v2_5 is deprecated). Override with ELEVENLABS_MODEL.
 const MODEL = process.env.ELEVENLABS_MODEL || 'eleven_v4_turbo';
 
-// Looser, rougher delivery for slips and dreams.
-const SETTINGS = {
-  fact: { stability: 0.45, similarity_boost: 0.8, style: 0.35 },
-  trace: { stability: 0.4, similarity_boost: 0.8, style: 0.45 },
-  slip: { stability: 0.3, similarity_boost: 0.8, style: 0.55 },
-  dream: { stability: 0.25, similarity_boost: 0.8, style: 0.7 },
-};
+// One delivery for everything: the narrator does not change her voice between subjects.
+const SETTINGS = { stability: 0.45, similarity_boost: 0.8, style: 0.4 };
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
@@ -28,21 +25,28 @@ module.exports = async (req, res) => {
   }
   const text = String(body.text || '').trim().slice(0, 420);
   if (!text) return json(res, 400, { error: 'text required' });
-  const settings = SETTINGS[body.tag] || SETTINGS.fact;
-  const call = (voice_settings) =>
-    timedFetch(
+  const previous = String(body.previous || '').trim().slice(-300);
+  const next = String(body.next || '').trim().slice(0, 300);
+
+  const call = (attempt) => {
+    const payload = { text, model_id: MODEL };
+    if (attempt === 0 && previous) payload.previous_text = previous;
+    if (attempt === 0 && next) payload.next_text = next;
+    if (attempt <= 1) payload.voice_settings = SETTINGS;
+    return timedFetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`,
       {
         method: 'POST',
         headers: { 'xi-api-key': key, 'content-type': 'application/json', accept: 'audio/mpeg' },
-        body: JSON.stringify(voice_settings ? { text, model_id: MODEL, voice_settings } : { text, model_id: MODEL }),
+        body: JSON.stringify(payload),
       },
       20000
     );
+  };
   try {
-    let r = await call(settings);
-    // some models restrict the voice settings: if it is refused as a bad request, try once with the defaults
-    if (r.status === 400 || r.status === 422) r = await call(null);
+    // some models refuse some options: if it is turned down as a bad request, drop the neighbours, then the settings
+    let r = await call(0);
+    for (let attempt = 1; attempt <= 2 && (r.status === 400 || r.status === 422); attempt++) r = await call(attempt);
     if (!r.ok) {
       // pass ElevenLabs' own reason along (never the key): "voice not found", "quota exceeded", "missing permission"...
       let reason = '';

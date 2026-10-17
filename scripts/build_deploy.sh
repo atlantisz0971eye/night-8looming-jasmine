@@ -1,21 +1,11 @@
 #!/bin/sh
-# Assemble deploy/ from the repo: static page, route data, curated segments (without the
-# `support` quotes), places snapshot and the api functions. Then: cd deploy && npx vercel deploy --prod --yes
+# Assemble deploy/ from the repo: the static page and the api functions. Then: cd deploy && npx vercel deploy --prod --yes
 set -e
 cd "$(dirname "$0")/.."
 rm -rf deploy/web deploy/api deploy/data
-mkdir -p deploy/web deploy/api deploy/data/segments
+mkdir -p deploy/web deploy/api
 cp web/index.html web/style.css web/*.js deploy/web/
 cp api/*.js deploy/api/
-cp data/route.json data/stop_facts.json data/route_line.geojson deploy/data/
-python3 -I - <<'EOF'
-import glob, json, os
-for f in sorted(glob.glob('data/segments/[!._]*.json')):
-    s = json.load(open(f))
-    for seg in s['segments']:
-        seg.pop('support', None)
-    json.dump(s, open(os.path.join('deploy', f), 'w'), ensure_ascii=False, separators=(',', ':'))
-EOF
 cat > deploy/vercel.json <<'JSON'
 {
   "redirects": [{ "source": "/", "destination": "/web/", "permanent": false }],
