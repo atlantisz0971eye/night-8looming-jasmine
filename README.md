@@ -10,6 +10,16 @@ A GPS-triggered surreal audio walk. The listener is the ant; places carry traces
 
 Fly mode (for testing): the FLY button on the map is always there. Pressing it from real GPS switches to a faked position and turns flying on; with it on, tapping anywhere on the map moves "you" there, anywhere in the world: stops trigger, nearby places are looked up, the voice talks. Turn FLY off to pan and zoom normally. The GPS button on the map takes you back to where you really are: it asks the browser for your position, turns the fake position off, and follows you.
 
+## Heat
+
+How much around you is worth talking about decides how the voice behaves (`web/heat.js`, `web/tiles.js`, `web/engine.js`).
+
+- **Where it comes from:** the named places in the OpenStreetMap vector tiles, read in the page itself (no server, no key). Each class has a weight (a history board or museum 6, a pub 2, a shop 0.3), faded to nothing at 150 m, de-duplicated, then smoothed over time. The level changes with hysteresis so GPS jitter cannot flip it.
+- **Cold** (default below 2): drift only, longer and stranger, and the nearby-facts lookup runs less often. **Warm** (2 to 5): drift, with a place slipping in at most every second job. **Hot** (5 and up): the ramble is left at the next break and the voice stays on the best place around, then the next.
+- Chosen on the Acton to White City route: about 72% of it is cold, 17% warm, 11% hot. The thresholds can be changed in SETTINGS and are remembered.
+- On the map: the HEAT button shows the same weights as a glow (on by default while flying). The voice panel shows the level, the score and the strongest places.
+- Places of worship, memorials and the like get a respectful register; schools, nurseries and clinics are never talked about.
+
 ## Layout
 
 ```
@@ -31,13 +41,13 @@ Plain HTML and JS, no build step. Press Start, then use "Walk here" on a stop to
 
 Phones only give GPS to pages served over HTTPS (localhost is the exception), so testing on the route needs a public HTTPS URL, for example a static deploy.
 
-Deployed at https://night-8looming-jasmine.vercel.app (Vercel project `night-8looming-jasmine`, team alexzhaos-projects). `scripts/build_deploy.sh` assembles the git-ignored `deploy/` folder (page, `api/` functions, route, segments without `support` quotes, places snapshot, `vercel.json`); then `cd deploy && npx vercel deploy --prod --yes`.
+Deployed at https://night-8looming-jasmine.vercel.app (Vercel project `night-8looming-jasmine`, team alexzhaos-projects). `scripts/build_deploy.sh` assembles the git-ignored `deploy/` folder (page, `api/` functions, route, segments without `support` quotes, `vercel.json`); then `cd deploy && npx vercel deploy --prod --yes`.
 
 Local run with the API: `ANTS_ACCESS_CODE=test node scripts/dev_server.js` (same URL as above).
 
 ### Optional services (set as Vercel environment variables, never committed)
 
-Without any of these the page still works: it talks from curated lines, the places snapshot, and `web/fallback.js`.
+Without any of these the page still works: it talks from the curated lines and `web/fallback.js`.
 
 | Variable | Switches on |
 |---|---|
@@ -52,7 +62,7 @@ Voice: the browser's own voices, tuned in `web/voice.js` (pitch down, short phra
 
 Compare models on the same scenarios (keys from the environment): `GEMINI_API_KEY=... GEMINI_MODEL=... DEEPSEEK_API_KEY=... node scripts/compare_models.js`
 
-Places: `python3 -I scripts/fetch_places.py` refreshes `data/places.json` (OpenStreetMap, ODbL) when the Overpass servers are up. `node scripts/test_narrate.js` checks the narrate endpoint against a stubbed model.
+Checks: `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_heat.mjs` (the heat maths).
 
 `python3 -I scripts/check_segments.py` validates the segment files against the fact packs.
 

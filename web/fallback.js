@@ -42,7 +42,7 @@ const TRACE = (n, text) => [
   [`Then they went home. Think about that. They went home, and it was still true.`, 'dream'],
 ];
 
-export function localNarration({ place, time_of_day }) {
+export function localNarration({ place, time_of_day, mode = 'drift' }) {
   const segs = [];
   segs.push({ tag: 'dream', text: pick(MUTTER) });
   if (place) {
@@ -54,8 +54,9 @@ export function localNarration({ place, time_of_day }) {
     const fact = (place.facts || []).find((f) => f.length < 160);
     if (fact) segs.push({ tag: 'fact', text: `${place.name}. ${fact}` });
   }
-  const drift = [pick(DRIFT), pick(DRIFT)];
-  for (const [text, tag] of drift) segs.push({ tag, text });
+  // hot: stay on the place, one line of ramble; warm: a place and a ramble; cold: ramble, a little longer
+  const rambles = mode === 'place' ? 1 : mode === 'glimpse' ? 1 : 3;
+  for (const [text, tag] of Array.from({ length: rambles }, () => pick(DRIFT))) segs.push({ tag, text });
   if (!place && TIME[time_of_day] && Math.random() < 0.4) segs.push({ tag: 'dream', text: TIME[time_of_day] });
   return segs;
 }

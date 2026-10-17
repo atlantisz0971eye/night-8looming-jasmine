@@ -2,6 +2,8 @@
 import { Voice, pickVoice, KOKORO_VOICES } from './voice.js';
 import { Engine } from './engine.js';
 import { createTrailMap } from './map.js';
+import { HeatTracker, DEFAULT_THRESHOLDS, distanceM as heatDistance } from './heat.js';
+import { poisAround } from './tiles.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,7 +20,10 @@ const state = {
   trailMap: null,
   follow: false,
   fly: true, // tap the map to teleport (only while the position is faked)
-  snapshot: [], // places from data/places.json, for when the live sources are down
+  heat: new HeatTracker(),
+  heatSeq: 0,
+  heatAt: 0,
+  heatShow: null, // null = auto (on while flying), true/false = chosen with the HEAT button
   played: new Set(),
   started: false,
   position: null,
@@ -87,12 +92,6 @@ async function load() {
   for (const stop of state.route.stops) {
     state.segments[stop.id] = await (await fetch(new URL(`segments/${stop.id}.json`, base))).json();
   }
-  try {
-    const r = await fetch(new URL('places.json', base));
-    if (r.ok) state.snapshot = (await r.json()).places || [];
-  } catch {
-    /* no snapshot is fine */
-  }
 }
 
 function getCode() {
@@ -148,32 +147,28 @@ function setNoise(level) {
   gain.gain.linearRampToValueAtTime(Math.min(level, 0.25), ctx.currentTime + 0.8);
 }
 
-// ---- nearby places ----
+// ---- nearby places and heat ----
 
 // Places the voice should leave alone: anywhere children or patients are the point, and private businesses
 // that say nothing about the street.
 const SKIP_KINDS = /kindergarten|school|nursery|doctors|clinic|hospital|dentist|childcare|social facility|vape|e-cigarette|bookmaker|beauty|medispa/i;
 
-function snapshotNear(pos) {
-  return state.snapshot
-    .filter((p) => !SKIP_KINDS.test(p.kind) && !/nursery|school|academy/i.test(p.name))
-    .map((p) => ({ ...p, distance_m: Math.round(distanceM(pos, p)) }))
-    .filter((p) => p.distance_m <= NEAR_RADIUS_M);
-}
-
+// Extra facts for what is nearby (Wikipedia, plus OpenStreetMap tags when its server answers). The places
+// themselves, and the heat, come from the map tiles (see updateHeat).
 async function maybeFetchNearby(pos) {
   const f = state.lastFetch;
   const moved = f.pos ? distanceM(pos, f.pos) : Infinity;
-  if (f.busy || (moved < REFETCH_M && Date.now() - f.at < REFETCH_MS)) return;
+  // a cold stretch has little to look up, so look less often
+  const cold = state.heat.level === 'cold';
+  const minMove = cold ? 150 : REFETCH_M;
+  const minWait = cold ? 120000 : REFETCH_MS;
+  if (f.busy || (moved < minMove && Date.now() - f.at < minWait)) return;
   f.busy = true;
   f.pos = pos;
   f.at = Date.now();
   let places = [];
   try {
-    const r = await fetch(
-      `/api/nearby?lat=${pos.lat}&lon=${pos.lon}&radius=${NEAR_RADIUS_M}`,
-      { headers: { 'x-ants-code': getCode() } }
-    );
+    const r = await fetch(`/api/nearby?lat=${pos.lat}&lon=${pos.lon}&radius=${NEAR_RADIUS_M}`);
     const data = await r.json();
     places = (data.places || []).filter(
       (p) =>
@@ -182,33 +177,73 @@ async function maybeFetchNearby(pos) {
         !/nursery|school|academy/i.test(p.name)
     );
     if (data.errors && data.errors.length) log(`nearby partial: ${data.errors.join(', ')}`);
-    log(`nearby: ${places.length} places`);
+    log(`nearby facts: ${places.length} places`);
   } catch (e) {
     log(`nearby failed: ${e.message}`);
   }
-  const seen = new Set(places.map((p) => p.name.toLowerCase()));
-  for (const p of snapshotNear(pos)) if (!seen.has(p.name.toLowerCase())) places.push(p);
-  engine.offerPlaces(places);
+  engine.setPool('api', places);
   f.busy = false;
+}
+
+const LEVEL_WORD = { cold: 'COLD', warm: 'WARM', hot: 'HOT' };
+
+function renderHeat(r) {
+  $('voice-block').dataset.heat = r.level;
+  const near = r.items.slice(0, 3).map((i) => i.name).join(', ');
+  $('heat').textContent = `HEAT ${LEVEL_WORD[r.level]} ${r.score.toFixed(1)}${near ? '  /  ' + near.toUpperCase() : ''}`;
+}
+
+// Read the places around a position from the tiles and work out how hot it is.
+async function updateHeat(pos, jumped) {
+  if (!jumped && Date.now() - state.heatAt < 1500) return;
+  state.heatAt = Date.now();
+  const seq = ++state.heatSeq;
+  let pois;
+  try {
+    pois = await poisAround(pos.lon, pos.lat, 200);
+  } catch (e) {
+    $('heat').textContent = 'HEAT ?  (the map tiles could not be read)';
+    log(`heat: ${e.message}`);
+    return;
+  }
+  if (seq !== state.heatSeq) return; // a newer position got here first
+  const r = state.heat.update(pos, pois, { jumped });
+  const usable = r.items.filter((i) => !SKIP_KINDS.test(i.class) && !/nursery|school|academy/i.test(i.name));
+  engine.setPool(
+    'tiles',
+    usable.map((i) => ({
+      source: 'osm', name: i.name, kind: (i.subclass || i.class).replace(/_/g, ' '), class: i.class,
+      lat: i.lat, lon: i.lon, distance_m: i.distance_m, contribution: i.contribution, facts: [], reviews: [],
+    }))
+  );
+  engine.setHeat(r);
+  renderHeat(r);
 }
 
 // ---- position ----
 
 function onPosition(pos) {
+  const jumped = !state.position || distanceM(pos, state.position) > 150;
   state.position = pos;
   if (state.trailMap) {
     state.trailMap.setMe(pos);
     if (state.follow) state.trailMap.map.easeTo({ center: [pos.lon, pos.lat], duration: 600 });
   }
+  updateHeat(pos, jumped);
   if (state.started) {
     for (const stop of state.route.stops) {
       if (!state.played.has(stop.id) && distanceM(pos, stop) <= stop.radius_m) {
         state.played.add(stop.id);
         // the curated stop already covers these pages: don't have the voice read them out again
-        for (const t of stop.wikipedia || []) engine.told.add(`wikipedia:${t}`.toLowerCase());
+        for (const t of stop.wikipedia || []) engine.told.add(t.toLowerCase());
         const sf = state.stopFacts[stop.id];
+        // the stop's own facts, plus what the tiles say is around it (those places are not talked about again)
+        const around = state.heat.items.slice(0, 4).map((i) => `${i.name} (${i.class.replace(/_/g, ' ')})`);
         const place = sf && sf.facts.length
-          ? { key: `stop:${stop.id}`, source: 'wikipedia', name: sf.name, kind: 'stop on the walk', facts: sf.facts, reviews: [] }
+          ? {
+              key: `stop:${stop.id}`, source: 'wikipedia', name: sf.name, kind: 'stop on the walk',
+              facts: around.length ? [...sf.facts, `Also here: ${around.join(', ')}.`] : sf.facts, reviews: [],
+            }
           : null;
         engine.addAnchor(stop, state.segments[stop.id].segments, place);
       }
@@ -407,6 +442,18 @@ function setupMap() {
       );
     };
     // fly mode: with a faked position, tapping the map puts "me" there
+    // the heat glow: on while flying unless the HEAT button was used to choose
+    const applyHeatVisible = () => {
+      const on = state.heatShow === null ? $('sim').checked && state.fly : state.heatShow;
+      $('map-heat').classList.toggle('on', on);
+      $('map-heat').setAttribute('aria-pressed', String(on));
+      state.trailMap.setHeatVisible(on);
+    };
+    $('map-heat').onclick = () => {
+      const current = $('map-heat').classList.contains('on');
+      state.heatShow = !current;
+      applyHeatVisible();
+    };
     const syncFly = () => {
       const on = $('sim').checked && state.fly;
       $('map-fly').classList.toggle('on', on);
@@ -414,6 +461,7 @@ function setupMap() {
       $('map-fly').textContent = on ? 'FLY: ON' : 'FLY';
       state.trailMap.setFlyCursor(on);
       state.trailMap.setBounded(!on);
+      applyHeatVisible();
     };
     state.syncFly = syncFly;
     // always available: from real GPS it switches to a faked position and turns flying on
@@ -444,6 +492,38 @@ function setupMap() {
     $('map-note').textContent = `The map could not start (${e.message}). The list below still works.`;
     log(`map failed: ${e.message}`);
   }
+}
+
+function setupHeatSettings() {
+  let th = { ...DEFAULT_THRESHOLDS };
+  try {
+    const saved = JSON.parse(localStorage.getItem('ants_heat') || 'null');
+    if (saved && saved.warm > 0 && saved.hot > saved.warm) th = saved;
+  } catch {
+    /* storage blocked or bad value */
+  }
+  $('th-warm').value = th.warm;
+  $('th-hot').value = th.hot;
+  state.heat.setThresholds(th);
+  const apply = () => {
+    const warm = Number($('th-warm').value);
+    const hot = Number($('th-hot').value);
+    if (!(warm > 0 && hot > warm)) {
+      $('th-note').textContent = 'Hot has to be higher than warm, and both above 0.';
+      return;
+    }
+    $('th-note').textContent = '';
+    state.heat.setThresholds({ warm, hot });
+    try { localStorage.setItem('ants_heat', JSON.stringify({ warm, hot })); } catch { /* storage blocked */ }
+    if (state.position) updateHeat(state.position, true);
+  };
+  $('th-warm').onchange = apply;
+  $('th-hot').onchange = apply;
+  $('th-reset').onclick = () => {
+    $('th-warm').value = DEFAULT_THRESHOLDS.warm;
+    $('th-hot').value = DEFAULT_THRESHOLDS.hot;
+    apply();
+  };
 }
 
 function setVoiceState(text, talking) {
@@ -481,6 +561,7 @@ async function main() {
   }
   await load();
   setupMap();
+  setupHeatSettings();
   renderStops();
   setupKokoro();
   await refreshHealth();
@@ -529,6 +610,7 @@ async function main() {
     const wasRunning = engine.running;
     engine.stop();
     engine.reset();
+    state.heat = new HeatTracker(state.heat.th);
     state.played.clear();
     $('tag').textContent = 'NOTHING YET';
     $('tag').dataset.tag = '';

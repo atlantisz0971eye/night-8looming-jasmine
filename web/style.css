@@ -200,3 +200,10 @@ pre { white-space: pre-wrap; font: 0.78rem/1.4 var(--mono); color: var(--smoke);
 
 .mapbtns .small.on { background: var(--neon); color: var(--black); border-color: var(--neon); box-shadow: 4px 4px 0 var(--red-deep); }
 .mapbtns .small[hidden] { display: none; }
+
+/* heat readout in the voice panel */
+.heat { margin: 8px 0 0; font: bold 0.8rem var(--mono); letter-spacing: 0.08em; background: var(--black); color: var(--smoke); display: inline-block; padding: 3px 8px; max-width: 100%; }
+#voice-block[data-heat="warm"] .heat { color: var(--cream); }
+#voice-block[data-heat="hot"] .heat { background: var(--neon); color: var(--black); }
+input[type="number"] { font: inherit; padding: 6px; width: 5rem; border: 3px solid var(--cream); background: var(--black); color: var(--cream); border-radius: 0; }
+.row label { display: flex; gap: 6px; align-items: center; }

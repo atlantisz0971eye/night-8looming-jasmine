@@ -29,6 +29,7 @@
     <p class="label">THE VOICE</p>
     <p id="voice-state" class="state">ASLEEP</p>
     <div class="bars" id="bars" aria-hidden="true"></div>
+    <p id="heat" class="heat">HEAT -</p>
   </section>
 
   <section class="slab sky" aria-live="polite">
@@ -47,7 +48,7 @@
     <p class="label">THE TRAIL <span class="muted" id="trail-meta"></span></p>
     <div class="mapwrap">
       <div id="map" role="img" aria-label="Map of the walk"></div>
-      <div class="mapbtns"><button type="button" class="small" id="map-route">ROUTE</button><button type="button" class="small" id="map-me">ME</button><button type="button" class="small" id="map-gps">GPS</button><button type="button" class="small" id="map-fly" aria-pressed="false">FLY</button></div>
+      <div class="mapbtns"><button type="button" class="small" id="map-route">ROUTE</button><button type="button" class="small" id="map-me">ME</button><button type="button" class="small" id="map-gps">GPS</button><button type="button" class="small" id="map-fly" aria-pressed="false">FLY</button><button type="button" class="small" id="map-heat" aria-pressed="false">HEAT</button></div>
       <p id="map-note" class="muted" hidden></p>
     </div>
     <ol id="stops"></ol>
@@ -67,6 +68,9 @@
     <p id="kstatus" class="muted"></p>
     </div>
     <label class="row stack">Fallback browser voice <select id="voice"></select></label>
+    <p class="label" style="margin-top:16px">HEAT: how much nearby is worth talking about</p>
+    <div class="row"><label>Warm from <input type="number" id="th-warm" step="0.5" min="0.5"></label><label>Hot from <input type="number" id="th-hot" step="0.5" min="1"></label><button type="button" class="small" id="th-reset">reset</button></div>
+    <p id="th-note" class="muted"></p>
     <p id="chips" class="chips"></p>
     <p id="gps-status" class="muted"></p>
   </details>

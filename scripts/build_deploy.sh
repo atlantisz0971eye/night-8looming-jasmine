@@ -8,7 +8,6 @@ mkdir -p deploy/web deploy/api deploy/data/segments
 cp web/index.html web/style.css web/*.js deploy/web/
 cp api/*.js deploy/api/
 cp data/route.json data/stop_facts.json data/route_line.geojson deploy/data/
-[ -f data/places.json ] && cp data/places.json deploy/data/
 python3 -I - <<'EOF'
 import glob, json, os
 for f in sorted(glob.glob('data/segments/[!._]*.json')):

@@ -100,5 +100,21 @@ function call(body, headers = { 'x-ants-code': 'test' }) {
   calls.length = 0;
   await call({ mode: 'drift' });
   assert(calls[0].includes('deepseek'), 'NARRATE_PROVIDER goes first');
+  // glimpse (warm) and hot place modes carry the heat and the right instructions
+  process.env.NARRATE_PROVIDER = 'deepseek';
+  global.fetch = async (u, o) => { sent = JSON.parse(o.body); return { ok: true, json: async () => ({ choices: [{ message: { content: '{"segments":[{"tag":"trace","text":"x"},{"tag":"dream","text":"y"}]}' } }] }) }; };
+  const gl = await call({ mode: 'glimpse', place, context: { heat: 'warm' } });
+  assert.strictEqual(gl.status, 200);
+  assert(sent.messages[1].content.includes('heat around the listener: warm'));
+  assert(sent.messages[1].content.includes('<place_data>'), 'glimpse carries the place');
+  assert.deepStrictEqual(gl.body.segments.map((x) => x.tag), ['dream', 'dream'], 'no trace in a glimpse');
+  const hotp = await call({ mode: 'place', place, context: { heat: 'hot', also_near: ['Helios', 'Electric Cinema', 'Third'] } });
+  assert(sent.messages[1].content.includes('Stay on this place') && sent.messages[1].content.includes('Helios'));
+  assert(!sent.messages[1].content.includes('Third'), 'only two neighbours are passed');
+  await call({ mode: 'drift', context: { heat: 'cold' } });
+  assert(sent.messages[1].content.includes('cold stretch'), 'cold drift is told to wander');
+  await call({ mode: 'drift', context: { heat: 'bogus' } });
+  assert(sent.messages[1].content.includes('heat around the listener: cold'), 'unknown heat becomes cold');
+  assert(sent.messages[0].content.includes('places of worship'), 'respect rule present');
   console.log('narrate: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

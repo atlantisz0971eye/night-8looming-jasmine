@@ -1,6 +1,8 @@
 // The trail map: MapLibre drawing OpenStreetMap vector tiles (served free by OpenFreeMap) in black, red and green.
 // No keys, no accounts. Data: © OpenStreetMap contributors (ODbL), tiles by OpenFreeMap / OpenMapTiles.
 
+import { CLASS_WEIGHT } from './heat.js';
+
 const TILES = 'https://tiles.openfreemap.org/planet';
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
@@ -211,6 +213,7 @@ export function createTrailMap({ container, line, stops, onStopTap }) {
     'bottom-right'
   );
 
+  let heatOn = false;
   map.on('load', () => {
     map.addSource('line', { type: 'geojson', data: line });
     map.addLayer({
@@ -228,6 +231,26 @@ export function createTrailMap({ container, line, stops, onStopTap }) {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': C.neon, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 17, 6] },
     });
+    // the heat picture: the same weights the voice uses, drawn as a glow. Hidden until asked for.
+    map.addLayer(
+      {
+        id: 'heat', type: 'heatmap', source: 'omt', 'source-layer': 'poi', minzoom: 12,
+        filter: ['has', 'name'],
+        layout: { visibility: heatOn ? 'visible' : 'none' },
+        paint: {
+          'heatmap-weight': ['/', ['match', ['get', 'class'], ...Object.entries(CLASS_WEIGHT).flat(), 0], 6],
+          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 17, 1.6],
+          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 12, 10, 14, 35, 15, 60, 16, 110, 17, 200],
+          'heatmap-color': [
+            'interpolate', ['linear'], ['heatmap-density'],
+            0, 'rgba(5,6,6,0)', 0.15, 'rgba(122,10,18,0.55)', 0.4, 'rgba(224,18,31,0.7)',
+            0.7, 'rgba(239,230,210,0.8)', 1, 'rgba(61,255,143,0.9)',
+          ],
+          'heatmap-opacity': 0.8,
+        },
+      },
+      'poi-dot'
+    );
   });
 
   // numbered stops and "you", as HTML markers so they can pulse with CSS
@@ -272,6 +295,10 @@ export function createTrailMap({ container, line, stops, onStopTap }) {
     setBounded(on) {
       map.setMaxBounds(on ? limits : null);
       map.setMinZoom(on ? 11.5 : 9);
+    },
+    setHeatVisible(on) {
+      heatOn = on;
+      if (map.getLayer('heat')) map.setLayoutProperty('heat', 'visibility', on ? 'visible' : 'none');
     },
     setFlyCursor(on) {
       map.getCanvas().style.cursor = on ? 'crosshair' : '';
