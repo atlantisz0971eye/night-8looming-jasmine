@@ -2,17 +2,20 @@
   "name": "Acton to White City",
   "city": "London",
   "language": "en",
-  "approx_length_km": 2.6,
-  "approx_walk_minutes": 32,
+  "approx_length_km": 4.5,
+  "approx_walk_minutes": 60,
   "direction": "west to east",
   "stops": [
     {
       "id": "01-acton-central",
       "name": "Acton Central / Churchfield Road",
       "lat": 51.5087,
-      "lon": -0.2630,
+      "lon": -0.263,
       "radius_m": 80,
-      "wikipedia": ["Acton Central railway station", "Churchfield Road"]
+      "wikipedia": [
+        "Acton Central railway station",
+        "Churchfield Road"
+      ]
     },
     {
       "id": "02-acton-town-hall",
@@ -21,15 +24,20 @@
       "lon": -0.2677,
       "radius_m": 80,
       "optional": true,
-      "wikipedia": ["Acton Town Hall", "Municipal Borough of Acton"]
+      "wikipedia": [
+        "Acton Town Hall",
+        "Municipal Borough of Acton"
+      ]
     },
     {
       "id": "03-acton-vale",
       "name": "Acton Vale",
-      "lat": 51.5110,
-      "lon": -0.2580,
+      "lat": 51.511,
+      "lon": -0.258,
       "radius_m": 100,
-      "wikipedia": ["Acton Vale, London"]
+      "wikipedia": [
+        "Acton Vale, London"
+      ]
     },
     {
       "id": "04-schools",
@@ -37,7 +45,10 @@
       "lat": 51.5119,
       "lon": -0.2519,
       "radius_m": 100,
-      "wikipedia": ["King Fahad Academy", "Barbara Speake Stage School"]
+      "wikipedia": [
+        "King Fahad Academy",
+        "Barbara Speake Stage School"
+      ]
     },
     {
       "id": "05-st-thomas",
@@ -45,7 +56,9 @@
       "lat": 51.5084,
       "lon": -0.2459,
       "radius_m": 80,
-      "wikipedia": ["St Thomas Cathedral, Acton"]
+      "wikipedia": [
+        "St Thomas Cathedral, Acton"
+      ]
     },
     {
       "id": "06-wormholt",
@@ -53,7 +66,10 @@
       "lat": 51.5102,
       "lon": -0.2376,
       "radius_m": 120,
-      "wikipedia": ["Wormholt Park", "Cleverly estate"]
+      "wikipedia": [
+        "Wormholt Park",
+        "Cleverly estate"
+      ]
     },
     {
       "id": "07-white-city",
@@ -65,7 +81,7 @@
         "White City, London",
         "Television Centre, London",
         "Franco-British Exhibition",
-        "Japan–British Exhibition",
+        "Japan\u2013British Exhibition",
         "2001 BBC bombing"
       ]
     }

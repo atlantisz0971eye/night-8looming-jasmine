@@ -2,7 +2,11 @@
 
 A tribute to David Lynch. Working name until 2026-10-17: ANTs (the repo, the Vercel project and the live URL were renamed the same day).
 
-A GPS-triggered surreal audio walk. The listener is the ant; places carry traces (pheromones); a language model turns facts about a place into a dream. First prototype route: Acton Central to White City, London, about 2.6 km, 30 minutes, English first.
+A GPS-triggered surreal audio walk. The listener is the ant; places carry traces (pheromones); a language model turns facts about a place into a dream. First prototype route: Acton Central to White City, London, about 4.5 km on foot, about an hour, English first.
+
+## The map
+
+`web/map.js` draws the trail with MapLibre (BSD) over OpenStreetMap vector tiles served free by OpenFreeMap, restyled in black, red and green. No keys. The walking line in `data/route_line.geojson` comes from `python3 -I scripts/fetch_route_line.py` (OpenStreetMap foot router, one request per run). Google Maps and Google Places are deliberately not used: their terms keep Google's content inside Google's own maps. Credits for OpenStreetMap (ODbL), OpenFreeMap/OpenMapTiles and Wikipedia (CC BY-SA) are in the page footer and the map's attribution button.
 
 ## Layout
 
@@ -41,7 +45,6 @@ Without any of these the page still works: it talks from curated lines, the plac
 | `ANTHROPIC_API_KEY` | `/api/narrate` with Claude. `ANTS_MODEL` overrides the model (default `claude-haiku-5-5`). |
 | `NARRATE_PROVIDER` | Optional: `gemini`, `deepseek` or `claude` to pick which goes first. Otherwise Gemini, then DeepSeek, then Claude, whichever are configured. If one fails the next is tried. |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `/api/speak`: a designed voice, used before the free one when set. |
-| `GOOGLE_PLACES_API_KEY` | Other people's Google reviews near you (SETTINGS checkbox, off by default). Check Google's terms first; nothing is stored. |
 
 Voice: the browser's own voices, tuned in `web/voice.js` (pitch down, short phrases, breaths). Kokoro (an open-source voice model) is still in the code but only loads with `?lab=1` in the URL, because running a model on a phone makes the page lag. ElevenLabs works through `/api/speak` if keys are set.
 

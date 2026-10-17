@@ -17,7 +17,7 @@ async function readBody(req) {
   return data ? JSON.parse(data) : {};
 }
 
-// Paid endpoints (Claude, TTS, Google Places) are public URLs that spend the owner's money,
+// Paid endpoints (the language model and the voice) are public URLs that spend the owner's money,
 // so they need a shared access code. With no code configured they stay switched off.
 function hasAccess(req) {
   const code = process.env.ANTS_ACCESS_CODE;

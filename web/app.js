@@ -1,6 +1,7 @@
 // Night, 8looming Jasmine: the page. Position in (GPS or faked), a voice that keeps talking out.
 import { Voice, pickVoice, KOKORO_VOICES } from './voice.js';
 import { Engine } from './engine.js';
+import { createTrailMap } from './map.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,12 +14,15 @@ const state = {
   route: null,
   segments: {},
   stopFacts: {},
+  line: null, // walking route as a GeoJSON feature
+  trailMap: null,
+  follow: false,
   snapshot: [], // places from data/places.json, for when the live sources are down
   played: new Set(),
   started: false,
   position: null,
   watchId: null,
-  health: { unlocked: false, model: false, tts: false, google: false },
+  health: { unlocked: false, model: false, tts: false },
   lastFetch: { pos: null, at: 0, busy: false },
   weather: null,
   weatherAt: 0,
@@ -70,6 +74,11 @@ async function load() {
   const base = new URL('../data/', import.meta.url);
   state.route = await (await fetch(new URL('route.json', base))).json();
   try {
+    state.line = await (await fetch(new URL('route_line.geojson', base))).json();
+  } catch {
+    state.line = null;
+  }
+  try {
     state.stopFacts = await (await fetch(new URL('stop_facts.json', base))).json();
   } catch {
     state.stopFacts = {};
@@ -94,7 +103,7 @@ async function refreshHealth() {
     const r = await fetch('/api/health', { headers: { 'x-ants-code': getCode() } });
     state.health = await r.json();
   } catch {
-    state.health = { unlocked: false, model: false, tts: false, google: false };
+    state.health = { unlocked: false, model: false, tts: false };
   }
   voice.setRemote(state.health.tts);
   engine.useModel = state.health.model;
@@ -105,9 +114,8 @@ function renderChips() {
   const chip = (label, on) => `<span class="chip ${on ? 'on' : ''}">${label} ${on ? 'ON' : 'OFF'}</span>`;
   $('chips').innerHTML =
     chip('MODEL', state.health.model) +
-    chip('REAL VOICE', state.health.tts) +
-    ($('lab').hidden ? '' : chip('FREE VOICE', voice.kokoro.state === 'ready')) +
-    chip('GOOGLE', state.health.google);
+    chip('REAL VOICE', state.health.tts)
+    + ($('lab').hidden ? '' : chip('FREE VOICE', voice.kokoro.state === 'ready'));
 }
 
 // ---- audio bed: low room noise, a little louder when a curated stop has weak "reception" ----
@@ -159,11 +167,10 @@ async function maybeFetchNearby(pos) {
   f.busy = true;
   f.pos = pos;
   f.at = Date.now();
-  const useGoogle = $('google').checked && state.health.google;
   let places = [];
   try {
     const r = await fetch(
-      `/api/nearby?lat=${pos.lat}&lon=${pos.lon}&radius=${NEAR_RADIUS_M}${useGoogle ? '&google=1' : ''}`,
+      `/api/nearby?lat=${pos.lat}&lon=${pos.lon}&radius=${NEAR_RADIUS_M}`,
       { headers: { 'x-ants-code': getCode() } }
     );
     const data = await r.json();
@@ -174,7 +181,7 @@ async function maybeFetchNearby(pos) {
         !/nursery|school|academy/i.test(p.name)
     );
     if (data.errors && data.errors.length) log(`nearby partial: ${data.errors.join(', ')}`);
-    log(`nearby: ${places.length} places${data.google ? ' (with google)' : ''}`);
+    log(`nearby: ${places.length} places`);
   } catch (e) {
     log(`nearby failed: ${e.message}`);
   }
@@ -188,6 +195,10 @@ async function maybeFetchNearby(pos) {
 
 function onPosition(pos) {
   state.position = pos;
+  if (state.trailMap) {
+    state.trailMap.setMe(pos);
+    if (state.follow) state.trailMap.map.easeTo({ center: [pos.lon, pos.lat], duration: 600 });
+  }
   if (state.started) {
     for (const stop of state.route.stops) {
       if (!state.played.has(stop.id) && distanceM(pos, stop) <= stop.radius_m) {
@@ -208,6 +219,12 @@ function onPosition(pos) {
 }
 
 function renderStops() {
+  if (state.trailMap) {
+    const near = new Set(
+      state.position ? state.route.stops.filter((s) => distanceM(state.position, s) <= s.radius_m).map((s) => s.id) : []
+    );
+    state.trailMap.setStopStates({ near, played: state.played });
+  }
   const ol = $('stops');
   ol.innerHTML = '';
   state.route.stops.forEach((stop, i) => {
@@ -222,7 +239,11 @@ function renderStops() {
       const b = document.createElement('button');
       b.className = 'small go';
       b.textContent = 'WALK HERE';
-      b.onclick = () => onPosition({ lat: stop.lat, lon: stop.lon, accuracy: 5 });
+      b.onclick = () => {
+        const pos = { lat: stop.lat, lon: stop.lon, accuracy: 5 };
+        onPosition(pos);
+        if (state.trailMap) state.trailMap.flyToMe(pos);
+      };
       li.appendChild(b);
     }
     ol.appendChild(li);
@@ -332,6 +353,42 @@ function setupKokoro() {
   }
 }
 
+function setupMap() {
+  const meta = $('trail-meta');
+  if (state.line) {
+    const p = state.line.properties;
+    meta.textContent = `west to east, ${(p.distance_m / 1000).toFixed(1)} km, about ${Math.round(p.duration_s / 600) * 10} min`;
+  }
+  const stops = state.route.stops;
+  try {
+    if (!state.line) throw new Error('no route line');
+    state.trailMap = createTrailMap({
+      container: 'map',
+      line: state.line,
+      stops,
+      places: state.snapshot.filter((p) => !SKIP_KINDS.test(p.kind) && !/nursery|school|academy/i.test(p.name)),
+      onStopTap: (stop) => log(`stop ${stop.id}: ${stop.name}`),
+    });
+    state.trailMap.map.on('dragstart', () => (state.follow = false));
+    $('map-route').onclick = () => {
+      state.follow = false;
+      state.trailMap.fitRoute();
+    };
+    $('map-me').onclick = () => {
+      if (!state.position) return;
+      state.follow = true;
+      state.trailMap.flyToMe(state.position);
+    };
+    state.trailMap.map.on('error', (e) => log(`map: ${e.error && e.error.message}`));
+  } catch (e) {
+    $('map').hidden = true;
+    document.querySelector('.mapbtns').hidden = true;
+    $('map-note').hidden = false;
+    $('map-note').textContent = `The map could not start (${e.message}). The list below still works.`;
+    log(`map failed: ${e.message}`);
+  }
+}
+
 function setVoiceState(text, talking) {
   $('voice-state').textContent = text;
   $('voice-block').classList.toggle('talking', talking);
@@ -366,6 +423,7 @@ async function main() {
     /* storage blocked */
   }
   await load();
+  setupMap();
   renderStops();
   setupKokoro();
   await refreshHealth();

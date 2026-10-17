@@ -174,3 +174,26 @@ pre { white-space: pre-wrap; font: 0.78rem/1.4 var(--mono); color: var(--smoke);
   .controls { grid-template-columns: 1fr 1fr; }
   #start { grid-column: 1 / 3; }
 }
+
+/* map */
+.mapwrap { position: relative; margin: 8px 0 12px; }
+#map { height: min(58vh, 460px); min-height: 320px; border: 3px solid var(--cream); background: var(--black); }
+.mapbtns { position: absolute; left: 8px; top: 8px; display: flex; gap: 8px; z-index: 2; }
+.mapbtns .small { padding: 4px 10px; }
+#map-note { margin: 6px 0 0; font-size: 0.8rem; }
+.maplibregl-ctrl-attrib { background: rgba(5,6,6,.8) !important; color: var(--smoke) !important; font: 0.65rem var(--mono) !important; }
+.maplibregl-ctrl-attrib a { color: var(--cream) !important; }
+.maplibregl-ctrl-attrib-button { filter: invert(1); }
+.stop-pin {
+  width: 30px; height: 30px; padding: 0; border: 3px solid var(--cream); background: var(--black); color: var(--cream);
+  font: 400 1.1rem/1 var(--display); box-shadow: 3px 3px 0 var(--red); text-shadow: none; cursor: pointer; transform: none;
+}
+.stop-pin:active:not(:disabled) { transform: none; box-shadow: 3px 3px 0 var(--red); }
+.stop-pin.played { border-color: var(--neon); color: var(--neon); }
+.stop-pin.near { background: var(--red); border-color: var(--cream); color: var(--cream); animation: pin 1.4s ease-out infinite; }
+@keyframes pin { 0% { box-shadow: 3px 3px 0 var(--red), 0 0 0 0 rgba(196,18,30,.8); } 100% { box-shadow: 3px 3px 0 var(--red), 0 0 0 22px rgba(196,18,30,0); } }
+.me-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--neon); border: 3px solid var(--black); box-shadow: 0 0 0 0 rgba(61,255,143,.8); animation: me 1.8s ease-out infinite; }
+@keyframes me { 0% { box-shadow: 0 0 0 0 rgba(61,255,143,.8); } 100% { box-shadow: 0 0 0 26px rgba(61,255,143,0); } }
+.credits { margin: 6px 0 0; text-align: center; font-size: 0.7rem; color: var(--smoke); line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .stop-pin.near, .me-dot { animation: none; } }
+.stop-pin.optional { border-style: dashed; opacity: .8; }

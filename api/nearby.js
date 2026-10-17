@@ -1,7 +1,7 @@
-// GET /api/nearby?lat=..&lon=..[&radius=120][&google=1]
-// Open data by default (OpenStreetMap, Wikipedia). Google Places reviews only when the caller
-// is unlocked, a key is configured and google=1 is passed. Google content is never stored or cached.
-const { json, hasAccess, distanceM, timedFetch, UA } = require('./_util');
+// GET /api/nearby?lat=..&lon=..[&radius=120]
+// Open data only: OpenStreetMap (ODbL) and Wikipedia (CC BY-SA). Google Places is deliberately not used:
+// its terms keep its content inside Google's own maps, which is the enclosure this piece pushes against.
+const { json, distanceM, timedFetch, UA } = require('./_util');
 
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
@@ -96,37 +96,6 @@ async function wikipedia(lat, lon, radius) {
   }));
 }
 
-async function googlePlaces(lat, lon, radius) {
-  const r = await timedFetch('https://places.googleapis.com/v1/places:searchNearby', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-goog-api-key': process.env.GOOGLE_PLACES_API_KEY,
-      'x-goog-fieldmask':
-        'places.displayName,places.primaryType,places.rating,places.location,places.reviews.rating,places.reviews.text',
-    },
-    body: JSON.stringify({
-      maxResultCount: 5,
-      rankPreference: 'DISTANCE',
-      locationRestriction: { circle: { center: { latitude: lat, longitude: lon }, radius } },
-    }),
-  });
-  if (!r.ok) throw new Error('google ' + r.status);
-  const data = await r.json();
-  return (data.places || []).map((p) => ({
-    source: 'google',
-    name: p.displayName && p.displayName.text,
-    kind: (p.primaryType || 'place').replace(/_/g, ' '),
-    distance_m: p.location ? Math.round(distanceM(lat, lon, p.location.latitude, p.location.longitude)) : null,
-    facts: p.rating ? [`rating: ${p.rating} out of 5`] : [],
-    // text only: no author names, trimmed
-    reviews: (p.reviews || [])
-      .filter((v) => v.text && v.text.text)
-      .slice(0, 3)
-      .map((v) => ({ rating: v.rating, text: v.text.text.replace(/\s+/g, ' ').trim().slice(0, 280) })),
-  }));
-}
-
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const lat = Number(url.searchParams.get('lat'));
@@ -135,9 +104,7 @@ module.exports = async (req, res) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
     return json(res, 400, { error: 'lat and lon required' });
   }
-  const wantGoogle = url.searchParams.get('google') === '1' && hasAccess(req) && process.env.GOOGLE_PLACES_API_KEY;
   const jobs = [overpass(lat, lon, radius), wikipedia(lat, lon, radius)];
-  if (wantGoogle) jobs.push(googlePlaces(lat, lon, radius));
   const settled = await Promise.allSettled(jobs);
   const errors = settled.filter((s) => s.status === 'rejected').map((s) => String(s.reason && s.reason.message));
   const places = settled
@@ -146,5 +113,5 @@ module.exports = async (req, res) => {
     .filter((p) => p.name)
     .sort((a, b) => (a.distance_m ?? 1e9) - (b.distance_m ?? 1e9))
     .slice(0, 12);
-  json(res, 200, { lat, lon, radius, google: Boolean(wantGoogle), places, errors });
+  json(res, 200, { lat, lon, radius, places, errors });
 };

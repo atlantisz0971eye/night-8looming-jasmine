@@ -6,7 +6,9 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#050606">
 <title>Night, 8looming Jasmine</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
+<script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.js"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -42,16 +44,20 @@
   </div>
 
   <section class="slab route">
-    <p class="label">THE TRAIL <span class="muted">west to east, about 2.6 km</span></p>
+    <p class="label">THE TRAIL <span class="muted" id="trail-meta"></span></p>
+    <div class="mapwrap">
+      <div id="map" role="img" aria-label="Map of the walk"></div>
+      <div class="mapbtns"><button type="button" class="small" id="map-route">ROUTE</button><button type="button" class="small" id="map-me">ME</button></div>
+      <p id="map-note" class="muted" hidden></p>
+    </div>
     <ol id="stops"></ol>
   </section>
 
   <details class="slab">
     <summary>SETTINGS</summary>
     <label class="row"><input type="checkbox" id="sim" checked> Fake my position (use WALK HERE buttons)</label>
-    <label class="row"><input type="checkbox" id="google"> Read other people's Google reviews (needs code, see notes)</label>
     <label class="row stack">Access code
-      <input type="password" id="code" autocomplete="off" placeholder="only needed for model, real voice, google">
+      <input type="password" id="code" autocomplete="off" placeholder="only needed for the model and the real voice">
     </label>
     <div id="lab" hidden>
     <p class="label">LAB (heavy: runs a voice model on this device, can make the page lag)</p>
@@ -70,6 +76,7 @@
     <pre id="log"></pre>
   </details>
   <p class="tribute">for David Lynch</p>
+  <p class="credits">Map and places: &copy; OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia (CC BY-SA). Routing: routing.openstreetmap.de.</p>
 </main>
 <script type="module" src="app.js"></script>
 </body>
