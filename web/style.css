@@ -1,0 +1,56 @@
+:root {
+  --bg: #f4f1ea;
+  --fg: #1d1b18;
+  --muted: #7a746a;
+  --line: #d8d2c4;
+  --fact: #1d1b18;
+  --slip: #8a5a00;
+  --dream: #4b3a8f;
+  --accent: #1d1b18;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12110f;
+    --fg: #ece7dc;
+    --muted: #8d867a;
+    --line: #2e2b26;
+    --fact: #ece7dc;
+    --slip: #e0b254;
+    --dream: #a99cf0;
+    --accent: #ece7dc;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 Georgia, "Times New Roman", serif;
+}
+main { max-width: 36rem; margin: 0 auto; padding: 1.5rem 16px 4rem; }
+h1 { font-size: 2.2rem; letter-spacing: 0.2em; margin: 0; }
+h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin: 2rem 0 0.5rem; font-weight: normal; }
+.sub, .muted { color: var(--muted); }
+.controls { display: flex; gap: 0.75rem; margin: 1.25rem 0; }
+button {
+  font: inherit; padding: 0.6rem 1.2rem; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--bg); cursor: pointer; border-radius: 2px;
+}
+button.quiet { background: transparent; color: var(--fg); border-color: var(--line); }
+button.small { padding: 0.15rem 0.6rem; font-size: 0.85rem; }
+button:disabled { opacity: 0.4; cursor: default; }
+.now { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1rem 0; min-height: 8rem; }
+#now-meta { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+#now-text { font-size: 1.25rem; margin: 0.5rem 0 0; }
+#now-text.fact { color: var(--fact); }
+#now-text.slip { color: var(--slip); }
+#now-text.dream { color: var(--dream); font-style: italic; }
+ol { list-style: none; padding: 0; margin: 0; }
+#stops li { display: grid; grid-template-columns: 1fr auto auto; gap: 0.75rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+#stops .dist { color: var(--muted); font-variant-numeric: tabular-nums; }
+#stops .state { font-size: 0.8rem; color: var(--muted); }
+#stops li.inside .name { font-weight: bold; }
+#stops li.played .name { color: var(--muted); }
+.settings label { display: block; margin: 0.4rem 0; }
+select { font: inherit; max-width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); }
+pre { white-space: pre-wrap; font: 0.8rem/1.4 ui-monospace, Menlo, monospace; color: var(--muted); max-height: 14rem; overflow: auto; }

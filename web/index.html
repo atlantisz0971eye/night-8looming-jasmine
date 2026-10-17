@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ANTs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>ANTs</h1>
+  <p class="sub">Acton Central to White City. Put your headphones in, then start.</p>
+
+  <section class="controls">
+    <button id="start" type="button">Start</button>
+    <button id="reset" type="button" class="quiet">Reset played</button>
+  </section>
+
+  <section class="now" aria-live="polite">
+    <div id="now-meta">Waiting.</div>
+    <p id="now-text"></p>
+  </section>
+
+  <section>
+    <h2>Stops</h2>
+    <ol id="stops"></ol>
+  </section>
+
+  <section class="settings">
+    <h2>Settings</h2>
+    <label><input type="checkbox" id="sim" checked> Simulate position (no GPS)</label>
+    <label>Voice <select id="voice"></select></label>
+    <p id="gps-status" class="muted"></p>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
