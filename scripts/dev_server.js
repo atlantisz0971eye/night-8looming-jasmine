@@ -15,6 +15,9 @@ const TYPES = {
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
+    // cross-origin isolation lets the in-browser voice model use several threads
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     if (url.pathname === '/') {
       res.writeHead(302, { location: '/web/' });
       return res.end();

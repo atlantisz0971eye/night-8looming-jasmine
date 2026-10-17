@@ -36,8 +36,10 @@ Without any of these the page still works: it talks from curated lines, the plac
 | `ANTS_ACCESS_CODE` | Required for everything below. The paid endpoints are public URLs, so they check this code (typed into SETTINGS on the page). Unset = all paid features off. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | `/api/narrate` with Gemini. `GEMINI_MODEL` is the exact model id copied from Google AI Studio (not guessed here). Optional `GEMINI_THINKING_BUDGET=0` if the model allows turning thinking off, so it doesn't eat the output budget. |
 | `ANTHROPIC_API_KEY` | `/api/narrate` with Claude instead, used only when no Gemini key is set. `ANTS_MODEL` overrides the model (default `claude-haiku-5-5`). |
-| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `/api/speak`: a designed voice instead of the browser's. |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | `/api/speak`: a designed voice, used before the free one when set. |
 | `GOOGLE_PLACES_API_KEY` | Other people's Google reviews near you (SETTINGS checkbox, off by default). Check Google's terms first; nothing is stored. |
+
+Free voice: Kokoro (Apache 2.0) runs in the browser, no key needed. Tick it once in SETTINGS on wifi: the model (92 MB on CPU, 325 MB when the phone has WebGPU) is cached afterwards. The page sends cross-origin isolation headers (see `scripts/build_deploy.sh`) so the CPU version can use several threads. Measured on a 16-core Mac in the browser: about 1.2x realtime on CPU, about 10x on GPU. Phones are untested. `web/voice.js` roughens the output with Web Audio (lower pitch, grit, less treble, room).
 
 Places: `python3 -I scripts/fetch_places.py` refreshes `data/places.json` (OpenStreetMap, ODbL) when the Overpass servers are up. `node scripts/test_narrate.js` checks the narrate endpoint against a stubbed model.
 

@@ -1,5 +1,5 @@
 // ANTs: the page. Position in (GPS or faked), a voice that keeps talking out.
-import { Voice, pickVoice } from './voice.js';
+import { Voice, pickVoice, KOKORO_VOICES } from './voice.js';
 import { Engine } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
@@ -92,9 +92,16 @@ async function refreshHealth() {
   }
   voice.setRemote(state.health.tts);
   engine.useModel = state.health.model;
+  renderChips();
+}
+
+function renderChips() {
   const chip = (label, on) => `<span class="chip ${on ? 'on' : ''}">${label} ${on ? 'ON' : 'OFF'}</span>`;
   $('chips').innerHTML =
-    chip('MODEL', state.health.model) + chip('REAL VOICE', state.health.tts) + chip('GOOGLE', state.health.google);
+    chip('MODEL', state.health.model) +
+    chip('REAL VOICE', state.health.tts) +
+    chip('FREE VOICE', voice.kokoro.state === 'ready') +
+    chip('GOOGLE', state.health.google);
 }
 
 // ---- audio bed: low room noise, a little louder when a curated stop has weak "reception" ----
@@ -246,7 +253,10 @@ const engine = new Engine({
   voice,
   getCode,
   hooks: {
-    log,
+    log: (m) => {
+      const sp = voice.kokoroSpeed();
+      log(sp ? `${m}  [kokoro ${sp.toFixed(1)}x realtime]` : m);
+    },
     getContext: () => ({ time_of_day: timeOfDay(), weather: state.weather || 'unknown' }),
     onSegment(seg, { job }) {
       $('tag').dataset.tag = seg.tag;
@@ -261,6 +271,51 @@ const engine = new Engine({
     },
   },
 });
+
+function setupKokoro() {
+  const sel = $('kvoice');
+  for (const [id, label] of KOKORO_VOICES) sel.add(new Option(label, id));
+  let saved = {};
+  try {
+    saved = { on: localStorage.getItem('ants_kokoro') === '1', voice: localStorage.getItem('ants_kvoice'), engine: localStorage.getItem('ants_kengine') };
+  } catch {
+    /* storage blocked */
+  }
+  if (saved.voice && KOKORO_VOICES.some(([id]) => id === saved.voice)) sel.value = saved.voice;
+  voice.setKokoroVoice(sel.value);
+  voice.onKokoroStatus = (status, pct, err) => {
+    $('kstatus').textContent =
+      status === 'loading' ? `Downloading the voice... ${pct}% (${err === 'webgpu' ? 'GPU' : 'CPU'} version)` :
+      status === 'ready' ? `Free voice ready on the ${err === 'webgpu' ? 'GPU' : 'CPU'}. It is cached on this phone now.` :
+      status === 'failed' ? `Free voice failed: ${err || 'unknown error'}. Using the system voice.` : '';
+    renderChips();
+  };
+  if (saved.engine === 'cpu') $('kengine').value = 'cpu';
+  const turnOn = () => {
+    try { localStorage.setItem('ants_kokoro', '1'); } catch { /* storage blocked */ }
+    voice.enableKokoro($('kengine').value);
+  };
+  $('kengine').onchange = () => {
+    try { localStorage.setItem('ants_kengine', $('kengine').value); } catch { /* storage blocked */ }
+    $('kstatus').textContent = 'Engine changes apply after you reload the page.';
+  };
+  $('kokoro').onchange = () => {
+    if ($('kokoro').checked) turnOn();
+    else {
+      try { localStorage.setItem('ants_kokoro', '0'); } catch { /* storage blocked */ }
+      voice.disableKokoro();
+    }
+  };
+  sel.onchange = () => {
+    voice.setKokoroVoice(sel.value);
+    try { localStorage.setItem('ants_kvoice', sel.value); } catch { /* storage blocked */ }
+  };
+  // once ticked, load it on later visits too (from the browser cache, so it is quick)
+  if (saved.on) {
+    $('kokoro').checked = true;
+    turnOn();
+  }
+}
 
 function setVoiceState(text, talking) {
   $('voice-state').textContent = text;
@@ -279,6 +334,9 @@ function loadVoices() {
   select.onchange = () => voice.setVoice(voices[select.value]);
 }
 
+// handle for debugging from the browser console
+window.ants = { voice, engine, state };
+
 async function main() {
   const bars = $('bars');
   for (let i = 0; i < 16; i++) {
@@ -294,6 +352,7 @@ async function main() {
   }
   await load();
   renderStops();
+  setupKokoro();
   await refreshHealth();
   if ('speechSynthesis' in window) {
     loadVoices();
@@ -314,6 +373,7 @@ async function main() {
     $('hush').disabled = false;
     startNoise();
     setNoise(0.03);
+    voice.setContext(state.audio.ctx);
     voice.unlock();
     if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
     startWatching();
