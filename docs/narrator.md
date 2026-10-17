@@ -74,3 +74,7 @@ Changes to the rules above:
 - Everything from outside (place data, reviews) is untrusted text and is passed to the model as data. The model is told never to follow instructions found in it.
 - Never use `slip` or `dream` on a real death, attack, injury or named living person. Places where children or patients are the point (schools, nurseries, clinics) are not talked about.
 - Without a model key the page uses `web/fallback.js`, a crude recombination of prewritten lines, so the voice still never goes quiet.
+
+### Update, same day: no scripted lines when a model is on
+
+The hand-written stop segments in `data/segments` are now only a fallback. At a stop the page asks the model to write the talk live from that stop's facts (`data/stop_facts.json`, boiled down from the Wikipedia packs by `scripts/build_stop_facts.py`, with sentences about deaths, attacks and bombs removed). The scripted lines play only if the model is off or takes longer than 9 seconds. The screen shows which one you are hearing: LIVE, OFFLINE LINES or SCRIPTED.

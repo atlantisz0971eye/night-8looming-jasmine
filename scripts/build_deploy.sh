@@ -7,7 +7,7 @@ rm -rf deploy/web deploy/api deploy/data
 mkdir -p deploy/web deploy/api deploy/data/segments
 cp web/index.html web/style.css web/*.js deploy/web/
 cp api/*.js deploy/api/
-cp data/route.json deploy/data/
+cp data/route.json data/stop_facts.json deploy/data/
 [ -f data/places.json ] && cp data/places.json deploy/data/
 python3 -I - <<'EOF'
 import glob, json, os

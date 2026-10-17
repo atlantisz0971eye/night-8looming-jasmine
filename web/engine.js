@@ -19,9 +19,13 @@ export class Engine {
     this.useModel = false;
   }
 
-  addAnchor(stop, segments) {
-    this.anchors.push({ kind: 'anchor', stop, segments });
-    this.hooks.log(`anchor queued: ${stop.id}`);
+  // A stop on the route. `place` carries its facts, so the model writes the talk live. `segments` are the
+  // scripted lines, used only if the model is off or too slow.
+  addAnchor(stop, segments, place) {
+    const job = { kind: 'anchor', stop, segments, place, source: 'scripted' };
+    if (this.useModel && place) job.pending = this.callModel('place', place);
+    this.anchors.push(job);
+    this.hooks.log(`stop queued: ${stop.id}${job.pending ? ' (asking the model)' : ' (scripted)'}`);
   }
 
   // Replace the pool of nearby places. Only places not yet narrated are kept.
@@ -41,6 +45,31 @@ export class Engine {
     return best;
   }
 
+  // Ask the server's model for segments. Resolves to an array, or null if it is off or fails.
+  async callModel(mode, place) {
+    const ctx = this.hooks.getContext();
+    try {
+      const r = await fetch('/api/narrate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
+        body: JSON.stringify({
+          mode,
+          place: place || undefined,
+          context: { time_of_day: ctx.time_of_day, weather: ctx.weather, recent: this.recent },
+        }),
+      });
+      if (r.ok) {
+        const data = await r.json();
+        this.hooks.log(`model ok: ${data.provider}`);
+        return data.segments;
+      }
+      this.hooks.log(`narrate ${r.status}, falling back`);
+    } catch (e) {
+      this.hooks.log(`narrate failed: ${e.message}, falling back`);
+    }
+    return null;
+  }
+
   async generate() {
     const place = this.nextPlace();
     const ctx = this.hooks.getContext();
@@ -50,24 +79,8 @@ export class Engine {
     }
     const mode = place ? 'place' : 'drift';
     if (this.useModel) {
-      try {
-        const r = await fetch('/api/narrate', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
-          body: JSON.stringify({
-            mode,
-            place: place || undefined,
-            context: { time_of_day: ctx.time_of_day, weather: ctx.weather, recent: this.recent },
-          }),
-        });
-        if (r.ok) {
-          const data = await r.json();
-          return { kind: mode, place, source: 'model', segments: data.segments };
-        }
-        this.hooks.log(`narrate ${r.status}, using offline lines`);
-      } catch (e) {
-        this.hooks.log(`narrate failed: ${e.message}, using offline lines`);
-      }
+      const segments = await this.callModel(mode, place);
+      if (segments) return { kind: mode, place, source: 'model', segments };
     }
     return { kind: mode, place, source: 'offline', segments: localNarration({ place, time_of_day: ctx.time_of_day }) };
   }
@@ -86,6 +99,17 @@ export class Engine {
         upcoming = null;
         // something worth talking about turned up since this ramble was prepared
         if (job.kind === 'drift' && this.nextPlace()) job = await this.generate();
+      }
+      if (token !== this.token) return;
+      if (job.pending) {
+        const live = await Promise.race([job.pending, sleep(9000).then(() => null)]);
+        if (live) {
+          job.segments = live;
+          job.source = 'model';
+        } else {
+          this.hooks.log(`no live talk for ${job.stop.id} in time: using the scripted lines`);
+        }
+        job.pending = null;
       }
       if (token !== this.token) return;
       // prepare the next ramble while this one is spoken, unless a curated stop is waiting

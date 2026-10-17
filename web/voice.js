@@ -84,6 +84,7 @@ export class Voice {
     this.ctx = null; // shared AudioContext, set after the START tap
     this.kokoro = { state: 'off', tts: null, voice: 'bm_george', queue: Promise.resolve(), source: null, rt: [] };
     this.onKokoroStatus = () => {};
+    this.onWarn = () => {};
   }
 
   setRemote(on) {
@@ -312,7 +313,10 @@ export class Voice {
         u.pitch = base.pitch * rand(0.94, 1.06);
         u.volume = base.volume;
         u.onend = resolve;
-        u.onerror = resolve;
+        u.onerror = (ev) => {
+          this.onWarn(`speech error: ${ev.error || 'unknown'}`);
+          resolve();
+        };
         speechSynthesis.speak(u);
       });
       // a breath after punctuation; longer after a full stop

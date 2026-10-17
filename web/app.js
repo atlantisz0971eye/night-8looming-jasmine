@@ -12,6 +12,7 @@ const REFETCH_MS = 60000;
 const state = {
   route: null,
   segments: {},
+  stopFacts: {},
   snapshot: [], // places from data/places.json, for when the live sources are down
   played: new Set(),
   started: false,
@@ -68,6 +69,11 @@ async function refreshWeather(pos) {
 async function load() {
   const base = new URL('../data/', import.meta.url);
   state.route = await (await fetch(new URL('route.json', base))).json();
+  try {
+    state.stopFacts = await (await fetch(new URL('stop_facts.json', base))).json();
+  } catch {
+    state.stopFacts = {};
+  }
   for (const stop of state.route.stops) {
     state.segments[stop.id] = await (await fetch(new URL(`segments/${stop.id}.json`, base))).json();
   }
@@ -188,7 +194,11 @@ function onPosition(pos) {
         state.played.add(stop.id);
         // the curated stop already covers these pages: don't have the voice read them out again
         for (const t of stop.wikipedia || []) engine.told.add(`wikipedia:${t}`.toLowerCase());
-        engine.addAnchor(stop, state.segments[stop.id].segments);
+        const sf = state.stopFacts[stop.id];
+        const place = sf && sf.facts.length
+          ? { key: `stop:${stop.id}`, source: 'wikipedia', name: sf.name, kind: 'stop on the walk', facts: sf.facts, reviews: [] }
+          : null;
+        engine.addAnchor(stop, state.segments[stop.id].segments, place);
       }
     }
     maybeFetchNearby(pos);
@@ -249,6 +259,7 @@ function startWatching() {
 // ---- wiring ----
 
 const voice = new Voice({ getCode });
+voice.onWarn = (m) => log(m);
 const engine = new Engine({
   voice,
   getCode,
@@ -265,7 +276,8 @@ const engine = new Engine({
       $('line').textContent = seg.text;
       const where =
         job.kind === 'anchor' ? job.stop.name : job.place ? `${job.place.name} (${job.place.kind})` : 'DRIFTING';
-      $('where').textContent = where.toUpperCase();
+      const how = { model: 'LIVE', offline: 'OFFLINE LINES', scripted: 'SCRIPTED' }[job.source] || '';
+      $('where').textContent = `${where.toUpperCase()}${how ? ' / ' + how : ''}`;
       const reception = job.kind === 'anchor' ? state.segments[job.stop.id].reception : 0.7;
       setNoise((1 - reception) * 0.12 + 0.015);
     },
