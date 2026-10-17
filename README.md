@@ -23,6 +23,8 @@ Plain HTML and JS, no build step. Press Start, then use "Walk here" on a stop to
 
 Phones only give GPS to pages served over HTTPS (localhost is the exception), so testing on the route needs a public HTTPS URL, for example a static deploy.
 
+Deployed at https://ants-prototype.vercel.app (Vercel project `ants-prototype`, team alexzhaos-projects). The deploy folder `deploy/` is git-ignored: it holds `web/`, `data/route.json`, `data/segments/` with the `support` quotes stripped, and a `vercel.json` that redirects `/` to `/web/` and sends `noindex`. Refresh it by copying those files in, then `cd deploy && npx vercel deploy --prod --yes`.
+
 `python3 -I scripts/check_segments.py` validates the segment files against the fact packs.
 
 ## Fact packs
