@@ -100,7 +100,7 @@ function renderChips() {
   $('chips').innerHTML =
     chip('MODEL', state.health.model) +
     chip('REAL VOICE', state.health.tts) +
-    chip('FREE VOICE', voice.kokoro.state === 'ready') +
+    ($('lab').hidden ? '' : chip('FREE VOICE', voice.kokoro.state === 'ready')) +
     chip('GOOGLE', state.health.google);
 }
 
