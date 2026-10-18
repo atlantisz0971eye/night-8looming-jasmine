@@ -153,6 +153,7 @@ function stub(failing = []) {
   assert(/s-maxage=600/.test(res.headers['cache-control']), 'cached at the edge for a few minutes');
 
   // a source down: the rest still comes through
+  world.clearCaches();
   stub(['api.open-meteo.com', 'api.wikimedia.org']);
   const partial = await world.gather(51.52, -0.3);
   assert.strictEqual(partial.sources.weather, false);

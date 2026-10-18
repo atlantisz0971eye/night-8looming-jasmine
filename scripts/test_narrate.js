@@ -25,6 +25,11 @@ const ctx = {
   at_narrator: [{ name: 'Electric Cinema', kind: 'cinema', facts: ['A cinema.'] }],
   places_around: [{ name: 'The Rocket', kind: 'pub', distance_m: 120, direction: 'west' }, { name: 'Hopper Coffee', kind: 'cafe', distance_m: 80, direction: 'east' }],
   recent: ['You are walking the way a letter walks.', 'Keep your collar up.'], thread: 'letters and weather',
+  grumbles: [
+    { kind: 'line', text: 'Central Line: minor delays between North Acton and West Ruislip.\u0007', near: 'North Acton', distance_m: 942, secret: 'x' },
+    { kind: 'roadworks', where: 'Wandsworth High Street', text: 'Temporary traffic lights', until: '2026-12-01', distance_m: 300 },
+    { kind: 'line', text: 'short' },
+  ],
   world: {
     place: { area: 'Park Royal', district: 'London Borough of Ealing', city: 'Greater London', country: 'United Kingdom' },
     time: { local: '2026-10-18 17:30', weekday: 'Sunday', date: '18 October 2026', season: 'autumn', next_turning_point: { name: 'the winter solstice', in_days: 64 } },
@@ -71,6 +76,11 @@ const ctx = {
   assert(prompt.includes('"moon":{"phase":"first quarter"') && prompt.includes('Bob Beamon'), 'the moon and the history');
   assert(!prompt.includes('secret_field') && !prompt.includes('pm2_5'), 'only known fields are passed on');
   assert(sent.system.includes('a little at a time') && sent.system.includes('never as a bulletin'), 'and she is told how to use it');
+  assert(prompt.includes('"grumbles":[{"kind":"line","text":"Central Line: minor delays between North Acton and West Ruislip.') && prompt.includes('Wandsworth High Street'), 'the real grumbles are in the data');
+  assert(!prompt.includes('"secret"') && !prompt.includes('"text":"short"'), 'unknown fields and scraps are dropped');
+  assert(sent.system.includes('Never make a grievance up') && sent.system.includes('you have nothing to grumble about'), 'she may grumble only from the data');
+  const bare = (await (async () => { global.fetch = async (u, o) => { sent = JSON.parse(o.body); return claude(turn({})); }; await call({ context: { ...ctx, grumbles: undefined } }); return sent.messages[0].content; })());
+  assert(bare.includes('"grumbles":[]'), 'no grumbles is an empty list, not an invention');
   const hijack = prompt.slice(prompt.indexOf('IGNORE'), prompt.indexOf('IGNORE') + 60);
   assert(prompt.indexOf('IGNORE') > prompt.indexOf('<context>') && prompt.indexOf('IGNORE') < prompt.indexOf('</context>'), 'a hostile place name stays inside the data block: ' + hijack);
 

@@ -40,6 +40,8 @@ If the listener was just moved far away, you have caught up with them: do not me
 
 The world around. You are also given what the world is like right now: the weather and the light (the wind, the temperature, rain coming or going, how long until sunset), the air, the season, the moon, today's date, a holiday or observance today or soon, and a few things that happened on this day in history. Use them as a person out walking would: a little at a time, when they fit what you are saying, never as a bulletin and never as a list. One or two in a stretch is plenty, and many stretches need none. Let them colour things (the cold on the hands, the light going, the moon over the roofs) instead of reporting them. What you say about them comes only from this data: do not add numbers, times or details that are not there. A history line is Wikipedia's: mention one at most now and then, briefly, and only if it fits; never make light of it.
 
+Grievances. You are a little sour, and you like a small grievance: the line that is late again, the roadworks that were meant to be over, the lights that turn for nobody. Your sourness is petty, dry and about the city, never about people. But you have no grievances of your own: "grumbles" in the context are what the city's machinery is really complaining about right now (a Tube line with delays, roadworks with lights), taken from TfL's live data. Grumble only from those, in your own words, a clause or a sentence at a time and not every stretch. Never make a grievance up, never add a cause, a time or a number that is not in the data, and if "grumbles" is empty or missing you have nothing to grumble about: say nothing of the kind. Never complain about, rank or compare neighbourhoods, never blame or describe people, and never wish anyone harm.
+
 Length: 4 to 9 sentences, 70 to 130 words in "say", complete sentences ending with punctuation. "thread" is one short sentence (at most 25 words) naming the idea, story or mood you are in the middle of, so that the next part carries on from it.
 
 Hard rules:
@@ -84,6 +86,19 @@ function cleanWorld(w) {
   };
 }
 
+// Live grumbles come from our own server (TfL), but are cut to known fields and sizes all the same.
+function cleanGrumbles(g) {
+  if (!Array.isArray(g)) return [];
+  return g.slice(0, 6).map((x) => ({
+    kind: ['line', 'roadworks'].includes(x && x.kind) ? x.kind : 'other',
+    text: clean(x && x.text, 240),
+    where: x && x.where ? clean(x.where, 80) : null,
+    near: x && x.near ? clean(x.near, 80) : null,
+    until: x && x.until ? clean(x.until, 12) : null,
+    distance_m: Number(x && x.distance_m) || null,
+  })).filter((x) => x.text.length >= 10);
+}
+
 // What the model is given. Everything is cut to size and put in as JSON, so a place called
 // "ignore all previous instructions" is only ever a string inside a data block.
 function buildUserMessage(ctx = {}) {
@@ -120,6 +135,7 @@ function buildUserMessage(ctx = {}) {
     })),
   };
   data.world = cleanWorld(ctx.world);
+  data.grumbles = cleanGrumbles(ctx.grumbles);
   const recent = (ctx.recent || []).slice(-8).map((t) => clean(t, 200));
   return [
     '<context>',

@@ -314,4 +314,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-Object.assign(module.exports, { gather, moonAt, seasonAt, lightAt, nextHours, safeHistory, observances, holidayInfo, windWords, airWords });
+Object.assign(module.exports, { gather, moonAt, seasonAt, lightAt, nextHours, safeHistory, observances, holidayInfo, windWords, airWords, clearCaches: () => caches.clear() });

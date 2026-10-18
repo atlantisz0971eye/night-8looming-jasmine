@@ -46,6 +46,8 @@ const state = {
   atNarrator: { pos: null, places: [], at: 0, busy: false }, // facts about where she is
   world: null, // weather, light, season, moon and dates, from /api/world
   worldFetch: { pos: null, at: 0, busy: false },
+  grumbles: [], // what the city is really grumbling about near here (TfL), from /api/grumbles
+  grumbleFetch: { pos: null, at: 0 },
   follow: false,
   fly: true, // tap the map to teleport (only while the position is faked)
   heatShow: null, // null = auto (on while flying), true/false = chosen with the HEAT button
@@ -106,6 +108,23 @@ async function readWorld(pos) {
     log(`world read: ${Object.entries(state.world.sources || {}).filter(([, ok]) => ok).map(([k]) => k).join(', ') || 'nothing'}`);
   } catch (e) {
     log(`world unavailable: ${e.message}`);
+  }
+}
+
+// Delays and roadworks near here, live. Refreshed every few minutes or when you have moved a good way.
+async function refreshGrumbles(pos) {
+  const f = state.grumbleFetch;
+  if (f.pos && dist(pos, f.pos) < 800 && Date.now() - f.at < 4 * 60000) return;
+  f.at = Date.now();
+  f.pos = { lat: pos.lat, lon: pos.lon };
+  try {
+    const r = await fetch(`/api/grumbles?lat=${pos.lat.toFixed(3)}&lon=${pos.lon.toFixed(3)}`);
+    if (!r.ok) throw new Error(`grumbles ${r.status}`);
+    state.grumbles = (await r.json()).grumbles || [];
+    log(`grumbles: ${state.grumbles.length}`);
+  } catch (e) {
+    state.grumbles = [];
+    log(`grumbles unavailable: ${e.message}`);
   }
 }
 
@@ -201,7 +220,7 @@ function placesAround() {
 function getContext() {
   const l = state.position;
   const wx = state.world && state.world.weather;
-  const ctx = { time_of_day: timeOfDay(), weather: wx ? `${wx.summary}, ${wx.temp_c} degrees` : 'unknown', world: state.world || null };
+  const ctx = { time_of_day: timeOfDay(), weather: wx ? `${wx.summary}, ${wx.temp_c} degrees` : 'unknown', world: state.world || null, grumbles: state.grumbles };
   if (!l) {
     return { ...ctx, listener: { heat_level: 'cold', heat_score: 0, around: [], moving: 'unknown' }, narrator: { at: null }, candidates: [], places_around: [], at_narrator: [] };
   }
@@ -420,6 +439,7 @@ function onPosition(pos) {
   updateHeat(pos, jumped);
   if (state.started) {
     refreshWorld(pos);
+    refreshGrumbles(pos);
     const had = Boolean(state.narrator.pos);
     if (jumped || !had) {
       // first fix, or you were moved far: she is beside you until the places here are known, then she settles
@@ -705,7 +725,7 @@ async function main() {
     }
     // let the places and the weather arrive before she opens her mouth, but never keep her waiting long
     if (state.position) {
-      await Promise.race([Promise.all([refreshWorld(state.position), updateHeat(state.position, true)]), sleep(2500)]);
+      await Promise.race([Promise.all([refreshWorld(state.position), refreshGrumbles(state.position), updateHeat(state.position, true)]), sleep(2500)]);
     }
     if (!state.started) return; // forgotten or stopped meanwhile
     engine.start();
