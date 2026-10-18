@@ -29,6 +29,7 @@ export class Voice {
     this.cancelled = 0;
     this.onWarn = () => {};
     this.lastWarn = 0;
+    this.pausedUntil = 0; // the real voice is out of credits or refused: leave it alone until then
   }
 
   setRemote(on) {
@@ -50,7 +51,7 @@ export class Voice {
   // Start fetching audio for a sentence ahead of time. Resolves to an object URL, or null for "use the phone's voice".
   // `previous` and `next` are the sentences either side, so the voice carries on instead of starting fresh.
   prepare(text, { previous = '', next = '' } = {}) {
-    if (!this.remote) return Promise.resolve(null);
+    if (!this.remote || Date.now() < this.pausedUntil) return Promise.resolve(null);
     return fetch('/api/speak', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
@@ -59,10 +60,19 @@ export class Voice {
       .then((r) => {
         if (r.ok) return r.blob();
         // say why the real voice is not being used, at most once in a while
-        if (Date.now() - this.lastWarn > 20000) {
-          this.lastWarn = Date.now();
-          r.json().then((j) => this.onWarn(`real voice refused (${r.status}): ${j.error || ''}`)).catch(() => this.onWarn(`real voice refused (${r.status})`));
-        }
+        r.json()
+          .catch(() => ({}))
+          .then((j) => {
+            const why = String(j.error || '');
+            // out of credits or not allowed: asking again for every sentence only fails again, so rest for ten minutes
+            if (/quota|credit|tts error 40[12]/i.test(why)) {
+              this.pausedUntil = Date.now() + 10 * 60000;
+              this.onWarn(`real voice is out of credits (${why.slice(0, 120)}): the phone's voice for ten minutes`);
+            } else if (Date.now() - this.lastWarn > 20000) {
+              this.lastWarn = Date.now();
+              this.onWarn(`real voice refused (${r.status}): ${why}`);
+            }
+          });
         return null;
       })
       .then((b) => (b ? URL.createObjectURL(b) : null))
