@@ -11,6 +11,7 @@ import { poisAround } from './tiles.js';
 import { Narrator, pickCandidates, where, bearingDeg, compass } from './guide.js';
 import { indexPlaces, waypointsFor, norm } from './trace.js';
 import { Glider } from './motion.js';
+import { Blues, moodFrom } from './blues.js';
 
 const $ = (id) => document.getElementById(id);
 const dist = (a, b) => distanceM(a.lat, a.lon, b.lat, b.lon);
@@ -126,6 +127,23 @@ async function refreshGrumbles(pos) {
     state.grumbles = [];
     log(`grumbles unavailable: ${e.message}`);
   }
+}
+
+// The blues under her voice. It starts with the tap on START (browsers need that) and follows the weather,
+// the light and the heat.
+const blues = new Blues();
+function bluesMood() {
+  const w = state.world || {};
+  const day = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5);
+  return moodFrom({
+    weather: w.weather && w.weather.summary, raining: w.weather && w.weather.raining_now, light: w.light && w.light.phase,
+    heat: state.heat.level, temp_c: w.weather && w.weather.temp_c, day,
+  });
+}
+function startBlues() {
+  if (!$('blues').checked) return;
+  blues.setMood(bluesMood());
+  blues.start().then(() => log(blues.error ? `blues unavailable: ${blues.error.message}` : 'blues on'));
 }
 
 const getCode = () => $('code').value.trim();
@@ -712,6 +730,7 @@ async function main() {
     $('start').disabled = true;
     $('hush').disabled = false;
     voice.unlock();
+    startBlues();
     if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
     startWatching();
     setVoiceState('TALKING', true);
@@ -731,9 +750,14 @@ async function main() {
     engine.start();
     syncPill();
   };
+  $('blues').onchange = () => {
+    if (!$('blues').checked) blues.stop();
+    else if (state.started && engine.running) startBlues();
+  };
   $('hush').onclick = () => {
     if (!state.started) return;
     if (engine.running) {
+      blues.stop();
       engine.stop();
       setVoiceState('SHUT UP', false);
       $('hush').textContent = 'TALK';
@@ -741,12 +765,14 @@ async function main() {
     } else {
       setVoiceState('TALKING', true);
       $('hush').textContent = 'SHUT UP';
+      startBlues();
       engine.start();
       syncPill();
     }
   };
   $('forget').onclick = () => {
     const wasRunning = engine.running;
+    blues.stop();
     engine.stop();
     engine.reset();
     state.heat = new HeatTracker(state.heat.th);
@@ -755,12 +781,16 @@ async function main() {
     log('forgot everything');
     if (state.position) updateHeat(state.position, true);
     renderWhere();
-    if (wasRunning) engine.start();
+    if (wasRunning) {
+      startBlues();
+      engine.start();
+    }
   };
   $('sim').onchange = () => {
     if (state.started) startWatching();
     if (state.syncFly) state.syncFly();
   };
+  setInterval(() => blues.setMood(bluesMood()), 5000);
   setInterval(tick, 1000);
   setInterval(moveVoice, 50);
 }

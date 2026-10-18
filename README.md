@@ -27,6 +27,10 @@ So that she has more to draw on than the streets, the page asks `/api/world` (`a
 
 Privacy: your position is rounded to about a kilometre before anything is asked of anyone, the questions come from our server, not from your phone, and answers are cached for ten minutes. If a source is down the rest still comes through, and the date still works from the clock.
 
+## The blues
+
+A twelve-bar blues plays quietly under her voice, forever (`web/blues.js`, [Tone.js](https://tonejs.github.io/) from a CDN, made in the phone, no files, no server). It starts with the tap on START and stops with SHUT UP; the menu has a switch to leave it out. What is played follows the world: rain and night slow it and make it minor, a sunny day is major, a hot place fills it with piano, brushes and more lead notes, a cold one is a walking bass and a few notes, the key changes with the day. The choices are plain functions (`moodFrom`, `planBar`) and are tested without audio.
+
 ## Her grievances
 
 Yasmine is a little sour and likes a petty grievance, but none of it is made up. `/api/grumbles` (`api/grumbles.js`) reads what the city's machinery is really complaining about near you, live, from TfL Open Data (London only, no key): Tube and rail lines that are not running as they should at the stations around you, and roadworks within about 900 m. The page passes them to the model as `grumbles`; her character says she may grumble only from those, in her own words, never adds a cause, time or number, and has nothing to grumble about when the list is empty. She never complains about people or ranks neighbourhoods. There is no setting for it. Powered by TfL Open Data.
@@ -62,7 +66,7 @@ Cost: the voice is nearly all of it. About 750 characters per minute of speech, 
 
 ## Checks
 
-`node scripts/test_heat.mjs` (heat maths), `node scripts/test_guide.mjs` (candidates, where she sits), `node scripts/test_trace.mjs` (reading places out of her sentences), `node scripts/test_motion.mjs` (her speed: never above the cap, never a jump, slows to stop), `node scripts/test_world.js` (the moon against known full and new moons, the light, rain coming, history filtering, partial failures, rounding of positions), `node scripts/test_grumbles.js` (the live grumbles, filtered), `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_speak.js` (the voice endpoint against a stub).
+`node scripts/test_heat.mjs` (heat maths), `node scripts/test_guide.mjs` (candidates, where she sits), `node scripts/test_trace.mjs` (reading places out of her sentences), `node scripts/test_motion.mjs` (her speed: never above the cap, never a jump, slows to stop), `node scripts/test_world.js` (the moon against known full and new moons, the light, rain coming, history filtering, partial failures, rounding of positions), `node scripts/test_blues.mjs` (the band's choices), `node scripts/test_grumbles.js` (the live grumbles, filtered), `node scripts/test_narrate.js` (the narrate endpoint against a stubbed model), `node scripts/test_speak.js` (the voice endpoint against a stub).
 
 Compare models on the same situations (they are checked for leading, directions, greeting again, moving at the wrong time, and naming too few places for the map to follow) (keys from the environment): `GEMINI_API_KEY=... GEMINI_MODEL=... DEEPSEEK_API_KEY=... node scripts/compare_models.js`
 
