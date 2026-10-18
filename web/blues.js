@@ -186,6 +186,10 @@ export class Blues {
   setMood(mood) {
     this.mood = mood;
     if (this.T && this.rainGain) {
+      const sw = (node, on) => (on ? node.state !== 'started' && node.start() : node.state === 'started' && node.stop('+6'));
+      sw(this.rainSrc, mood.rain > 0);
+      sw(this.windSrc, mood.wind > 0);
+      if (mood.wind > 0 && this.windLfo.state !== 'started') this.windLfo.start();
       this.rainGain.gain.rampTo(mood.rain * 0.5, 5);
       this.windGain.gain.rampTo(mood.wind * 0.5, 5);
       this.tone.frequency.rampTo(900 + 5200 * mood.brightness, 5);
@@ -197,10 +201,12 @@ export class Blues {
     this.ready = (async () => {
       const Tone = await import(TONE_URL);
       this.T = Tone;
+      // a phone should wake up for audio as rarely as it can: a longer look-ahead, since latency does not matter here
+      Tone.getContext().lookAhead = 0.25;
       this.out = new Tone.Gain(0);
       this.tone = new Tone.Filter(3000, 'lowpass');
       this.out.chain(this.tone, Tone.Destination);
-      const room = new Tone.Reverb({ decay: 2.4, wet: 0.25 }).connect(this.out);
+      const room = new Tone.Reverb({ decay: 1.6, wet: 0.2 }).connect(this.out);
       this.bass = new Tone.MonoSynth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.3, release: 0.4 }, filterEnvelope: { attack: 0.01, decay: 0.2, sustain: 0.2, baseFrequency: 120, octaves: 2 } }).connect(this.out);
       this.keys = new Tone.PolySynth(Tone.FMSynth, { harmonicity: 2, modulationIndex: 1.5, envelope: { attack: 0.01, decay: 0.4, sustain: 0.1, release: 0.6 } }).connect(room);
       this.lead = new Tone.Synth({ oscillator: { type: 'sawtooth' }, envelope: { attack: 0.02, decay: 0.25, sustain: 0.25, release: 0.5 } });
@@ -210,12 +216,15 @@ export class Blues {
       this.snare = new Tone.NoiseSynth({ noise: { type: 'pink' }, envelope: { attack: 0.005, decay: 0.18, sustain: 0 } }).connect(new Tone.Filter(1800, 'bandpass').connect(this.out));
       this.kick = new Tone.MembraneSynth({ pitchDecay: 0.04, octaves: 4, envelope: { attack: 0.001, decay: 0.25, sustain: 0 } }).connect(this.out);
       // the weather, laid under it: rain on a roof, wind in the wires
+      // (the noise sources only run while there is rain or wind to hear: a source that makes silence still costs the phone)
       this.rainGain = new Tone.Gain(0).connect(this.out);
-      new Tone.Noise('pink').chain(new Tone.Filter(2500, 'bandpass'), this.rainGain).start();
+      this.rainSrc = new Tone.Noise('pink');
+      this.rainSrc.chain(new Tone.Filter(2500, 'bandpass'), this.rainGain);
       this.windGain = new Tone.Gain(0).connect(this.out);
       const windFilter = new Tone.Filter(500, 'bandpass').connect(this.windGain);
-      new Tone.Noise('brown').connect(windFilter).start();
-      new Tone.LFO(0.07, 250, 900).connect(windFilter.frequency).start();
+      this.windSrc = new Tone.Noise('brown');
+      this.windSrc.connect(windFilter);
+      this.windLfo = new Tone.LFO(0.07, 250, 900).connect(windFilter.frequency);
       this.keys.volume.value = -8;
       this.lead.volume.value = -6;
       this.second.volume.value = -14;
@@ -293,7 +302,9 @@ export class Blues {
     if (T.Transport.state !== 'started') {
       T.Transport.start();
       fixed = true;
-    } else if (this.lastTick && performance.now() - this.lastTick > 4000 && ctx.state === 'running') {
+    } else if (this.lastTick && performance.now() - this.lastTick > 12000 && performance.now() - (this.lastKick || 0) > 30000 && ctx.state === 'running') {
+      // the clock has stopped ticking (not merely a busy moment): start it again, but never more than once in half a minute
+      this.lastKick = performance.now();
       T.Transport.stop();
       T.Transport.start();
       fixed = true;

@@ -712,7 +712,7 @@ function setupSheet() {
 
 // ---- start ----
 
-window.ants = { state, engine, voice }; // a handle for debugging from the browser console
+window.ants = { state, engine, voice, blues }; // a handle for debugging from the browser console
 
 async function main() {
   setupMap();
@@ -817,7 +817,7 @@ async function main() {
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && blues.ensure());
   setInterval(() => frameBoth(), 1500);
   setInterval(tick, 1000);
-  setInterval(moveVoice, 50);
+  setInterval(moveVoice, 100);
 }
 
 main().catch((e) => {

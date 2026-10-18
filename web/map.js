@@ -213,7 +213,9 @@ export function createMap({ container }) {
     zoom: DEFAULT_VIEW.zoom,
     minZoom: 0.6,
     maxZoom: 18,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    // phones draw four times the pixels at 2x for little gain; 1.5 keeps it sharp and much lighter
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+    maxTileCacheSize: 40,
     attributionControl: false,
     dragRotate: false,
     pitchWithRotate: false,
@@ -312,7 +314,9 @@ export function createMap({ container }) {
       const w = c.clientWidth, h = c.clientHeight;
       const inside = points.every((p) => {
         const q = map.project([p.lon, p.lat]);
-        return q.x > side && q.x < w - side && q.y > top && q.y < h - bottom;
+        // it only counts as leaving when it is past half the padding, while the fit leaves the full padding: so a point
+        // the fit placed at the edge of the padding is not "outside" and the map does not keep refitting
+        return q.x > side / 2 && q.x < w - side / 2 && q.y > top / 2 && q.y < h - bottom / 2;
       });
       if (inside && !force) return false;
       const lons = points.map((p) => p.lon), lats = points.map((p) => p.lat);

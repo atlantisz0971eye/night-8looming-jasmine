@@ -38,6 +38,10 @@ A twelve-bar blues plays quietly under her voice, forever (`web/blues.js`, [Tone
 
 The choices are plain functions (`moodFrom`, `layersFor`, `planBar`) tested without audio.
 
+## Kept light for phones
+
+Phones kill a tab that eats too much memory or CPU (the page freezes, then reloads). So: the map draws at most 1.5x pixels and keeps few tiles (`maxTileCacheSize` 40); the decoded place tiles keep the newest 24; Yasmine's pin is moved ten times a second, not twenty; the map's follow only refits when a marker is past half the padding (the fit leaves the full padding, so it cannot refit forever); the band asks the audio clock for a longer look-ahead, the rain and wind noise sources only run while there is rain or wind, the reverb is short, and the watchdog restarts the clock at most once in half a minute.
+
 ## Her grievances
 
 Yasmine is a little sour and likes a petty grievance, but none of it is made up. `/api/grumbles` (`api/grumbles.js`) reads what the city's machinery is really complaining about near you, live, from TfL Open Data (London only, no key): Tube and rail lines that are not running as they should at the stations around you, and roadworks within about 900 m. The page passes them to the model as `grumbles`; her character says she may grumble only from those, in her own words, never adds a cause, time or number, and has nothing to grumble about when the list is empty. She never complains about people or ranks neighbourhoods. There is no setting for it. Powered by TfL Open Data.

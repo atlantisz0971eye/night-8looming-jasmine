@@ -7,6 +7,7 @@ const TILEJSON = 'https://tiles.openfreemap.org/planet';
 const VT_URL = 'https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0.4/+esm';
 const PBF_URL = 'https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm';
 const Z = 14;
+const MAX_TILES = 24;
 
 let setup = null; // { VectorTile, Pbf, template }
 const tiles = new Map(); // "x/y" -> Promise<pois[]>
@@ -52,6 +53,8 @@ function tilesFor(lon, lat, radius) {
 function loadTile(x, y) {
   const key = `${x}/${y}`;
   if (!tiles.has(key)) {
+    // only the tiles around you are worth keeping: drop the oldest beyond a few dozen
+    while (tiles.size >= MAX_TILES) tiles.delete(tiles.keys().next().value);
     tiles.set(
       key,
       (async () => {
