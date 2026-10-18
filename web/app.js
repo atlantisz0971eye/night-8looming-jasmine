@@ -735,6 +735,14 @@ async function main() {
     }
     refreshHealth();
   };
+  // the opening page: the manifesto, until ENTER (reachable again from the menu)
+  const manifesto = $('manifesto');
+  $('manifesto-enter').onclick = () => (manifesto.hidden = true);
+  $('manifesto-open').onclick = () => {
+    $('panel').hidden = true;
+    $('menu').setAttribute('aria-expanded', 'false');
+    manifesto.hidden = false;
+  };
   setupSheet();
   $('menu').onclick = () => {
     $('panel').hidden = false;

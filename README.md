@@ -6,6 +6,10 @@ A voice in your ear while you wander a city. Her name is Yasmine (the Arabic for
 
 Open https://night-8looming-jasmine.vercel.app on a phone (GPS needs https), put headphones in, press START.
 
+## Manifesto
+
+The first thing on opening is a short manifesto (80 words, in `web/index.html`; ENTER closes it, MENU brings it back): the listener as an ant leaving traces that the machines rank and sell back; the reverse experiment, where she tells the streets as a dream; a feed collages what you filter out, a dream is what remains when the filter sleeps; after Dalí, for David Lynch. It condenses the Field Collective proposal.
+
 ## How it works
 
 - **One big map** (`web/map.js`): MapLibre (BSD) over OpenStreetMap vector tiles served free by OpenFreeMap, restyled in black, red and green. You are the green dot, Yasmine is the red YASMINE marker with a faint dotted trail behind her. Named places are drawn from the tiles themselves: pubs and restaurants red, shops cream, landmarks green.
