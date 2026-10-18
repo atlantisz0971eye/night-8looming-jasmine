@@ -29,11 +29,22 @@ Privacy: your position is rounded to about a kilometre before anything is asked 
 
 ## The blues
 
-A twelve-bar blues plays quietly under her voice, forever (`web/blues.js`, [Tone.js](https://tonejs.github.io/) from a CDN, made in the phone, no files, no server). It starts with the tap on START and stops with SHUT UP; the menu has a switch to leave it out. What is played follows the world: rain and night slow it and make it minor, a sunny day is major, a hot place fills it with piano, brushes and more lead notes, a cold one is a walking bass and a few notes, the key changes with the day. The choices are plain functions (`moodFrom`, `planBar`) and are tested without audio.
+A twelve-bar blues plays quietly under her voice, forever (`web/blues.js`, [Tone.js](https://tonejs.github.io/) from a CDN, made in the phone, no files). It starts with the tap on START and stops with SHUT UP; the menu has a switch to leave it out. It is arranged from the world:
+
+- **Heat** decides who is in the room, continuously from the smoothed heat score: a walking bass alone and a few lead notes in a cold place; brushes and hat, then kick and piano as it warms; a busier lead, wider piano voicings and a second voice answering it an octave up when it is hot.
+- **Weather and light** decide the colour: rain slows it, makes it minor and lays rain under it; wind blows through it (gusts); a clear day is major and bright; night is slow, thin and dark; cold dulls it; the key changes with the day.
+- **Form**: choruses come round as head, solo, piano swell, a breath. Within a chorus the lead plays an AAB form (one lick for four bars, the same again, a new one) and leaves the second half of each lick to the band; the last bar has a fill.
+- **It keeps itself alive**: phones shut web audio when the screen locks or another sound takes over, so every four seconds (and when the page comes back) a watchdog wakes the audio, restarts the transport, and restarts the clock if it has stopped ticking.
+
+The choices are plain functions (`moodFrom`, `layersFor`, `planBar`) tested without audio.
 
 ## Her grievances
 
 Yasmine is a little sour and likes a petty grievance, but none of it is made up. `/api/grumbles` (`api/grumbles.js`) reads what the city's machinery is really complaining about near you, live, from TfL Open Data (London only, no key): Tube and rail lines that are not running as they should at the stations around you, and roadworks within about 900 m. The page passes them to the model as `grumbles`; her character says she may grumble only from those, in her own words, never adds a cause, time or number, and has nothing to grumble about when the list is empty. She never complains about people or ranks neighbourhoods. There is no setting for it. Powered by TfL Open Data.
+
+## The map: the whole Earth, and keeping you both in view
+
+The map is a globe when zoomed out (MapLibre 5 globe projection, borders and country and city names at low zoom); the WORLD button zooms out to the whole Earth. After GPS (or ME, or YASMINE) the map follows: every moment it checks that you and Yasmine are both on screen, with room for the info box, and only when one of you is about to leave it does it move and zoom to fit you both. Dragging the map stops following; ME, YASMINE or GPS start it again.
 
 ## Testing without walking
 

@@ -117,6 +117,36 @@ function baseLayers() {
       },
       paint: { 'text-color': C.cream, 'text-halo-color': C.black, 'text-halo-width': 1.6 },
     },
+    // the world seen from far out: borders, countries, cities
+    {
+      id: 'borders', type: 'line', source: 'omt', 'source-layer': 'boundary', maxzoom: 9,
+      filter: ['==', ['get', 'admin_level'], 2],
+      paint: { 'line-color': C.major, 'line-opacity': 0.7, 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.6, 8, 1.6] },
+    },
+    {
+      id: 'country-names', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 1, maxzoom: 7,
+      filter: byClass('country'),
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 1, 9, 6, 20],
+        'text-transform': 'uppercase',
+        'text-letter-spacing': 0.2,
+      },
+      paint: { 'text-color': C.cream, 'text-halo-color': C.black, 'text-halo-width': 1.6, 'text-opacity': 0.8 },
+    },
+    {
+      id: 'city-names', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 4, maxzoom: 11,
+      filter: byClass('city'),
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+        'text-font': ['Noto Sans Italic'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 10, 16],
+        'text-transform': 'uppercase',
+        'text-letter-spacing': 0.15,
+      },
+      paint: { 'text-color': C.neon, 'text-halo-color': C.black, 'text-halo-width': 1.8, 'text-opacity': 0.85 },
+    },
     {
       id: 'place-names', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 11, maxzoom: 16,
       filter: byClass('suburb', 'neighbourhood', 'quarter', 'town', 'village'),
@@ -174,13 +204,14 @@ export function createMap({ container }) {
     container,
     style: {
       version: 8,
+      projection: { type: 'globe' }, // zoomed all the way out it is the Earth; zoomed in it is the flat map
       glyphs: GLYPHS,
       sources: { omt: { type: 'vector', url: TILES } },
       layers: baseLayers(),
     },
     center: DEFAULT_VIEW.center,
     zoom: DEFAULT_VIEW.zoom,
-    minZoom: 9,
+    minZoom: 0.6,
     maxZoom: 18,
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     attributionControl: false,
@@ -268,6 +299,26 @@ export function createMap({ container }) {
     fit(a, b, bottomPad = 260) {
       const w = Math.min(a.lon, b.lon), e = Math.max(a.lon, b.lon), s = Math.min(a.lat, b.lat), n = Math.max(a.lat, b.lat);
       map.fitBounds([[w, s], [e, n]], { padding: { top: 90, left: 50, right: 50, bottom: bottomPad }, maxZoom: 17, duration: 700 });
+    },
+    // out to the whole Earth
+    world(pos) {
+      map.easeTo({ center: pos ? [pos.lon, pos.lat] : map.getCenter(), zoom: 1.2, duration: 1600 });
+    },
+    // Keep every point on screen, with room for the sheet. Does nothing while they are all in view, so it only moves
+    // the map when one is about to leave it (or when `force` is set). Returns true when it moved the map.
+    keepInView(points, { bottom = 260, top = 90, side = 50 } = {}, force = false) {
+      if (!points.length || (!force && map.isMoving())) return false;
+      const c = map.getCanvas();
+      const w = c.clientWidth, h = c.clientHeight;
+      const inside = points.every((p) => {
+        const q = map.project([p.lon, p.lat]);
+        return q.x > side && q.x < w - side && q.y > top && q.y < h - bottom;
+      });
+      if (inside && !force) return false;
+      const lons = points.map((p) => p.lon), lats = points.map((p) => p.lat);
+      const bounds = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+      map.fitBounds(bounds, { padding: { top, left: side, right: side, bottom }, maxZoom: points.length > 1 ? 17 : 16.5, duration: 900 });
+      return true;
     },
     setHeatVisible(visible) {
       heatOn = visible;

@@ -137,7 +137,8 @@ function bluesMood() {
   const day = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5);
   return moodFrom({
     weather: w.weather && w.weather.summary, raining: w.weather && w.weather.raining_now, light: w.light && w.light.phase,
-    heat: state.heat.level, temp_c: w.weather && w.weather.temp_c, day,
+    heat: state.heat.level, heat_score: state.heat.smoothed, temp_c: w.weather && w.weather.temp_c,
+    wind_kmh: w.weather && (w.weather.gusts_kmh ?? w.weather.wind_kmh), day,
   });
 }
 function startBlues() {
@@ -436,6 +437,19 @@ async function updateHeat(pos, jumped) {
 
 // ---- position ----
 
+// With follow on, keep you and Yasmine both on screen: the map moves only when one of you is about to leave it.
+let lastFrame = 0;
+function frameBoth(force = false) {
+  if (!state.follow || !state.map || !state.position) return;
+  const now = Date.now();
+  if (!force && now - lastFrame < 1200) return;
+  const points = [state.position];
+  if (state.started && state.narrator.pos) points.push(state.narrator.pos);
+  const sheet = $('voice-block');
+  const bottom = (sheet && !sheet.hidden && sheet.offsetHeight ? sheet.offsetHeight : 70) + 30;
+  if (state.map.keepInView(points, { bottom }, force)) lastFrame = now;
+}
+
 function onPosition(pos) {
   const prev = state.position;
   const now = Date.now();
@@ -452,7 +466,7 @@ function onPosition(pos) {
   state.lastPosAt = now;
   if (state.map) {
     state.map.setMe(pos);
-    if (state.follow) state.map.map.easeTo({ center: [pos.lon, pos.lat], duration: 600 });
+    frameBoth();
   }
   updateHeat(pos, jumped);
   if (state.started) {
@@ -522,15 +536,20 @@ function setupMap() {
   map.map.on('error', (e) => log(`map: ${e.error && e.error.message}`));
 
   $('map-her').onclick = () => {
-    state.follow = false;
-    if (state.position && state.narrator.pos) map.fit(state.position, state.narrator.pos);
-    else if (state.position) map.flyTo(state.position);
+    if (!state.position) return note('No position yet.');
+    note('');
+    state.follow = true;
+    frameBoth(true);
   };
   $('map-me').onclick = () => {
     if (!state.position) return note('No position yet.');
     note('');
     state.follow = true;
     map.flyTo(state.position);
+  };
+  $('map-world').onclick = () => {
+    state.follow = false;
+    map.world(state.position);
   };
 
   // GPS: go back to where you really are. Switches the fake position off, so real GPS takes over.
@@ -546,7 +565,8 @@ function setupMap() {
         log(`real position ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)} (accuracy ${Math.round(pos.accuracy)} m)`);
         onPosition(pos);
         state.follow = true;
-        map.flyTo(pos, 16);
+        if (state.started && state.narrator.pos) frameBoth(true);
+        else map.flyTo(pos, 16);
       },
       (e) => {
         const why = e.code === 1 ? 'permission was denied. Allow location for this site in the browser settings.' : e.code === 3 ? 'it took too long.' : 'the position is not available.';
@@ -790,7 +810,12 @@ async function main() {
     if (state.started) startWatching();
     if (state.syncFly) state.syncFly();
   };
-  setInterval(() => blues.setMood(bluesMood()), 5000);
+  setInterval(() => {
+    blues.setMood(bluesMood());
+    blues.ensure().then((fixed) => fixed && log('blues woken'));
+  }, 4000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && blues.ensure());
+  setInterval(() => frameBoth(), 1500);
   setInterval(tick, 1000);
   setInterval(moveVoice, 50);
 }
