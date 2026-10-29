@@ -93,8 +93,9 @@ export function synthFeatures(ctx, env, random = Math.random) {
 
 // She walks between real places: the best hot spot near her that she has not been to, at walking pace.
 export class Walker {
-  constructor(start, random = Math.random, speed = 1.4) {
-    this.pos = { lat: start.lat, lon: start.lon };
+  // radius: how far from `start` (her home ground) she may drift, in metres; 0 means no limit
+  constructor(start, random = Math.random, speed = 1.4, { radius = 0 } = {}) {
+    this.pos = { lat: start.lat, lon: start.lon }; this.home = { lat: start.lat, lon: start.lon }; this.radius = radius;
     this.speed = speed; this.random = random; this.target = null; this.visited = new Set(); this.heading = 0; this.arrivedAt = null;
   }
 
@@ -102,11 +103,12 @@ export class Walker {
   step(dt, pois) {
     let arrived = null;
     if (!this.target) {
-      const cands = pickCandidates(this.pos, pois, { visited: this.visited, radius: 450, k: 5 });
+      const cands = pickCandidates(this.pos, pois, { visited: this.visited, radius: 450, k: 5 }).filter((c) => !this.radius || distanceM(c.lat, c.lon, this.home.lat, this.home.lon) <= this.radius);
       this.target = cands[0] ? { lat: cands[0].lat, lon: cands[0].lon, name: cands[0].name, keys: cands[0].keys } : null;
       if (!this.target) {
-        // nothing worth walking to nearby: drift on a little, bearing changes slowly
-        this.heading = (this.heading + (this.random() - 0.5) * 60 + 360) % 360;
+        // nothing worth walking to nearby: drift on a little, bearing changes slowly; near the edge of her ground she turns back
+        const out = this.radius > 0 && distanceM(this.pos.lat, this.pos.lon, this.home.lat, this.home.lon) > this.radius * 0.85;
+        this.heading = out ? (bearingDeg(this.pos, this.home) + (this.random() - 0.5) * 50 + 360) % 360 : (this.heading + (this.random() - 0.5) * 60 + 360) % 360;
         this.target = { ...destination(this.pos, this.heading, 120), name: '', keys: [] };
       }
     }

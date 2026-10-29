@@ -140,7 +140,9 @@ function renderPanel() {
   const s = v.last, mo = s.mood || { P: 0, A: 0, D: 0 };
   $('g-mood').textContent = `P ${bar(s.P, -1, 1)} ${s.P.toFixed(2)}  mood ${mo.P.toFixed(2)}\nA ${bar(s.A, -1, 1)} ${s.A.toFixed(2)}  mood ${mo.A.toFixed(2)}\nD ${bar(s.D, -1, 1)} ${s.D.toFixed(2)}  mood ${mo.D.toFixed(2)}\nenergy ${bar(s.energy ?? 0, 0, 1)} ${(s.energy ?? 0).toFixed(2)}\nhunger ${bar(s.hunger, 0, 1)} ${s.hunger.toFixed(2)}\nconcepts ${s.nodes} · facts ${s.known} · surprise ${s.surprise.toFixed(3)}\nstrength ${v.stats.meanS ?? '-'} · recalls ${v.stats.recalls ?? '-'} · forgot ${v.stats.forgot ?? '-'} · rumination ${v.stats.rumination ?? '-'}`;
   $('g-think').textContent = selected ? 'selected ' + conceptInfo(selected) : v.winner ? conceptInfo(v.winner) : '-';
-  $('g-told').innerHTML = v.told.slice(0, 5).map((t) => `<p><b>${esc(t.place || '')}</b> ${esc(t.fact.slice(0, 150))}</p>`).join('') || '<p>nothing yet</p>';
+  let ago = null; for (let i = v.rows.length - 1; i >= 0 && i > v.rows.length - 3000; i--) if (v.rows[i].told) { ago = v.rows.length - 1 - i; break; }
+  const since = ago == null ? (v.rows.length ? 'no fact told yet' : '') : ago < 5 ? 'a new fact just now' : `last new fact ${ago} windows ago${ago > 60 ? ' (nothing new to learn here, or Wikipedia is not answering)' : ''}`;
+  $('g-told').innerHTML = (v.told.slice(0, 5).map((t) => `<p><b>${esc(t.place || '')}</b> ${esc(t.fact.slice(0, 150))}</p>`).join('') || '<p>nothing yet</p>') + (since ? `<p>${since}</p>` : '');
   $('g-esp').innerHTML = espHtml(v);
   $('g-face').hidden = !faceOn; $('g-mood').hidden = faceOn; $('b-face').textContent = faceOn ? 'BARS' : 'FACE';
 }

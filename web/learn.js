@@ -85,7 +85,7 @@ export class GNG {
   neighbours(id) { const out = []; for (const e of this.edges.values()) if (e.a === id) out.push(e.b); else if (e.b === id) out.push(e.a); return out; }
 
   add(w, pos) {
-    const n = { id: this.nextId++, w: Float64Array.from(w), err: 0, hits: 0, born: this.count, pos: pos || { x: (this.random() - 0.5) * 20, y: (this.random() - 0.5) * 20 }, v: { x: 0, y: 0 }, S: 0.5, heat: 0, tag: 0, reinf: 0, recalls: 0, lastHit: this.count };
+    const n = { id: this.nextId++, w: Float64Array.from(w), err: 0, hits: 0, born: this.count, pos: pos || { x: (this.random() - 0.5) * 20, y: (this.random() - 0.5) * 20 }, v: { x: 0, y: 0 }, S: 0.5, heat: 0, tag: 0, reinf: 0, recalls: 0, lastHit: null };
     this.nodes.push(n); return n;
   }
 
@@ -276,11 +276,13 @@ export class Mind {
     const near = this.gng.nearest(x);
     const hab = 1 / (1 + p.habit * (near ? near.node.heat : 0));
     const l = this.gng.learn(x, hab);
+    if (l.inserted) { const nn = this.gng.node(l.inserted); if (nn) nn.lastHit = this.count; }
     this.recent.push(x); if (this.recent.length > 300) this.recent.shift();
     // the winner is strengthened: more when the meetings are spaced, less when they are massed; it keeps an emotional weight
     const w = this.gng.node(l.winner);
     if (w) {
-      const gap = this.count - (w.lastHit ?? this.count - 1000), spacing = 1 - Math.exp(-gap / p.spacingG);
+      // the gap is measured on the mind's own clock; it can never be negative (that once made strength explode)
+      const gap = Math.max(0, this.count - (w.lastHit ?? this.count - 1000)), spacing = clamp(1 - Math.exp(-gap / p.spacingG), 0, 1);
       w.S = clamp(w.S + p.gainS * (1 - w.S) * (0.2 + 0.8 * spacing) * hab, 0, 1);
       w.reinf += spacing; w.heat += 1; w.lastHit = this.count;
       w.tag = 0.9 * w.tag + 0.1 * (Math.abs(this.state.P) + Math.abs(this.state.A));
@@ -300,7 +302,7 @@ export class Mind {
   // time weakens every concept, more slowly the more it has been reinforced; the weakest fall away
   forget(keepId = null) {
     const p = this.p, gone = [];
-    for (const n of this.gng.nodes) { n.S *= Math.exp(-1 / (p.tau0 * (1 + p.reinfGain * n.reinf))); if (n.S < p.pruneBelow && n.id !== keepId) gone.push(n.id); }
+    for (const n of this.gng.nodes) { n.S = clamp(n.S * Math.exp(-1 / Math.max(1, p.tau0 * (1 + p.reinfGain * Math.max(0, n.reinf)))), 0, 1); if (n.S < p.pruneBelow && n.id !== keepId) gone.push(n.id); }
     if (this.gng.nodes.length - gone.length < 3) return 0;
     for (const id of gone) this.gng.remove(id);
     this.forgotTotal += gone.length;
@@ -350,7 +352,8 @@ export class Mind {
     const out = [];
     for (const it of rec.items) {
       const im = this.gng.imagineFrom(it.id, random); if (!im) continue;
-      this.gng.learn(im.vec, 0.3);
+      const lr = this.gng.learn(im.vec, 0.3);
+      if (lr.inserted) { const nn = this.gng.node(lr.inserted); if (nn) nn.lastHit = this.count; }
       const near = this.gng.nearest(im.vec);
       out.push({ ...im, nearest: near ? near.node.id : null, recalled: it.id });
     }
@@ -382,7 +385,9 @@ export class Mind {
     m.placeVec = Float64Array.from(j.placeVec);
     m.predictor.W = j.predictor.W.map((r) => Float64Array.from(r)); m.predictor.last = j.predictor.last ? Float64Array.from(j.predictor.last) : null;
     const g = m.gng; g.o = j.gng.o; g.count = j.gng.count; g.nextId = j.gng.nextId; g.random = rng((j.seed ?? 1) + j.gng.count);
-    g.nodes = j.gng.nodes.map((n) => ({ ...n, w: Float64Array.from(n.w), v: n.v || { x: 0, y: 0 } }));
+    // an old save may hold values from before the clock fix: bring every concept back into range
+    const fin = (v, d) => (Number.isFinite(v) ? v : d);
+    g.nodes = j.gng.nodes.map((n) => ({ ...n, w: Float64Array.from(n.w), v: n.v || { x: 0, y: 0 }, S: clamp(fin(n.S, 0.5), 0, 1), reinf: Math.max(0, Math.min(50, fin(n.reinf, 0))), heat: Math.max(0, Math.min(50, fin(n.heat, 0))), tag: clamp(fin(n.tag, 0), 0, 2), lastHit: j.count }));
     g.edges = new Map(j.gng.edges.map((e) => [GNG.key(e.a, e.b), e]));
     for (const it of j.knowledge) { m.knowledge.seen.add(normText(it.text).slice(0, 160)); const item = { ...it, vec: hashVector(it.text) }; m.knowledge.items.push(item); if (!m.knowledge.byPlace.has(it.place)) m.knowledge.byPlace.set(it.place, []); m.knowledge.byPlace.get(it.place).push(item); }
     Object.assign(m.dynamics, j.dynamics);

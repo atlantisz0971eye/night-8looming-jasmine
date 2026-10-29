@@ -37,10 +37,12 @@ export function validateSense(body) {
 
 export class Session {
   // io: { pois(pos) -> [poi], knowledge(pos) -> { places: [...] } }
-  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now() } = {}) {
+  // radius: how far from the start she may wander (m), 0 = no limit. knowledgeMinMs: the least time between two requests to Wikipedia.
+  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false } = {}) {
     this.io = io; this.now = now; this.seed = seed; this.hour0 = hour0;
-    this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace); this.baselines = new Baselines(); this.mind = new Mind({ seed });
+    this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
     this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
+    this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map();
     this.kfetching = new Set(); this.kcells = new Set(); this.articles = new Map(); this.told = []; this.labels = new Map();
     this.trail = [{ lon: START.lon, lat: START.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.env = '';
     this.last = { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } };
@@ -68,16 +70,26 @@ export class Session {
     try { this.pois = await this.io.pois(pos); } catch (e) { this.note = 'places unavailable: ' + e.message; }
   }
 
-  // real Wikipedia facts, a cell (about 280 m) at a time, never more than two at once
+  // Real Wikipedia facts, a cell (about 280 m) at a time, never more than two at once and never faster than one request
+  // every knowledgeMinMs. A failed cell is not forgotten: after "too many requests" (429) or a timeout it waits, with a
+  // backoff, and is asked again; only after three failures is it given up.
+  cellKey(pos) { return Math.round(pos.lat * 400) + ',' + Math.round(pos.lon * 400); }
+
   async ensureKnowledge(pos) {
-    const key = Math.round(pos.lat * 400) + ',' + Math.round(pos.lon * 400);
+    const key = this.cellKey(pos), now = this.now();
     if (this.kcells.has(key) || this.kfetching.has(key) || this.kfetching.size >= 2) return;
-    this.kfetching.add(key);
+    if (now < this.kBackoffUntil || now - this.kLastAt < this.knowledgeMinMs) return;
+    this.kfetching.add(key); this.kLastAt = now;
     try {
       const j = await this.io.knowledge(pos);
       for (const p of (j && j.places) || []) if (p.facts.length && !this.articles.has(p.name)) this.articles.set(p.name, { name: p.name, lat: p.lat, lon: p.lon, facts: p.facts, idx: 0 });
-      this.kcells.add(key);
-    } catch (e) { this.kcells.add(key); this.note = 'no facts here: ' + e.message; } finally { this.kfetching.delete(key); }
+      this.kcells.add(key); this.note = '';
+    } catch (e) {
+      const fails = (this.kfails.get(key) || 0) + 1; this.kfails.set(key, fails);
+      if (fails >= 3) this.kcells.add(key);
+      this.kBackoffUntil = this.now() + Math.min(300000, 15000 * 2 ** fails);
+      this.note = `facts: ${e.message}; asking again in ${Math.round((this.kBackoffUntil - this.now()) / 1000)} s`;
+    } finally { this.kfetching.delete(key); }
   }
 
   nearestArticle(pos, within = 150) {
@@ -108,7 +120,8 @@ export class Session {
       if ((src === 'esp' || src === 'mixed') && this.hasFresh()) sense = this.esp.queue.shift();
       if (sense && sense.lat != null && sense.lon != null) this.walker.pos = { lat: sense.lat, lon: sense.lon };
       if (!this.pois.length) await this.loadPois(this.walker.pos); else this.loadPois(this.walker.pos);
-      this.ensureKnowledge(this.walker.pos);
+      // waitForFacts: she walks only as fast as the world can tell her about it (the background mind sets this)
+      if (this.waitForFacts) { await this.ensureKnowledge(this.walker.pos); if (!this.kcells.has(this.cellKey(this.walker.pos))) return null; } else this.ensureKnowledge(this.walker.pos);
       const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
       this.t += dt; this.n++;
       const hour = this.hours(), light = this.lightNow(), raining = this.settings.raining;
@@ -182,7 +195,7 @@ export class Session {
   // ---- save and load (the rows are kept elsewhere, by the daemon)
   toJSON() {
     return {
-      v: 1, seed: this.seed, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
+      v: 1, seed: this.seed, radius: this.radius, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
       walker: { pos: this.walker.pos, speed: this.walker.speed, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
@@ -190,7 +203,7 @@ export class Session {
   }
 
   static fromJSON(j, io, extra = {}) {
-    const s = new Session({ seed: j.seed, pace: j.walker.speed, io, hour0: j.hour0, ...extra });
+    const s = new Session({ seed: j.seed, pace: j.walker.speed, io, hour0: j.hour0, radius: j.radius ?? 6000, ...extra });
     s.t = j.t; s.n = j.n; s.settings = { ...s.settings, ...j.settings }; s.trail = j.trail; s.last = j.last; s.winner = j.winner; s.placeName = j.placeName;
     s.walker.pos = j.walker.pos; s.walker.heading = j.walker.heading; s.walker.visited = new Set(j.walker.visited); s.walker.target = j.walker.target;
     s.baselines.s = j.baselines.s; s.baselines.n = j.baselines.n; s.mind = Mind.fromJSON(j.mind);

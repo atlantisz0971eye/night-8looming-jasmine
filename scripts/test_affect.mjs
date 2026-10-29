@@ -104,4 +104,11 @@ let maxJump = 0; for (let h = 0; h < 24; h += 1 / 60) maxJump = Math.max(maxJump
 assert(maxJump < 0.01, 'no steps in the light: ' + maxJump.toFixed(4));
 assert(lightLevel(12) > lightLevel(18) && lightLevel(18) > lightLevel(22) && lightLevel(3) === lightLevel(23.5) && lightLevel(7) > lightLevel(6));
 assert(synthFeatures(busy, { light: 'day', lum: 0.2 }, rng(1)).luminance_mean < synthFeatures(busy, { light: 'day', lum: 0.6 }, rng(1)).luminance_mean, 'an explicit light level is used');
+// a tether: with nothing to walk to she drifts, but she turns back at the edge of her ground
+const lost = new Walker({ lat: 51.5, lon: -0.2 }, rng(9), 1.4, { radius: 2000 }); let far = 0;
+for (let i = 0; i < 6000; i++) { const { pos } = lost.step(10, []); far = Math.max(far, Math.hypot((pos.lat - 51.5) * 111320, (pos.lon + 0.2) * 69300)); }
+assert(far < 2000 * 1.15 + 200, 'she stays on her ground: ' + Math.round(far) + ' m');
+const free = new Walker({ lat: 51.5, lon: -0.2 }, rng(9), 1.4); let freeFar = 0;
+for (let i = 0; i < 6000; i++) { const { pos } = free.step(10, []); freeFar = Math.max(freeFar, Math.hypot((pos.lat - 51.5) * 111320, (pos.lon + 0.2) * 69300)); }
+assert(freeFar > 2500, 'without a tether she wanders off: ' + Math.round(freeFar) + ' m');
 console.log('affect: all checks passed');

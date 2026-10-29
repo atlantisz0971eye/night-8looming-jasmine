@@ -5,7 +5,8 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--port 8766] [--host 127.0.0.1] [--fresh]
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 6000] [--port 8766] [--dir data/daemon] [--host 127.0.0.1] [--fresh]
+// --radius is how far (m) from the start she may wander; 0 lets her wander off for ever, which she will (into the countryside).
 //
 // HTTP (CORS open, for the local page):  GET /state  GET /events (live stream)  GET /rows.csv  GET /graph.json
 //   POST /control {pause, rate, pace, light, rain, source, dream, restart}   POST /sense (an ESP window)
@@ -20,8 +21,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
-const RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
-const FRESH = arg('fresh', false) === true, DIR = path.join(root, 'data', 'daemon'), CODE = process.env.ANTS_ACCESS_CODE || '';
+const RADIUS = Number(arg('radius', 6000)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
+const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
 if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !CODE) { console.error('Refusing to listen on ' + HOST + ' without ANTS_ACCESS_CODE: the ESP endpoint would be open to the network.'); process.exit(1); }
 
 // libraries node cannot take from a CDN
@@ -36,9 +37,16 @@ const { toCSV } = await import('../web/affect.js');
 const require = createRequire(import.meta.url);
 const knowledge = require('../api/knowledge.js');
 
+const kcache = new Map();   // Wikipedia is asked once for each spot; the answer is kept for a day
 const io = {
   pois: (pos) => poisAround(pos.lon, pos.lat, 400),
-  knowledge: async (pos) => ({ places: await knowledge.articlesNear(Math.round(pos.lat * 1000) / 1000, Math.round(pos.lon * 1000) / 1000, 300) }),
+  knowledge: async (pos) => {
+    const k = Math.round(pos.lat * 1000) + ',' + Math.round(pos.lon * 1000), hit = kcache.get(k);
+    if (hit && Date.now() - hit.at < 86400000) return hit.value;
+    const value = { places: await knowledge.articlesNear(Math.round(pos.lat * 1000) / 1000, Math.round(pos.lon * 1000) / 1000, 300) };
+    kcache.set(k, { at: Date.now(), value }); if (kcache.size > 400) kcache.delete(kcache.keys().next().value);
+    return value;
+  },
 };
 
 fs.mkdirSync(DIR, { recursive: true });
@@ -46,13 +54,13 @@ const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv');
 let session, rowsFile = null, header = null;
 
 function fresh(seed) {
-  session = new Session({ seed, pace: PACE, io });
+  session = new Session({ seed, pace: PACE, io, radius: RADIUS, waitForFacts: true });
   header = null; try { fs.renameSync(ROWS, path.join(DIR, `rows_${Date.now()}.csv`)); } catch { /* none */ }
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
   try {
-    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io);
+    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS });
     // the last rows come back from the csv so a page that attaches has something to show
     console.log(`resumed at window ${session.n} (${session.mind.gng.nodes.length} concepts, ${session.mind.knowledge.total()} facts)`);
   } catch (e) { console.error('could not resume (' + e.message + '), starting fresh'); fresh(SEED); }

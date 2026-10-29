@@ -55,5 +55,22 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
   m.pushSense(feat(0.9)); const mr1 = await m.step(); assert(mr1.provenance.startsWith('sensed'), 'mixed: real when there is');
   // the light: smooth, and the walk does not depend on the browser
   assert(Number.isFinite(s.hours()) && ['night', 'dawn', 'day', 'golden', 'dusk'].includes(s.lightNow()));
+  // Wikipedia says "too many requests": the cell is not forgotten, she waits and asks again
+  let clock = 1_000_000, calls = 0;
+  const flaky = { pois: async () => pois, knowledge: async () => { calls++; if (calls <= 2) throw new Error('wikipedia 429'); return { places: [{ name: 'The Rocket', lat: 51.5110, lon: -0.2446, facts: ['The Rocket fact: a sentence long enough to be counted as a fact here.'] }] }; } };
+  const f = new Session({ seed: 6, io: flaky, now: () => clock, knowledgeMinMs: 1000 });
+  await f.ensureKnowledge(START); assert(calls === 1 && f.kcells.size === 0 && /429/.test(f.note), 'a failed cell is not marked done: ' + f.note);
+  await f.ensureKnowledge(START); assert(calls === 1, 'it does not ask again during the backoff');
+  clock += 40000; await f.ensureKnowledge(START); assert(calls === 2 && f.kcells.size === 0, 'it asks again after the backoff and is refused again');
+  clock += 200000; await f.ensureKnowledge(START); assert(calls === 3 && f.kcells.size === 1 && f.articles.size === 1 && f.note === '', 'and gets its facts in the end');
+  clock += 10; await f.ensureKnowledge({ lat: 51.52, lon: -0.2 }); assert(calls === 3, 'never faster than one request per knowledgeMinMs');
+  // waitForFacts: she does not walk on into a cell nobody has told her about yet
+  let clock2 = 5_000_000, calls2 = 0;
+  const slow = { pois: async () => pois, knowledge: async () => { calls2++; if (calls2 === 1) throw new Error('wikipedia 429'); return { places: [{ name: 'The Rocket', lat: 51.5110, lon: -0.2446, facts: ['The Rocket fact: a sentence long enough to be counted as a fact here.'] }] }; } };
+  const w = new Session({ seed: 8, io: slow, now: () => clock2, knowledgeMinMs: 1000, waitForFacts: true });
+  assert(await w.step() === null && w.n === 0, 'she waits while Wikipedia refuses');
+  clock2 += 40000; assert(await w.step() !== null && w.n === 1, 'and goes on once it has answered');
+  // the tether is saved with the session
+  assert(Session.fromJSON(JSON.parse(JSON.stringify(s.toJSON())), io).walker.radius === 6000);
   console.log('session: all checks passed');
 })().catch((err) => { console.error(err); process.exit(1); });

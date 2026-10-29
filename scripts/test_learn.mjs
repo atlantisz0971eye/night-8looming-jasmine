@@ -136,4 +136,11 @@ const copy = Mind.fromJSON(JSON.parse(JSON.stringify(sv.toJSON())));
 assert(copy.gng.nodes.length === sv.gng.nodes.length && copy.knowledge.total() === sv.knowledge.total() && Math.abs(copy.energy - sv.energy) < 1e-12, 'the same size after a round trip');
 const probe = sig(0.5)(0), a1 = sv.perceive(probe, { name: 'P', facts: [] }, 99999), a2 = copy.perceive(probe, { name: 'P', facts: [] }, 99999);
 assert(Math.abs(a1.surprise - a2.surprise) < 1e-9 && a1.winner === a2.winner, 'and it reacts the same way');
+// the mind's clock and the gas's clock drift apart when she dreams a lot: strength must stay in range all the same
+const dr = new Mind({ seed: 12 }); const rd = rng(21);
+for (let i = 0; i < 2500; i++) { dr.perceive(sig(0.2 + 0.6 * ((i >> 6) % 2))(i), { name: 'P' + ((i >> 5) % 7), facts: i % 4 === 0 ? [`Fact ${i} about this place with enough words to count as a fact`] : [] }, i * 10); dr.energy = Math.max(dr.energy, 0.5); if (i % 20 === 0) dr.dream(3, rd); if (i % 5 === 0) dr.recall(dr.recent[dr.recent.length - 1], { k: 1, random: rd }); }
+assert(dr.gng.count > dr.count + 100, 'the two clocks have drifted apart: ' + dr.gng.count + ' vs ' + dr.count);
+assert(dr.gng.nodes.every((n) => n.S >= 0 && n.S <= 1 && n.reinf >= 0 && Number.isFinite(n.S + n.reinf + n.heat)), 'strength, reinforcement and heat stay in range');
+const old = JSON.parse(JSON.stringify(dr.toJSON())); old.gng.nodes[0].S = 1e22; old.gng.nodes[1].reinf = -5000; old.gng.nodes[2].S = null;
+const fixed = Mind.fromJSON(old); assert(fixed.gng.nodes.every((n) => n.S >= 0 && n.S <= 1 && n.reinf >= 0), 'an old, corrupted save is brought back into range');
 console.log('learn: all checks passed');
