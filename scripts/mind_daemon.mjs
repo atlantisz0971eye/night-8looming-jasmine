@@ -61,13 +61,13 @@ const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv');
 let session, rowsFile = null, header = null;
 
 function fresh(seed) {
-  session = new Session({ seed, pace: PACE, io, radius: RADIUS, waitForFacts: true });
+  session = new Session({ seed, pace: PACE, io, radius: RADIUS, waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
   header = null; try { fs.renameSync(ROWS, path.join(DIR, `rows_${Date.now()}.csv`)); } catch { /* none */ }
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
   try {
-    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS });
+    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS, knowledgeMinMs: klist ? 0 : 2500 });
     // the last rows come back from the csv so a page that attaches has something to show
     console.log(`resumed at window ${session.n} (${session.mind.gng.nodes.length} concepts, ${session.mind.knowledge.total()} facts)`);
   } catch (e) { console.error('could not resume (' + e.message + '), starting fresh'); fresh(SEED); }
