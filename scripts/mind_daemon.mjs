@@ -5,12 +5,12 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh]
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
 // --llm: a language model (DeepSeek, key in the DEEPSEEK_API_KEY environment variable, set by you in this terminal) is shown a
-//   summary of how her learning has been going every --every windows (120 windows = 20 minutes of her time, which is real time at
-//   rate 1; --every-min 20 says the same) and answers with a report. report: it is logged, nothing changes. apply: the changes that
+//   summary of how her learning has been going every --every windows (120 windows = 20 minutes of her time; --rate is windows per second, so rate 0.1 is real time and
+//   rate 1 is ten times faster; --every-min 20 says the same) and answers with a report. report: it is logged, nothing changes. apply: the changes that
 //   pass the checks in web/supervisor.js (known dials, in range, 20% at most, three at most) are made, each logged with its reason.
 //   off: it is never called. The raw run is --llm off; the supervised run is --llm apply; same --seed and --knowledge for both.
 //
@@ -29,6 +29,7 @@ const root = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
 const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
+const MAX = Number(arg('max-windows', 0)) || 0;
 const everyMin = Number(arg('every-min', 0)) || 0;
 const LLM = String(arg('llm', 'off')), EVERY = Math.max(10, Math.round(everyMin ? everyMin * 6 : Number(arg('every', 120)))), LLM_MODEL = String(arg('llm-model', process.env.DEEPSEEK_MODEL || 'deepseek-chat'));
 if (!['off', 'report', 'apply'].includes(LLM)) { console.error('--llm must be off, report or apply'); process.exit(1); }
@@ -147,9 +148,11 @@ async function tick() {
   if (cfg.paused || evaluating) return;
   try {
     const row = await session.step();
-    if (row) { appendRow(row); if (session.n % 100 === 0) save(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } }
+    if (row) { appendRow(row); if (session.n % 100 === 0) save(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } if (MAX && session.n >= MAX) finish(); }
   } catch (e) { console.error('step failed:', e.message); }
 }
+// --max-windows: stop at exactly this window, so runs that are to be compared all end at the same place
+function finish() { clearInterval(timer); cfg.paused = true; save(); console.log(`reached window ${session.n}; saved and stopped`); process.exit(0); }
 function schedule() { clearInterval(timer); timer = setInterval(tick, 1000 / cfg.rate); }
 schedule();
 process.on('SIGINT', () => { save(); console.log('\nsaved at window ' + session.n); process.exit(0); });

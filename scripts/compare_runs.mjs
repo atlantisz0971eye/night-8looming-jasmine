@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Puts several runs of the background mind side by side: a table of the measures fixed before the runs, and her energy (and a few
 // other curves) drawn on top of one another. Runs are compared over the same number of windows (the shortest), so a run that went
-// on longer is not favoured. Two or more runs with --llm off give the noise: how much two runs differ with nothing but the seed.
+// on longer is not favoured. Two or more runs whose changes are not applied (--llm off, or report: it changes nothing) give the noise: how much two runs differ with nothing but the seed.
 //
 //   node scripts/compare_runs.mjs data/runA data/runB [data/runC ...] [--names raw,raw2,supervised] [--out data/compare/report.html]
 //
@@ -63,7 +63,7 @@ export function loadRun(dir) {
 export function compare(runs, names) {
   const N = Math.min(...runs.map((r) => r.rows.length));
   const table = runs.map((r) => Object.fromEntries(MEASURES.map(([k, , , f]) => [k, f(r.rows.slice(0, N))])));
-  const off = runs.map((r, i) => i).filter((i) => (runs[i].meta.llm || 'off') === 'off');
+  const off = runs.map((r, i) => i).filter((i) => (runs[i].meta.llm || 'off') !== 'apply');   // a report-only run walks exactly the raw walk
   const noise = off.length >= 2 ? Object.fromEntries(MEASURES.map(([k]) => [k, Math.abs(table[off[0]][k] - table[off[1]][k])])) : null;
   return { N, table, noise, names };
 }
@@ -91,7 +91,7 @@ export function renderHTML(runs, names, cmp) {
   const body = MEASURES.map(([k, label, hint], mi) => `<tr><td>${label}${hint ? `<br><small>${hint}</small>` : ''}</td>${cmp.table.map((t) => `<td>${f(t[k])}</td>`).join('')}${cmp.noise ? `<td>${f(cmp.noise[k])}</td>` : ''}</tr>`).join('');
   const reps = runs.map((r, i) => r.reports.length ? `<h3 style="color:${COLORS[i % COLORS.length]}">${names[i]}: what the supervisor said (${r.reports.length} reports, ${r.reports.filter((x) => x.mode === 'apply').reduce((s, x) => s + (x.applied || []).length, 0)} changes made)</h3>` + r.reports.map((x) => `<p><b>window ${x.n}</b> ${x.ok ? '' : '(no usable answer) '}${esc(x.diagnosis || x.error || '')}${(x.proposals || []).map((p) => `<br>&nbsp;&nbsp;${p.dial} ${p.from} → ${p.to}${x.mode === 'apply' ? '' : ' (would)'}: ${esc(p.reason || '')}`).join('')}</p>`).join('') : '').join('');
   return `<!doctype html><meta charset="utf-8"><title>Yasmine runs compared</title><style>body{background:#020403;color:#efe6d2;font:13px/1.45 "Courier New",monospace;margin:24px;max-width:960px}h1{color:#3dff8f;font-weight:400;letter-spacing:.12em}h3{font-weight:400}table{border-collapse:collapse;margin:14px 0}td,th{border:1px solid #1b6b45;padding:4px 10px;text-align:right}td:first-child,th:first-child{text-align:left}small{color:#8d948c}svg{width:100%;margin:6px 0;background:#030605;border:1px solid #1b6b45}p{margin:6px 0}</style>
-<h1>YASMINE: RUNS COMPARED</h1><p><small>over the first ${cmp.N} windows of each run (${(cmp.N / 360).toFixed(1)} h of her time), the same number for all, so a longer run is not favoured. ${cmp.noise ? 'The noise column is the difference between the first two runs without a supervisor: a difference between runs smaller than that is not evidence of anything.' : 'No two runs without a supervisor were given, so there is no noise baseline: add a second raw run with another seed.'}</small></p>
+<h1>YASMINE: RUNS COMPARED</h1><p><small>over the first ${cmp.N} windows of each run (${(cmp.N / 360).toFixed(1)} h of her time), the same number for all, so a longer run is not favoured. ${cmp.noise ? 'The noise column is the difference between the first two runs whose changes were not applied (off or report-only): a difference between runs smaller than that is not evidence of anything.' : 'Fewer than two runs without applied changes were given, so there is no noise baseline: add a raw run with another seed.'}</small></p>
 ${svgChart('ENERGY', runs, names, 'energy', cmp.N, { top: 1 })}<table>${head}${body}</table>
 ${svgChart('MEAN STRENGTH', runs, names, 'strength', cmp.N, { top: 1 })}${svgChart('FACTS KNOWN', runs, names, 'known', cmp.N)}${svgChart('CONCEPTS ALIVE', runs, names, 'nodes', cmp.N)}${svgChart('DISTANCE FROM START (km)', runs, names, 'dist_home_m', cmp.N, { scale: 0.001 })}${svgChart('RUMINATION', runs, names, 'rumination', cmp.N, { top: 1 })}
 ${reps}`;
