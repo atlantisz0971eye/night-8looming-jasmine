@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#050606">
+<title>The Quiet Garden</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="garden.css">
+<script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.js"></script>
+</head>
+<body class="garden">
+<canvas id="dots" aria-label="Yasmine's inner garden, drawn as a dot matrix"></canvas>
+
+<header class="gtop">
+  <h1>THE QUIET GARDEN</h1>
+  <p>Yasmine's inner weather. <b>Simulated walk</b>: no camera or microphone, the senses are worked out from the map.</p>
+  <a class="small" href="./">&larr; BACK TO THE MAP</a>
+</header>
+
+<section class="gpanel" aria-live="polite">
+  <p id="g-clock" class="gline">--:--</p>
+  <p id="g-place" class="gline strong">starting...</p>
+  <p id="g-env" class="gline dim"></p>
+  <h2>MOOD</h2>
+  <pre id="g-mood" class="bars"></pre>
+  <h2>NEEDS</h2>
+  <pre id="g-needs" class="bars"></pre>
+  <p id="g-ask" class="gline ask"></p>
+  <div class="gbtns">
+    <button type="button" class="small" id="b-water">WATER <span id="n-water">5</span></button>
+    <button type="button" class="small" id="b-feed">FEED <span id="n-feed">5</span></button>
+  </div>
+  <h2>LAST MEMORY</h2>
+  <p id="g-row" class="gline dim"></p>
+</section>
+
+<div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
+
+<p id="g-dream" class="gdream"></p>
+
+<footer class="gbar">
+  <button type="button" id="b-play">PAUSE</button>
+  <label>SPEED <select id="s-speed"><option value="2">slow</option><option value="6" selected>normal</option><option value="15">fast</option><option value="40">very fast</option></select></label>
+  <label>LIGHT <select id="s-light"><option value="auto" selected>by the clock</option><option>night</option><option>dawn</option><option>day</option><option>golden</option><option>dusk</option></select></label>
+  <label><input type="checkbox" id="c-rain"> RAIN</label>
+  <label>MOOD HALF-LIFE <select id="s-half"><option value="180" selected>3 min (demo)</option><option value="900">15 min (spec)</option></select></label>
+  <button type="button" class="alt" id="b-dream">DREAM NOW</button>
+  <button type="button" class="alt" id="b-csv">EXPORT CSV</button>
+  <button type="button" class="alt" id="b-reset">RESTART</button>
+</footer>
+
+<script type="module" src="garden.js"></script>
+</body>
+</html>

@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/.."
 rm -rf deploy/web deploy/api deploy/data
 mkdir -p deploy/web deploy/api
-cp web/index.html web/style.css web/*.js deploy/web/
+cp web/index.html web/garden.html web/style.css web/garden.css web/*.js deploy/web/
 cp api/*.js deploy/api/
 cat > deploy/vercel.json <<'JSON'
 {
