@@ -7,6 +7,7 @@ import { distanceM } from './heat.js';
 import { Baselines, Needs, Requests, Mood, appraise, fastArousal, makeRow, memoryVector, reflect, toCSV, PARAMS, FEATURES } from './affect.js';
 import { rng, lightPhaseAt, placeContext, synthFeatures, Walker } from './simsense.js';
 import { gardenParams } from './gardenmap.js';
+import { drawMatrix, hit, clockOf } from './matrix.js';
 
 const $ = (id) => document.getElementById(id);
 const START = { lat: 51.5102, lon: -0.2446 }; // between Acton and White City, the map's default
@@ -17,7 +18,7 @@ const KIND_COL = { bright: COL.neon, calm: COL.teal, tense: COL.red, heavy: COL.
 // ---------------------------------------------------------------- the run
 let run = null;
 let playing = true;
-let rate = 6; // windows per second
+let rate = 1; // windows per second (1 = ten times faster than real time)
 let busy = false;
 
 function hash(x, y) { let h = Math.imul(x * 374761393 + y * 668265263, 1274126177); h = (h ^ (h >>> 13)) >>> 0; return h / 4294967296; }
@@ -26,11 +27,11 @@ function newRun(seed = 7) {
   const rnd = rng(seed);
   const hour0 = 17.5;
   run = {
-    seed, rnd, walker: new Walker(START, rng(seed + 1)), baselines: new Baselines(), needs: new Needs(), requests: new Requests(),
+    seed, rnd, walker: new Walker(START, rng(seed + 1), Number($('s-pace').value)), baselines: new Baselines(), needs: new Needs(), requests: new Requests(),
     mood: new Mood(Number($('s-half').value)), rows: [], vecs: [], prevZ: null, t: 0, hour0, n: 0, pois: [], poisAt: null,
     stock: { water: 5, feed: 5 }, ask: {}, dream: { text: '', at: -1e9 }, lastRow: null, trail: [{ lon: START.lon, lat: START.lat }],
     // the garden
-    stalks: [], seeds: [], rain: [], pulses: [], flash: 0, glints: [], flowersGiven: 0,
+    events: [], prevPos: { ...START }, curPos: { ...START }, stepAt: performance.now(), stalks: [], seeds: [], rain: [], pulses: [], flash: 0, glints: [], flowersGiven: 0,
   };
   $('n-water').textContent = run.stock.water; $('n-feed').textContent = run.stock.feed;
   $('g-dream').textContent = '';
@@ -67,7 +68,7 @@ async function step() {
     for (const ev of run.requests.step(run.t, run.needs)) {
       if (ev.type === 'answered') { run.mood.push(0.25, 0.1, run.t); run.pulses.push({ r: 0, kind: 'tense', good: true }); }
       else if (ev.type === 'denied') run.mood.push(-0.2, 0.15, run.t);
-      run.ask[ev.need] = ev.type === 'ask';
+      run.ask[ev.need] = ev.type === 'ask'; run.events.push({ id: run.n, type: ev.type });
     }
     run.mood.halfLife = Number($('s-half').value);
     const m = run.mood.update({ appraisal: ap, fastA, totalDev: run.needs.total(), t: run.t, dt });
@@ -87,7 +88,9 @@ async function step() {
     run.clock = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
     run.env = `${light}${raining ? ', rain' : ''} · heat ${ctx.heat.toFixed(1)} · ${ctx.food} food ${ctx.shops} shops ${ctx.landmarks} landmarks`;
     render_panel(row, ctx);
-    if (map) { map.setNarrator(pos, true); map.setTrail(run.trail.map((p) => [p.lon, p.lat])); map.setMe(pos); map.keepInView([pos], { bottom: 20, top: 20, side: 30 }); }
+    run.prevPos = run.curPos; run.curPos = { lat: pos.lat, lon: pos.lon }; run.stepAt = performance.now();
+    if (map) { map.setTrail(run.trail.map((p) => [p.lon, p.lat])); if (pinnedId == null) map.setMe(pos); }
+    drawM();
   } finally { busy = false; }
 }
 
@@ -96,6 +99,7 @@ function dream() {
   run.dream = { text: `DREAM  ${r.text}  [rows ${r.cited.join(', ')}]`, at: run.t };
   $('g-dream').textContent = run.dream.text;
   run.pulses.push({ r: 0, kind: 'calm' });
+  run.events.push({ id: run.n, type: 'dream' });
   for (const f of r.fragments) run.glints.push({ x: 8 + Math.floor(run.rnd() * (W - 16)), y: 6 + Math.floor(run.rnd() * 30), kind: f.kind, life: 1 });
 }
 
@@ -123,15 +127,52 @@ let cell = 8, ox = 0, oy = 0, bg = null;
 
 function layout() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = window.innerWidth, h = window.innerHeight;
-  if (w < 50 || h < 50) return; // not laid out yet (hidden tab): try again on the next frame
+  if (window.innerWidth < 50 || window.innerHeight < 50) return; // not laid out yet (hidden tab): try again on the next frame
+  const root = document.documentElement;
+  const bar = document.querySelector('.gbar'); if (bar) root.style.setProperty('--barh', bar.offsetHeight + 'px');
+  const mh = matrixOn ? Math.max(280, Math.round(window.innerHeight * 0.42)) : 0;
+  root.style.setProperty('--mhpx', mh + 'px'); root.style.setProperty('--mh', mh + 'px');
+  const r = dots.getBoundingClientRect(); const w = r.width, h = r.height;
+  if (w < 20 || h < 20) return;
   dots.width = Math.round(w * dpr); dots.height = Math.round(h * dpr);
-  const bar = document.querySelector('.gbar'); if (bar) document.documentElement.style.setProperty('--barh', bar.offsetHeight + 'px');
   cell = Math.max(2, Math.floor(Math.min(dots.width / W, dots.height / H)));
   ox = Math.floor((dots.width - cell * W) / 2); oy = Math.floor((dots.height - cell * H) / 2);
   bg = document.createElement('canvas'); bg.width = dots.width; bg.height = dots.height;
   const b = bg.getContext('2d'); b.fillStyle = '#020403'; b.fillRect(0, 0, bg.width, bg.height); b.fillStyle = '#0a1a10';
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { b.beginPath(); b.arc(ox + (x + 0.5) * cell, oy + (y + 0.5) * cell, cell * 0.16, 0, 6.2832); b.fill(); }
+  drawM();
+}
+
+// ---------------------------------------------------------------- the memory matrix
+const mcanvas = $('mcanvas');
+let matrixOn = true, geo = null, hoverId = null, pinnedId = null;
+function drawM() {
+  if (!run || !matrixOn) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = mcanvas.clientWidth, h = mcanvas.clientHeight;
+  if (w < 50 || h < 50 || !run.rows.length) return;
+  if (mcanvas.width !== Math.round(w * dpr) || mcanvas.height !== Math.round(h * dpr)) { mcanvas.width = Math.round(w * dpr); mcanvas.height = Math.round(h * dpr); }
+  const c = mcanvas.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const win = $('m-win').value;
+  geo = drawMatrix(c, w, h, run.rows, { window: win === 'all' ? 'all' : Number(win), mode: $('m-mode').value, pinned: pinnedId, hover: hoverId, events: run.events });
+}
+function detailFor(row, rowIndex) {
+  const zs = FEATURES.map((k) => [k, row['z_' + k]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
+    .map(([k, v]) => `${k.replace(/_norm|_mean|_rel/, '')} ${v > 0 ? '+' : ''}${v}\u03c3`).join(', ');
+  return `#${row.id}  ${clockOf(row.t)}  ${row.place || 'between places'}  ·  P ${row.P}  A ${row.A}  D ${row.D}  ·  pleasantness ${row.pleasantness}, novelty ${row.novelty}, control ${row.coping}  ·  largest deviations: ${zs}`;
+}
+function matrixPointer(ev, click) {
+  if (!geo || !run) return;
+  const r = mcanvas.getBoundingClientRect();
+  const h = hit(geo, run.rows, ev.clientX - r.left, ev.clientY - r.top);
+  hoverId = h ? h.row.id : null;
+  if (h && click) {
+    pinnedId = pinnedId === h.row.id ? null : h.row.id;
+    if (map && pinnedId != null) { map.setMe({ lat: h.row.lat, lon: h.row.lon }); map.map.easeTo({ center: [h.row.lon, h.row.lat], duration: 500 }); }
+  }
+  const row = h ? h.row : pinnedId != null ? run.rows.find((x) => x.id === pinnedId) : null;
+  $('m-detail').textContent = row ? detailFor(row) + (pinnedId === row.id ? '  [pinned]' : '') : 'Hover a column to read it, click to pin it (the map shows where it was).';
+  drawM();
 }
 
 const GLYPHS = {
@@ -143,13 +184,20 @@ function put(x, y, c, a = 1) { x = Math.round(x); y = Math.round(y); if (x < 0 |
 function glyph(g, x, y, c, a) { g.forEach((row, j) => [...row].forEach((ch, i) => ch === '#' && put(x + i, y + j, c, a))); }
 
 let last = performance.now();
+let frameN = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (now - last < 33) return; // about 30 frames a second
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  if (!dots.width || !bg || !bg.width) { layout(); return; }
+  if (!dots.width || !bg || !bg.width || !bg.height) { layout(); return; }
   if (!run) return;
   const t = now / 1000;
+  if (map && run.curPos) {
+    const k = Math.min(1, (performance.now() - run.stepAt) / (1000 / rate));
+    const gl = { lat: run.prevPos.lat + (run.curPos.lat - run.prevPos.lat) * k, lon: run.prevPos.lon + (run.curPos.lon - run.prevPos.lon) * k };
+    map.setNarrator(gl, true);
+    if (!(frameN++ % 30) && pinnedId == null) map.keepInView([gl], { bottom: 20, top: 20, side: 30 });
+  }
   const gp = gardenParams({ mood: { P: run.mood.P, A: run.mood.A, D: run.mood.D }, needs: run.needs.v, light: lightNow(), bloomCount: run.stalks.length });
   const g = gp.glow;
   lctx.clearRect(0, 0, W, H);
@@ -246,9 +294,16 @@ function setup() {
   window.addEventListener('resize', layout); layout();
   newRun();
   $('b-play').onclick = () => { playing = !playing; $('b-play').textContent = playing ? 'PAUSE' : 'PLAY'; };
+  $('b-step').onclick = () => step();
+  $('s-pace').onchange = () => { run.walker.speed = Number($('s-pace').value); };
+  $('b-matrix').onclick = () => { matrixOn = !matrixOn; document.body.classList.toggle('nomatrix', !matrixOn); bg = null; layout(); };
+  $('m-mode').onchange = drawM; $('m-win').onchange = drawM;
+  mcanvas.addEventListener('mousemove', (e) => matrixPointer(e, false));
+  mcanvas.addEventListener('mouseleave', () => { hoverId = null; drawM(); });
+  mcanvas.addEventListener('click', (e) => matrixPointer(e, true));
   $('s-speed').onchange = () => { rate = Number($('s-speed').value); schedule(); };
   $('b-dream').onclick = () => run && dream();
-  $('b-reset').onclick = () => { newRun(run.seed + 1); if (map) map.setTrail([]); };
+  $('b-reset').onclick = () => { newRun(run.seed + 1); pinnedId = null; hoverId = null; if (map) map.setTrail([]); };
   $('s-half').onchange = () => run && (run.mood.halfLife = Number($('s-half').value));
   $('b-csv').onclick = () => {
     const blob = new Blob([toCSV(run.rows)], { type: 'text/csv' });
@@ -259,6 +314,6 @@ function setup() {
   $('b-feed').onclick = () => give('nutrients', 'feed');
   schedule();
   requestAnimationFrame(frame);
-  window.garden = { get run() { return run; }, step, dream, FEATURES };
+  window.garden = { get run() { return run; }, step, dream, FEATURES, drawM };
 }
 setup();

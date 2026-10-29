@@ -41,12 +41,27 @@
 
 <p id="g-dream" class="gdream"></p>
 
+<section id="matrix" class="gmatrix">
+  <div class="mhead">
+    <b>MEMORY MATRIX</b>
+    <span>one column per 10 s window, one row per variable · green above, red below · ▲ asked ● answered ✕ denied ◆ dream</span>
+    <label>SHOW <select id="m-mode"><option value="z" selected>deviations (z)</option><option value="raw">raw values</option></select></label>
+    <label>WINDOWS <select id="m-win"><option value="60">last 60</option><option value="120" selected>last 120</option><option value="240">last 240</option><option value="all">all</option></select></label>
+  </div>
+  <canvas id="mcanvas"></canvas>
+  <p id="m-detail" class="mdetail">Hover a column to read it, click to pin it (the map shows where it was).</p>
+</section>
+
 <footer class="gbar">
   <button type="button" id="b-play">PAUSE</button>
-  <label>SPEED <select id="s-speed"><option value="2">slow</option><option value="6" selected>normal</option><option value="15">fast</option><option value="40">very fast</option></select></label>
+  <button type="button" class="alt" id="b-step" title="one window forward (use while paused)">STEP</button>
+  <label>TIME <select id="s-speed">
+    <option value="0.1">x1 real time</option><option value="0.5">x5</option><option value="1" selected>x10</option><option value="3">x30</option><option value="10">x100</option><option value="40">x400</option></select></label>
+  <label>PACE <select id="s-pace"><option value="0.8">slow stroll 0.8 m/s</option><option value="1.4" selected>walk 1.4 m/s</option><option value="2">brisk 2 m/s</option></select></label>
   <label>LIGHT <select id="s-light"><option value="auto" selected>by the clock</option><option>night</option><option>dawn</option><option>day</option><option>golden</option><option>dusk</option></select></label>
   <label><input type="checkbox" id="c-rain"> RAIN</label>
   <label>MOOD HALF-LIFE <select id="s-half"><option value="180" selected>3 min (demo)</option><option value="900">15 min (spec)</option></select></label>
+  <button type="button" class="alt" id="b-matrix">MATRIX</button>
   <button type="button" class="alt" id="b-dream">DREAM NOW</button>
   <button type="button" class="alt" id="b-csv">EXPORT CSV</button>
   <button type="button" class="alt" id="b-reset">RESTART</button>
