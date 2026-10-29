@@ -87,7 +87,7 @@ export class Session {
     } catch (e) {
       const fails = (this.kfails.get(key) || 0) + 1; this.kfails.set(key, fails);
       if (fails >= 3) this.kcells.add(key);
-      this.kBackoffUntil = this.now() + Math.min(300000, 15000 * 2 ** fails);
+      this.kBackoffUntil = this.now() + (e.retryAfter ? Math.min(600000, e.retryAfter * 1000) : Math.min(300000, 15000 * 2 ** fails));
       this.note = `facts: ${e.message}; asking again in ${Math.round((this.kBackoffUntil - this.now()) / 1000)} s`;
     } finally { this.kfetching.delete(key); }
   }

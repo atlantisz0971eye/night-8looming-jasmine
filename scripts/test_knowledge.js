@@ -41,5 +41,25 @@ function call(q) {
   assert.strictEqual((await call('lat=abc&lon=1')).status, 400);
   global.fetch = async () => ({ ok: false, status: 503 });
   knowledge.clearCache(); assert.strictEqual((await call('lat=51.6&lon=-0.3')).status, 502, 'a failing source is a clear error');
+  // ---- the crawl: a grid, deduplicated, batches of 20, polite, patient with 429
+  const pts = knowledge.gridPoints(51.5, -0.2, 7000, 2500);
+  assert(pts.length > 15 && pts.length < 40 && pts.every((p) => Math.abs(p.lat - 51.5) < 0.08), 'a grid covers the circle: ' + pts.length);
+  const sleeps = []; let geoCalls = 0, extCalls = 0, refuse = 2;
+  const batchSizes = [];
+  global.fetch = async (u) => {
+    const url = decodeURIComponent(String(u));
+    if (url.includes('list=geosearch')) { geoCalls++; if (refuse-- > 0) return { ok: false, status: 429, headers: { get: (k) => (k === 'retry-after' ? '7' : null) } }; const n = geoCalls; return { ok: true, status: 200, json: async () => ({ query: { geosearch: [{ pageid: 1, title: 'The Rocket', lat: 51.5, lon: -0.2 }, { pageid: 100 + n, title: 'Place ' + n, lat: 51.5 + n * 0.001, lon: -0.2 }, { pageid: 9, title: 'Mulberry Academy', lat: 51.5, lon: -0.2 }] } }) }; }
+    extCalls++; const ids = url.match(/pageids=([^&]+)/)[1].split('|'); batchSizes.push(ids.length);
+    return { ok: true, status: 200, json: async () => ({ query: { pages: Object.fromEntries(ids.map((id) => [id, { extract: `Article ${id} is a long enough sentence to be counted as a fact. And a second sentence that is also long enough to count.`, description: id === '9' ? 'Academy in London' : 'place' }])) } }) };
+  };
+  const progress = [];
+  const list = await knowledge.crawlArea({ lat: 51.5, lon: -0.2, radius: 5000, step: 2500, delayMs: 0, sleep: async (ms) => { sleeps.push(ms); }, onProgress: (p) => progress.push(p) });
+  assert(geoCalls === knowledge.gridPoints(51.5, -0.2, 5000, 2500).length + 2 && list.some((a) => a.name === 'The Rocket') && list.filter((a) => a.name === 'The Rocket').length === 1, 'an article found from several points is kept once');
+  assert(!list.some((a) => a.name === 'Mulberry Academy'), 'schools are left out of the crawl too');
+  assert(sleeps.includes(7000) && progress.some((p) => p.waiting === 7), 'a 429 waits as long as Retry-After says, then goes on');
+  assert(batchSizes.every((n) => n <= 20) && list.every((a) => a.facts.length >= 2 && Number.isFinite(a.lat)), 'extracts in batches of at most 20');
+  const near = knowledge.placesFromList(list, 51.5, -0.2, 300);
+  assert(near.length >= 1 && near[0].name === 'The Rocket' && near[0].distance_m <= 300 && near.every((p) => p.source === 'wikipedia'), 'places are read back from the saved list by distance');
+  assert(knowledge.placesFromList(list, 52.5, -0.2, 300).length === 0);
   console.log('knowledge: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

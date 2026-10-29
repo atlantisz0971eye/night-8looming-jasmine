@@ -5,7 +5,7 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 6000] [--port 8766] [--dir data/daemon] [--host 127.0.0.1] [--fresh]
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 6000] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london.json] [--host 127.0.0.1] [--fresh]
 // --radius is how far (m) from the start she may wander; 0 lets her wander off for ever, which she will (into the countryside).
 //
 // HTTP (CORS open, for the local page):  GET /state  GET /events (live stream)  GET /rows.csv  GET /graph.json
@@ -37,10 +37,17 @@ const { toCSV } = await import('../web/affect.js');
 const require = createRequire(import.meta.url);
 const knowledge = require('../api/knowledge.js');
 
-const kcache = new Map();   // Wikipedia is asked once for each spot; the answer is kept for a day
+// Facts. If a crawled file exists (node scripts/build_knowledge_cache.mjs) she is told from it and Wikipedia is never asked;
+// otherwise it is asked gently, each spot once, and the answers are kept for a day.
+const KFILE = path.resolve(String(arg('knowledge', path.join(root, 'data', 'knowledge', 'london.json'))));
+let klist = null;
+if (fs.existsSync(KFILE)) { try { klist = JSON.parse(fs.readFileSync(KFILE, 'utf8')).articles; console.log(`facts: ${klist.length} articles from ${path.relative(root, KFILE)} (Wikipedia is not asked)`); } catch (e) { console.error('could not read ' + KFILE + ': ' + e.message); } }
+else console.log('facts: no crawled file (run: node scripts/build_knowledge_cache.mjs); asking Wikipedia gently as she goes');
+const kcache = new Map();
 const io = {
   pois: (pos) => poisAround(pos.lon, pos.lat, 400),
   knowledge: async (pos) => {
+    if (klist) return { places: knowledge.placesFromList(klist, pos.lat, pos.lon, 300) };
     const k = Math.round(pos.lat * 1000) + ',' + Math.round(pos.lon * 1000), hit = kcache.get(k);
     if (hit && Date.now() - hit.at < 86400000) return hit.value;
     const value = { places: await knowledge.articlesNear(Math.round(pos.lat * 1000) / 1000, Math.round(pos.lon * 1000) / 1000, 300) };
