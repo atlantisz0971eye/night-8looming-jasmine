@@ -1,7 +1,7 @@
 // Offline test of web/matrix.js (no canvas): colours, columns, hit testing, drawing against a stub. Run: node scripts/test_matrix.mjs
 import assert from 'assert';
 import { ROWS, valueFor, colorFor, columnsFor, drawMatrix, hit, clockOf, LAYOUT } from '../web/matrix.js';
-import { FEATURES, makeRow } from '../web/affect.js';
+import { FEATURES } from '../web/affect.js';
 
 const rgbOf = (s) => s.match(/\d+/g).map(Number);
 const def = (key) => ROWS.find((r) => r.key === key);
@@ -14,19 +14,18 @@ assert(rest[0] < 20 && rest[1] < 30 && rest[2] < 30, 'zero is nearly black');
 assert.deepStrictEqual(colorFor(z, 9), colorFor(z, 3), 'clipped at +-3');
 assert(rgbOf(colorFor(z, 1))[1] < up[1] && rgbOf(colorFor(z, 1))[1] > rest[1], 'stronger deviations are brighter');
 const sig = def('P'); assert(rgbOf(colorFor(sig, 1))[1] > rgbOf(colorFor(sig, 0.2))[1] && rgbOf(colorFor(sig, -1))[0] > 150);
-const need = def('need_moisture'); assert(rgbOf(colorFor(need, need.sp - 0.4))[0] > rgbOf(colorFor(need, need.sp + 0.0))[0], 'a need below its set-point is red');
-assert(rgbOf(colorFor(need, 1))[1] > 100, 'plenty is green');
-const unit = def('novelty'); assert(rgbOf(colorFor(unit, 1))[0] > 200 && rgbOf(colorFor(unit, 0.5))[1] > rgbOf(colorFor(unit, 0.1))[1], 'a unit ramp goes from black through green to cream');
+const auto = def('nodes'); const sc = { min: 3, max: 33 };
+assert(rgbOf(colorFor(auto, 33, 'z', sc))[0] > 200 && rgbOf(colorFor(auto, 18, 'z', sc))[1] > rgbOf(colorFor(auto, 4, 'z', sc))[1], 'a quantity is scaled to what is on screen: biggest is brightest');
+const unit = def('depth'); assert(rgbOf(colorFor(unit, 1))[0] > 200 && rgbOf(colorFor(unit, 0.5))[1] > rgbOf(colorFor(unit, 0.1))[1], 'a unit ramp goes from black through green to cream');
 assert(colorFor(z, null).startsWith('rgb(8,'), 'missing values are dark');
 const raw = def('luminance_mean'); assert(rgbOf(colorFor(raw, 0.9, 'raw'))[1] > rgbOf(colorFor(raw, 0.1, 'raw'))[1], 'raw values are a ramp');
 
 // rows hold what valueFor expects
 const fe = Object.fromEntries(FEATURES.map((k) => [k, 0.5]));
-const zero = Object.fromEntries(FEATURES.map((k) => [k, 1.5]));
-const mkrow = (id, place) => makeRow({ id, t: id * 10, pos: { lat: 51.5, lon: -0.2 }, place, light: 'day', weather: 'clear', feat: { ...fe, hue_dominant: 100 }, z: zero, appraisal: { novelty: 0.4, pleasantness: 0.2, need_relevance: 0, coping: 0.9 }, mood: { P: 0.1, A: -0.2, D: 0.3 }, needs: { stimulation: 0.5, calm: 0.5, orientation: 0.5, moisture: 0.4, nutrients: 0.6 } });
+const mkrow = (id, place) => ({ id, t: id * 10, lat: 51.5, lon: -0.2, place, ...fe, ...Object.fromEntries(FEATURES.map((k) => ['z_' + k, 1.5])), pred_err: 0.1, quant: 0.2, surprise: 0.15, progress: 0.2, nodes: id % 30, gain: 0, known: id % 50, depth: 0.5, P: 0.1, A: -0.2, D: 0.3, hunger: 0.4 });
 const rows = Array.from({ length: 300 }, (_, i) => mkrow(i + 1, i < 150 ? 'The Rocket' : 'Hopper Coffee'));
 assert.strictEqual(valueFor(z, rows[0], 'z'), 1.5); assert.strictEqual(valueFor(z, rows[0], 'raw'), 0.5);
-assert.strictEqual(valueFor(def('P'), rows[0]), 0.1); assert.strictEqual(valueFor(need, rows[0]), 0.4);
+assert.strictEqual(valueFor(def('P'), rows[0]), 0.1); assert.strictEqual(valueFor(def('hunger'), rows[0]), 0.4);
 for (const d of ROWS) assert(valueFor(d, rows[0], 'z') !== undefined, 'every row has data: ' + d.key);
 
 // columns: the last N, or all, binned when there are more windows than pixels

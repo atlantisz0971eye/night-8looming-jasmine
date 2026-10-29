@@ -236,6 +236,7 @@ export class Mind {
   perceive(features, place = {}, t = this.t + 10) {
     this.t = t;
     let gain = 0, fresh = [];
+    if (place.clear) this.placeVec = new Float64Array(this.kd); // nowhere she has been told about
     if (place.name && place.facts) {
       const r = this.knowledge.add(place.name, place.facts, t); gain = r.gain; fresh = r.fresh;
       const all = this.knowledge.byPlace.get(place.name) || [];

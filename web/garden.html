@@ -12,11 +12,11 @@
 <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.js"></script>
 </head>
 <body class="garden">
-<canvas id="dots" aria-label="Yasmine's inner garden, drawn as a dot matrix"></canvas>
+<canvas id="dots" aria-label="Yasmine's concepts and associations, drawn as a dot matrix on an endless canvas"></canvas>
 
 <header class="gtop">
   <h1>THE QUIET GARDEN</h1>
-  <p>Yasmine's inner weather. <b>Simulated walk</b>: no camera or microphone, the senses are worked out from the map.</p>
+  <p>What Yasmine thinks. Each glyph is a concept she grew; each line an association. <b>The senses are simulated</b>, the Wikipedia facts are real.</p>
   <a class="small" href="./">&larr; BACK TO THE MAP</a>
 </header>
 
@@ -24,17 +24,13 @@
   <p id="g-clock" class="gline">--:--</p>
   <p id="g-place" class="gline strong">starting...</p>
   <p id="g-env" class="gline dim"></p>
-  <h2>MOOD</h2>
+  <h2>MIND</h2>
   <pre id="g-mood" class="bars"></pre>
-  <h2>NEEDS</h2>
-  <pre id="g-needs" class="bars"></pre>
-  <p id="g-ask" class="gline ask"></p>
-  <div class="gbtns">
-    <button type="button" class="small" id="b-water">WATER <span id="n-water">5</span></button>
-    <button type="button" class="small" id="b-feed">FEED <span id="n-feed">5</span></button>
-  </div>
-  <h2>LAST MEMORY</h2>
-  <p id="g-row" class="gline dim"></p>
+  <h2>THINKING OF</h2>
+  <p id="g-think" class="gline">-</p>
+  <h2>TOLD LATELY</h2>
+  <div id="g-told" class="told"></div>
+  <p id="g-note" class="gline dim"></p>
 </section>
 
 <div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
@@ -44,7 +40,7 @@
 <section id="matrix" class="gmatrix">
   <div class="mhead">
     <b>MEMORY MATRIX</b>
-    <span>one column per 10 s window, one row per variable · green above, red below · ▲ asked ● answered ✕ denied ◆ dream</span>
+    <span>one column per 10 s window · green above, red below · ▲ told ◆ dream ● new concept</span>
     <label>SHOW <select id="m-mode"><option value="z" selected>deviations (z)</option><option value="raw">raw values</option></select></label>
     <label>WINDOWS <select id="m-win"><option value="60">last 60</option><option value="120" selected>last 120</option><option value="240">last 240</option><option value="all">all</option></select></label>
   </div>
@@ -60,10 +56,11 @@
   <label>PACE <select id="s-pace"><option value="0.8">slow stroll 0.8 m/s</option><option value="1.4" selected>walk 1.4 m/s</option><option value="2">brisk 2 m/s</option></select></label>
   <label>LIGHT <select id="s-light"><option value="auto" selected>by the clock</option><option>night</option><option>dawn</option><option>day</option><option>golden</option><option>dusk</option></select></label>
   <label><input type="checkbox" id="c-rain"> RAIN</label>
-  <label>MOOD HALF-LIFE <select id="s-half"><option value="180" selected>3 min (demo)</option><option value="900">15 min (spec)</option></select></label>
+  <button type="button" class="alt" id="b-follow">FOLLOW: ON</button>
   <button type="button" class="alt" id="b-matrix">MATRIX</button>
   <button type="button" class="alt" id="b-dream">DREAM NOW</button>
   <button type="button" class="alt" id="b-csv">EXPORT CSV</button>
+  <button type="button" class="alt" id="b-graph">EXPORT GRAPH</button>
   <button type="button" class="alt" id="b-reset">RESTART</button>
 </footer>
 

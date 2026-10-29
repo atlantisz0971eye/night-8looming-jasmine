@@ -2,7 +2,6 @@
 import assert from 'assert';
 import { PARAMS, FEATURES, Baselines, fastArousal, Needs, Requests, NEED_DEFS, appraise, Mood, makeRow, importance, toCSV, reflect } from '../web/affect.js';
 import { rng, lightPhaseAt, placeContext, synthFeatures, Walker, trafficProxy } from '../web/simsense.js';
-import { gardenParams } from '../web/gardenmap.js';
 
 const feat = (o = {}) => ({ luminance_mean: 0.5, luminance_contrast: 0.3, saturation_mean: 0.3, hue_dominant: 100, hue_variety: 0.3, edge_density: 0.3, frame_change: 0.2, loudness_rel: 0.3, centroid_hz: 1000, centroid_norm: 0.25, flatness: 0.3, onset_rate: 1, onset_norm: 0.25, ...o });
 
@@ -100,10 +99,4 @@ for (let i = 0; i < 600; i++) {
 assert(maxStep <= 14 + 0.5, 'never faster than a walk: ' + maxStep);
 assert(arrivals.length >= 2 && new Set(arrivals).size >= 2, 'she visits more than one place: ' + arrivals.join(' | '));
 
-// ---- the garden follows the mood
-const calmG = gardenParams({ mood: { P: 0.7, A: 0.1, D: 0.5 }, needs: { moisture: 0.8, nutrients: 0.8 }, light: 'day' });
-const sadG = gardenParams({ mood: { P: -0.7, A: 0.7, D: -0.5 }, needs: { moisture: 0.1, nutrients: 0.1 }, light: 'night' });
-assert(calmG.bloom > sadG.bloom && sadG.storm > calmG.storm && calmG.vigor > sadG.vigor && sadG.thirst > calmG.thirst && calmG.glow > sadG.glow && sadG.sway > calmG.sway);
-assert(calmG.sun && !calmG.moon && sadG.moon && !sadG.sun);
-for (const g of [calmG, sadG]) for (const [k, v] of Object.entries(g)) if (typeof v === 'number') assert(v >= 0 && v <= 40, k);
 console.log('affect: all checks passed');

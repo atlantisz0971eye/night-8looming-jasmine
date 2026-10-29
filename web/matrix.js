@@ -1,11 +1,10 @@
 // The memory matrix drawn so it can be read: one column per 10-second window, one row per variable, grouped as the
 // chain runs (vision, hearing, appraisal, mood, needs). Colours: green above, red below, black at rest. Pure drawing
 // and arithmetic, no network: the page passes a canvas context and the rows from affect.js.
-import { NEED_DEFS } from './affect.js';
-
 const GREEN = [61, 255, 143], RED = [224, 18, 31], CREAM = [239, 230, 210], DARK = [8, 14, 11];
 
-// kind: z = deviation in standard deviations (-3..3), signed = -1..1, unit = 0..1, need = value against its set-point
+// kind: feat = a sensed feature (deviation in standard deviations, or the raw value), signed = -1..1, unit = 0..1,
+// auto = a quantity scaled to what is on screen
 export const ROWS = [
   { group: 'VISION', key: 'luminance_mean', label: 'brightness', kind: 'feat' },
   { group: 'VISION', key: 'luminance_contrast', label: 'contrast', kind: 'feat' },
@@ -17,14 +16,18 @@ export const ROWS = [
   { group: 'HEARING', key: 'centroid_norm', label: 'pitch centre', kind: 'feat' },
   { group: 'HEARING', key: 'flatness', label: 'noisiness', kind: 'feat' },
   { group: 'HEARING', key: 'onset_norm', label: 'onsets', kind: 'feat' },
-  { group: 'APPRAISAL', key: 'novelty', label: 'novelty', kind: 'unit' },
-  { group: 'APPRAISAL', key: 'pleasantness', label: 'pleasantness', kind: 'signed' },
-  { group: 'APPRAISAL', key: 'need_relevance', label: 'need relevance', kind: 'signed' },
-  { group: 'APPRAISAL', key: 'coping', label: 'sense of control', kind: 'unit' },
-  { group: 'MOOD', key: 'P', label: 'P pleasure', kind: 'signed' },
-  { group: 'MOOD', key: 'A', label: 'A arousal', kind: 'signed' },
-  { group: 'MOOD', key: 'D', label: 'D dominance', kind: 'signed' },
-  ...Object.keys(NEED_DEFS).map((k) => ({ group: 'NEEDS', key: 'need_' + k, label: k, kind: 'need', sp: NEED_DEFS[k].sp })),
+  { group: 'SURPRISE', key: 'pred_err', label: 'prediction miss', kind: 'auto' },
+  { group: 'SURPRISE', key: 'quant', label: 'no concept yet', kind: 'auto' },
+  { group: 'SURPRISE', key: 'surprise', label: 'surprise', kind: 'auto' },
+  { group: 'LEARNING', key: 'progress', label: 'learning progress', kind: 'signed' },
+  { group: 'LEARNING', key: 'nodes', label: 'concepts', kind: 'auto' },
+  { group: 'LEARNING', key: 'gain', label: 'facts gained', kind: 'auto' },
+  { group: 'LEARNING', key: 'known', label: 'facts known', kind: 'auto' },
+  { group: 'LEARNING', key: 'depth', label: 'depth of this place', kind: 'unit' },
+  { group: 'AFFECT', key: 'P', label: 'P valence', kind: 'signed' },
+  { group: 'AFFECT', key: 'A', label: 'A arousal', kind: 'signed' },
+  { group: 'AFFECT', key: 'D', label: 'D dominance', kind: 'signed' },
+  { group: 'AFFECT', key: 'hunger', label: 'hunger for facts', kind: 'unit' },
 ];
 
 const clamp = (x, lo = -1, hi = 1) => Math.min(hi, Math.max(lo, x));
@@ -38,12 +41,12 @@ export function valueFor(def, row, mode = 'z') {
 }
 
 // colour for a value: diverging (green up, red down) or a ramp from black through green to cream
-export function colorFor(def, v, mode = 'z') {
+export function colorFor(def, v, mode = 'z', scale = null) {
   if (v == null || Number.isNaN(v)) return rgb(DARK);
   let t, diverging = true;
   if (def.kind === 'feat') { if (mode === 'z') t = clamp(v / 3); else { diverging = false; t = clamp(v, 0, 1); } }
   else if (def.kind === 'signed') t = clamp(v);
-  else if (def.kind === 'need') t = clamp((v - def.sp) / 0.5);
+  else if (def.kind === 'auto') { diverging = false; const lo = scale ? scale.min : 0, hi = scale ? scale.max : 1; t = clamp(hi > lo ? (v - lo) / (hi - lo) : 0, 0, 1); }
   else { diverging = false; t = clamp(v, 0, 1); }
   if (diverging) {
     const s = Math.abs(t) ** 0.8;
@@ -80,6 +83,9 @@ export function drawMatrix(ctx, W, H, rows, { window = 120, mode = 'z', pinned =
   const cols = columnsFor(rows.length, window, Math.floor(areaW / 2));
   const cw = cols.length ? areaW / cols.length : areaW;
   const geo = { labelW, topH, rowH, cw, cols, rowYs: [], areaW };
+  // rows that show a quantity are scaled to the largest and smallest value on screen
+  const scales = {};
+  for (const def of ROWS) if (def.kind === 'auto') { let lo = Infinity, hi = -Infinity; for (const c of cols) { const v = avgValue(def, rows, c.from, c.to, mode); if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } scales[def.key] = { min: Number.isFinite(lo) ? lo : 0, max: Number.isFinite(hi) ? hi : 1 }; }
   let y = topH, lastGroup = null;
   ctx.font = (rowH >= 10 ? '10px' : '9px') + ' "Courier New", monospace'; ctx.textBaseline = 'middle';
   ROWS.forEach((def, ri) => {
@@ -87,7 +93,7 @@ export function drawMatrix(ctx, W, H, rows, { window = 120, mode = 'z', pinned =
     geo.rowYs.push(y);
     ctx.fillStyle = '#8d948c'; ctx.fillText(def.label, labelW - 4 - ctx.measureText(def.label).width, y + rowH / 2);
     cols.forEach((c, ci) => {
-      ctx.fillStyle = colorFor(def, avgValue(def, rows, c.from, c.to, mode), mode);
+      ctx.fillStyle = colorFor(def, avgValue(def, rows, c.from, c.to, mode), mode, scales[def.key]);
       ctx.fillRect(labelW + ci * cw, y, Math.max(1, cw - (cw > 3 ? 0.6 : 0)), rowH - 1);
     });
     y += rowH;
@@ -103,7 +109,7 @@ export function drawMatrix(ctx, W, H, rows, { window = 120, mode = 'z', pinned =
       lastPlace = r.place;
     }
   });
-  const EV = { ask: ['#e0121f', '▲'], answered: ['#3dff8f', '●'], denied: ['#8a0d16', '✕'], dream: ['#efe6d2', '◆'] };
+  const EV = { told: ['#efe6d2', '▲'], concept: ['#3dff8f', '●'], dream: ['#efe6d2', '◆'], ask: ['#e0121f', '▲'], answered: ['#3dff8f', '●'], denied: ['#8a0d16', '✕'] };
   for (const e of events) {
     const ci = cols.findIndex((c) => rows[c.from] && e.id >= rows[c.from].id && e.id <= rows[Math.min(rows.length, c.to) - 1].id);
     if (ci < 0 || !EV[e.type]) continue;
