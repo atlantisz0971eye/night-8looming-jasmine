@@ -9,3 +9,5 @@ __pycache__/
 deploy/
 data/daemon/
 data/knowledge/
+data/runs/
+data/compare/
