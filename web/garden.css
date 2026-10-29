@@ -50,3 +50,21 @@ body.nomatrix .gmatrix { display: none; }
 .glegend b { color: var(--red); font-family: var(--display); letter-spacing: 0.1em; font-weight: 400; }
 .glegend p { margin: 4px 0; }
 .lg.g { color: var(--neon); } .lg.r { color: var(--red); }
+
+.tabs { display: inline-flex; gap: 0; }
+.tab { min-height: 0; padding: 2px 10px; font-size: 0.72rem; background: #0c1210; color: var(--smoke); border: 2px solid #1b6b45; }
+.tab.on { color: var(--cream); background: #123222; }
+.mh { display: contents; }
+.mh[hidden], #mcanvas[hidden], #ccanvas[hidden] { display: none; }
+.chk { display: inline-flex; gap: 2px; align-items: center; margin-right: 6px; color: var(--cream); }
+#ccanvas { flex: 1; width: 100%; min-height: 0; cursor: crosshair; display: block; }
+.sup { font-size: 0.68rem; color: var(--smoke); line-height: 1.35; }
+.sup b { color: var(--neon); font-weight: 400; }
+.sup .ch { color: var(--cream); }
+.sup .no { color: var(--red); }
+.sup p { margin: 3px 0; }
+@media (max-width: 760px) {
+  .mh > span:first-child { display: none; }
+  .mhead { gap: 6px 10px; }
+  .chk { margin-right: 2px; }
+}

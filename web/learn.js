@@ -239,6 +239,8 @@ export class Dynamics {
 // attention: a cue is matched against all concepts (nearness, emotional weight, heat), a few are chosen by softmax,
 // and what is recalled is strengthened again and drifts a little towards the cue (it is rebuilt, not replayed). Recall
 // and dreaming cost energy; energy comes from learning facts and is spent by living; hunger is low energy.
+// the most a concept's reinforcement can count for (forgetting then takes tau0 x (1 + reinfGain x 50) windows: in practice never)
+const REINF_MAX = 50;
 export const MIND_PARAMS = {
   tau0: 500, reinfGain: 0.8, pruneBelow: 0.04, spacingG: 30, habit: 0.25, heatDecay: 0.92, gainS: 0.35,
   recallGain: 0.25, reconsolidate: 0.02, recallTemp: 0.15, recallTop: 12,
@@ -284,7 +286,7 @@ export class Mind {
       // the gap is measured on the mind's own clock; it can never be negative (that once made strength explode)
       const gap = Math.max(0, this.count - (w.lastHit ?? this.count - 1000)), spacing = clamp(1 - Math.exp(-gap / p.spacingG), 0, 1);
       w.S = clamp(w.S + p.gainS * (1 - w.S) * (0.2 + 0.8 * spacing) * hab, 0, 1);
-      w.reinf += spacing; w.heat += 1; w.lastHit = this.count;
+      w.reinf = Math.min(REINF_MAX, w.reinf + spacing); w.heat = Math.min(50, w.heat + 1); w.lastHit = this.count;
       w.tag = 0.9 * w.tag + 0.1 * (Math.abs(this.state.P) + Math.abs(this.state.A));
     }
     const forgot = this.forget(l.winner);
@@ -326,7 +328,7 @@ export class Mind {
       let tot = w.reduce((a, b) => a + b, 0), r = random() * tot, j = 0;
       for (; j < w.length - 1; j++) { r -= w[j]; if (r <= 0) break; }
       const n = scored[j].n; w[j] = 0;
-      n.S = clamp(n.S + p.recallGain * (1 - n.S), 0, 1); n.reinf += 0.5; n.heat += 0.5; n.recalls++;
+      n.S = clamp(n.S + p.recallGain * (1 - n.S), 0, 1); n.reinf = Math.min(REINF_MAX, n.reinf + 0.5); n.heat = Math.min(50, n.heat + 0.5); n.recalls++;
       for (let q = 0; q < n.w.length; q++) n.w[q] += p.reconsolidate * (cue[q] - n.w[q]);   // rebuilt towards the present
       items.push({ id: n.id, score: scored[j].score, S: n.S });
       this.recallLog.push(n.id); this.recallTotal++;

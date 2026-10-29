@@ -10,6 +10,8 @@ import { FEATURES, toCSV } from './affect.js';
 import { Session } from './session.js';
 import { drawMatrix, hit, clockOf } from './matrix.js';
 import { faceParams, drawFace, FACE_W, FACE_H } from './face.js';
+import { drawCurve, pointAt, describePoint, timeLabel } from './curve.js';
+import { DIALS } from './supervisor.js';
 
 const $ = (id) => document.getElementById(id);
 const PITCH = 6;                               // css pixels between dots
@@ -26,7 +28,7 @@ const ghosts = [], pulses = [];
 
 // ---------------------------------------------------------------- where the mind lives
 const io = {
-  pois: (pos) => poisAround(pos.lon, pos.lat, 400),
+  pois: (pos, r = 400) => poisAround(pos.lon, pos.lat, r),
   knowledge: async (pos) => { const r = await fetch(`/api/knowledge?lat=${pos.lat.toFixed(4)}&lon=${pos.lon.toFixed(4)}&radius=300`); if (!r.ok) throw new Error('knowledge ' + r.status); return r.json(); },
 };
 let local = null;
@@ -45,20 +47,26 @@ function V() {
     nodes: g.nodes, edges: [...g.edges.values()], maxAge: g.o.maxAge, winner: local.winner, rows: local.rows, events: local.events, last: local.last, stats: local.mind.stats(),
     told: local.told, clock: local.clock, env: local.env, placeName: local.placeName, esp: null, settings: local.settings, n: local.n, note: local.note || '',
     label: (id) => local.labelOf(id), pos: local.trail[local.trail.length - 1], cfg: null,
+    series: local.series, seriesEvents: local.marks, reports: local.reports, params: Object.fromEntries(Object.keys(DIALS).map((k) => [k, local.mind.p[k]])), travelling: Boolean(local.walker.target && local.walker.target.far), scout: local.lastScout,
   };
 }
-function emptyView() { return { nodes: [], edges: [], maxAge: 40, winner: null, rows: [], events: [], last: { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } }, stats: {}, told: [], clock: '', env: '', placeName: '', esp: null, settings: {}, n: 0, note: '', label: () => '', pos: null, cfg: null }; }
+function emptyView() { return { nodes: [], edges: [], maxAge: 40, winner: null, rows: [], events: [], last: { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } }, stats: {}, told: [], clock: '', env: '', placeName: '', esp: null, settings: {}, n: 0, note: '', label: () => '', pos: null, cfg: null, series: [], seriesEvents: [], reports: [], params: {}, travelling: false, scout: null }; }
 
 function connect() {
   disconnect();
   remote.base = daemonBase(); remote.status = 'connecting'; remote.view = emptyView(); remote.lastRowId = 0; remote.dreamN = 0; ghosts.length = 0; pulses.length = 0; selected = null;
   renderPanel();
   const es = new EventSource(remote.base + '/events'); remote.es = es;
-  es.onopen = () => { remote.status = 'connected'; renderPanel(); };
+  es.onopen = () => { remote.status = 'connected'; renderPanel(); pullSeries(); clearInterval(remote.poll); remote.poll = setInterval(pullSeries, 4000); };
   es.onerror = () => { remote.status = 'cannot reach ' + remote.base + ' (is scripts/mind_daemon.mjs running? open this page from the local server)'; renderPanel(); };
   es.onmessage = (ev) => { try { onRemote(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
 }
-function disconnect() { if (remote.es) { remote.es.close(); remote.es = null; } }
+function disconnect() { if (remote.es) { remote.es.close(); remote.es = null; } clearInterval(remote.poll); }
+// the long curve is not in the live stream (it would be sent every window): ask for it now and then
+async function pullSeries() {
+  if (mode !== 'remote' || !remote.view) return;
+  try { const j = await (await fetch(remote.base + '/series')).json(); remote.view.series = j.series; remote.view.seriesEvents = j.events; drawM(); } catch { /* the daemon is not there yet */ }
+}
 
 function onRemote(m) {
   const v = remote.view;
@@ -66,7 +74,7 @@ function onRemote(m) {
   const fresh = m.rows.filter((r) => r.id > remote.lastRowId);
   v.rows.push(...fresh); if (fresh.length) remote.lastRowId = fresh[fresh.length - 1].id;
   const have = new Set(v.events.map((e) => e.id + e.type)); for (const e of m.events || []) if (!have.has(e.id + e.type)) v.events.push(e);
-  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos });
+  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout });
   v.label = (id) => { const n = v.nodes.find((q) => q.id === id); return n ? n.label : 'something I have not named'; };
   if (m.dream && m.dream.n !== remote.dreamN) { remote.dreamN = m.dream.n; onDream(m.dream); }
   onNewRows(fresh);
@@ -130,6 +138,21 @@ function espHtml(v) {
   const meters = e.features ? FEATURES.map((k) => `<span class="meter" title="${k}" style="width:${Math.round(e.features[k] * 22) + 1}px"></span>`).join('') : '';
   return `input: <b>${src === 'sim' ? 'simulated' : src === 'esp' ? 'real only' : 'real when there is'}</b><br>${head}<br>${meters}`;
 }
+function supHtml(v) {
+  const c = v.cfg || {}, llm = c.llm || (mode === 'local' ? 'off' : 'off');
+  const head = mode === 'local' ? 'In this page there is no supervisor (it runs in the background mind: <b>--llm report</b> or <b>--llm apply</b>).'
+    : llm === 'off' ? '<b>off</b>: the raw run, nothing is asked of any model.'
+    : `<b>${llm}</b> every ${c.every} windows (${Math.round(c.every / 6)} min of her time)${llm === 'report' ? ': it only writes reports, nothing changes' : ': its changes are made, within limits'}; next in ${c.every - (v.n % c.every)} windows.`;
+  const food = v.travelling ? `<p class="ch">hungry: heading for a hot spot ${v.scout && v.scout.km ? v.scout.km + ' km away' : 'further out'} to find something new to learn.</p>` : '';
+  const r = (v.reports || [])[(v.reports || []).length - 1];
+  let rep = '';
+  if (r) {
+    const lines = (r.proposals || []).map((p) => `<span class="ch">${p.dial}</span> ${p.from} → ${p.to}${r.mode === 'apply' ? '' : ' (would)'} <i>${esc(p.reason || '')}</i>`);
+    rep = `<p>report at window ${r.n}${r.ok ? '' : ' <span class="no">(no usable answer: ' + esc(r.error || '') + ')</span>'}: ${esc(r.diagnosis || '')}</p>${lines.length ? '<p>' + lines.join('<br>') + '</p>' : '<p>no changes proposed.</p>'}`;
+  }
+  const dials = v.params && Object.keys(v.params).length ? `<p>dials: ${Object.entries(v.params).map(([k, x]) => `${k} <b>${x}</b>`).join(' · ')}</p>` : '';
+  return `<p>${head}</p>${food}${rep}${dials}`;
+}
 function renderPanel() {
   const v = V();
   const st = mode === 'remote' && remote.status !== 'connected' ? `BACKGROUND: ${remote.status}` : '';
@@ -144,6 +167,7 @@ function renderPanel() {
   const since = ago == null ? (v.rows.length ? 'no fact told yet' : '') : ago < 5 ? 'a new fact just now' : `last new fact ${ago} windows ago${ago > 60 ? ' (nothing new to learn here, or Wikipedia is not answering)' : ''}`;
   $('g-told').innerHTML = (v.told.slice(0, 5).map((t) => `<p><b>${esc(t.place || '')}</b> ${esc(t.fact.slice(0, 150))}</p>`).join('') || '<p>nothing yet</p>') + (since ? `<p>${since}</p>` : '');
   $('g-esp').innerHTML = espHtml(v);
+  $('g-sup').innerHTML = supHtml(v);
   $('g-face').hidden = !faceOn; $('g-mood').hidden = faceOn; $('b-face').textContent = faceOn ? 'BARS' : 'FACE';
 }
 
@@ -279,15 +303,41 @@ function frame(now) {
 
 // ---------------------------------------------------------------- the memory matrix
 const mcanvas = $('mcanvas');
+let tab = store.get('tab', 'curve'), curveGeo = null, curveHover = null;
+const ccanvas = $('ccanvas');
+const alsoOn = () => [...document.querySelectorAll('[data-also]')].filter((c) => c.checked).map((c) => c.dataset.also);
+function sizeCanvas(cv) {
+  const d = Math.min(window.devicePixelRatio || 1, 2), w = cv.clientWidth, h = cv.clientHeight;
+  if (w < 50 || h < 50) return null;
+  if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+  const c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); return { c, w, h };
+}
 function drawM() {
   const v = V();
-  if (!matrixOn || !v.rows.length) return;
-  const d = Math.min(window.devicePixelRatio || 1, 2), w = mcanvas.clientWidth, h = mcanvas.clientHeight;
-  if (w < 50 || h < 50) return;
-  if (mcanvas.width !== Math.round(w * d) || mcanvas.height !== Math.round(h * d)) { mcanvas.width = Math.round(w * d); mcanvas.height = Math.round(h * d); }
-  const c = mcanvas.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0);
+  if (!matrixOn) return;
+  if (tab === 'curve') {
+    const z = sizeCanvas(ccanvas); if (!z) return;
+    const span = $('c-span').value;
+    curveGeo = drawCurve(z.c, z.w, z.h, v.series || [], { last: span === 'all' ? 'all' : Number(span), also: alsoOn(), events: v.seriesEvents || [], hover: curveHover });
+    return;
+  }
+  if (!v.rows.length) return;
+  const z = sizeCanvas(mcanvas); if (!z) return;
   const win = $('m-win').value;
-  geo = drawMatrix(c, w, h, v.rows, { window: win === 'all' ? 'all' : Number(win), mode: $('m-mode').value, pinned: pinnedId, hover: hoverId, events: v.events });
+  geo = drawMatrix(z.c, z.w, z.h, v.rows, { window: win === 'all' ? 'all' : Number(win), mode: $('m-mode').value, pinned: pinnedId, hover: hoverId, events: v.events });
+}
+function setTab(t) {
+  tab = t; store.set('tab', t);
+  $('t-curve').classList.toggle('on', t === 'curve'); $('t-matrix').classList.toggle('on', t === 'matrix');
+  $('ccanvas').hidden = t !== 'curve'; $('mcanvas').hidden = t !== 'matrix'; $('mh-curve').hidden = t !== 'curve'; $('mh-matrix').hidden = t !== 'matrix';
+  $('m-detail').textContent = t === 'curve' ? 'Hover the curve to read it.' : 'Hover a column to read it, click to pin it (the map shows where it was).';
+  drawM();
+}
+function curvePointer(ev) {
+  const r = ccanvas.getBoundingClientRect(), p = pointAt(curveGeo, ev.clientX - r.left);
+  curveHover = p ? p.n : null;
+  $('m-detail').textContent = p ? describePoint(p) : 'Hover the curve to read it.';
+  drawM();
 }
 function detailFor(row) {
   const zs = FEATURES.map((k) => [k, row['z_' + k]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
@@ -295,7 +345,7 @@ function detailFor(row) {
   return `#${row.id}  ${clockOf(row.t)}  ${row.place}  ·  P ${row.P}  A ${row.A}  D ${row.D}  energy ${row.energy}  hunger ${row.hunger}  ·  surprise ${row.surprise}, concepts ${row.nodes}, facts ${row.known}  ·  ${row.provenance.split(',')[0]}  ·  largest deviations: ${zs}${row.told ? '  ·  told: ' + row.told.slice(0, 80) : ''}`;
 }
 function matrixPointer(ev, click) {
-  const v = V(); if (!geo || !v.rows.length) return;
+  const v = V(); if (tab !== 'matrix' || !geo || !v.rows.length) return;
   const r = mcanvas.getBoundingClientRect(), h = hit(geo, v.rows, ev.clientX - r.left, ev.clientY - r.top);
   hoverId = h ? h.row.id : null;
   if (h && click) {
@@ -355,7 +405,11 @@ function setup() {
   $('b-legend').onclick = () => { $('g-legend').hidden = !$('g-legend').hidden; };
   $('b-face').onclick = () => { faceOn = !faceOn; store.set('face', faceOn ? '1' : '0'); renderPanel(); };
   $('b-matrix').onclick = () => { matrixOn = !matrixOn; document.body.classList.toggle('nomatrix', !matrixOn); bg = null; layout(); };
-  $('m-mode').onchange = drawM; $('m-win').onchange = drawM;
+  $('m-mode').onchange = drawM; $('m-win').onchange = drawM; $('c-span').onchange = drawM;
+  document.querySelectorAll('[data-also]').forEach((c) => { c.checked = store.get('also_' + c.dataset.also, '0') === '1'; c.onchange = () => { store.set('also_' + c.dataset.also, c.checked ? '1' : '0'); drawM(); }; });
+  $('t-curve').onclick = () => setTab('curve'); $('t-matrix').onclick = () => setTab('matrix');
+  ccanvas.addEventListener('mousemove', curvePointer); ccanvas.addEventListener('mouseleave', () => { curveHover = null; drawM(); });
+  setTab(tab);
   mcanvas.addEventListener('mousemove', (e) => matrixPointer(e, false));
   mcanvas.addEventListener('mouseleave', () => { hoverId = null; drawM(); });
   mcanvas.addEventListener('click', (e) => matrixPointer(e, true));

@@ -8,7 +8,10 @@
 import { distanceM } from './heat.js';
 import { Baselines, FEATURES } from './affect.js';
 import { rng, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker } from './simsense.js';
+import { pickCandidates, destination } from './guide.js';
 import { Mind } from './learn.js';
+import { checkMind } from './health.js';
+import { DIALS, summarize, dialsNow } from './supervisor.js';
 
 export const START = { lat: 51.5102, lon: -0.2446 }; // between Acton and White City
 const round = (x, n = 3) => Math.round(x * 10 ** n) / 10 ** n;
@@ -49,6 +52,8 @@ export class Session {
     this.settings = { light: 'auto', raining: false, source: 'sim' };
     this.esp = { queue: [], count: 0, lastAt: 0, device: '', last: null, battery: null, rssi: null };
     this.pending = null; this.lastDream = null; this.busy = false;
+    this.cells = new Set(); this.lastFactN = 0; this.scoutedAt = -1000; this.healthFixes = 0; this.healthLog = []; this.lastScout = null;
+    this.reports = []; this.paramLog = []; this.series = []; this.stride = 5; this.marks = [];
   }
 
   // ---- sensor windows from outside
@@ -92,6 +97,43 @@ export class Session {
     } finally { this.kfetching.delete(key); }
   }
 
+  // ---- hunger sends her looking. Near home the heat map (places worth talking about) picks the next spot; when she is hungry and
+  // nothing new has been told to her for a while, she looks further out, ring by ring, and heads for the best hot spot she
+  // has not been to. Nobody tells her to: it is her own low energy.
+  cellOf(pos) { return Math.round(pos.lat * 250) + ',' + Math.round(pos.lon * 160); }
+
+  needsScout() {
+    const w = this.walker;
+    if (w.target && w.target.far) return false;
+    if (this.n - this.scoutedAt < 60 || this.n - this.lastFactN < 40) return false;
+    return this.mind.state.hunger > 0.4;
+  }
+
+  async scout() {
+    this.scoutedAt = this.n;
+    const from = { ...this.walker.pos }, home = this.walker.home, w = this.walker;
+    let best = null;
+    for (const ring of [1500, 3000, 6000, 12000]) {
+      const dirs = ring >= 6000 ? 16 : 8;
+      for (let i = 0; i < dirs; i++) {
+        const pt = destination(from, (i * 360) / dirs + (this.rnd() - 0.5) * 20, ring);
+        if (this.radius && distanceM(pt.lat, pt.lon, home.lat, home.lon) > this.radius) continue;
+        let pois; try { pois = await this.io.pois(pt, 1100); } catch { continue; }
+        const cands = pickCandidates(pt, pois, { visited: w.visited, radius: 1100, k: 3, minScore: 2 });
+        if (!cands.length) continue;
+        const heat = cands.reduce((s, c) => s + c.score, 0), seen = this.cells.has(this.cellOf(cands[0])) ? 0.25 : 1;
+        const value = (heat * seen) / (1 + ring / 3000);
+        if (!best || value > best.value) best = { value, ring, c: cands[0] };
+      }
+      if (best && best.value >= 4) break;   // hot enough close by: no need to look further
+    }
+    if (!best) { this.lastScout = { n: this.n, found: false }; return false; }
+    w.target = { lat: best.c.lat, lon: best.c.lon, name: best.c.name, keys: best.c.keys, far: true };
+    this.lastScout = { n: this.n, found: true, km: Math.round(distanceM(from.lat, from.lon, best.c.lat, best.c.lon) / 100) / 10 };
+    this.mark(this.n + 1, 'scout');
+    return true;
+  }
+
   nearestArticle(pos, within = 150) {
     let best = null, bd = within;
     for (const a of this.articles.values()) { const d = distanceM(pos.lat, pos.lon, a.lat, a.lon); if (d < bd) { bd = d; best = a; } }
@@ -122,8 +164,10 @@ export class Session {
       if (!this.pois.length) await this.loadPois(this.walker.pos); else this.loadPois(this.walker.pos);
       // waitForFacts: she walks only as fast as the world can tell her about it (the background mind sets this)
       if (this.waitForFacts) { await this.ensureKnowledge(this.walker.pos); if (!this.kcells.has(this.cellKey(this.walker.pos))) return null; } else this.ensureKnowledge(this.walker.pos);
+      if (!sense && this.needsScout()) await this.scout();
       const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
       this.t += dt; this.n++;
+      this.cells.add(this.cellOf(pos));
       const hour = this.hours(), light = this.lightNow(), raining = this.settings.raining;
       const ctx = placeContext(pos, this.pois, this.walker.visited);
       const feat = sense ? { ...sense.features, hue_dominant: sense.hue_dominant } : synthFeatures(ctx, { light, lum: this.settings.light === 'auto' ? lightLevel(hour) : undefined, raining, speed: this.walker.speed }, this.rnd);
@@ -135,6 +179,9 @@ export class Session {
       const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t);
       if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
       for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';
+      if (out.fresh.length) this.lastFactN = this.n;
+      const hc = checkMind(this.mind, { deep: this.n % 50 === 0 });
+      if (hc.fixed) { this.healthFixes += hc.fixed; this.mark(this.n, 'health'); this.healthLog.push({ n: this.n, issues: hc.issues }); if (this.healthLog.length > 50) this.healthLog.shift(); }
       this.tally(out.winner, label); if (out.inserted) this.tally(out.inserted, label);
       for (const id of [...this.labels.keys()]) if (!this.mind.gng.node(id)) this.labels.delete(id);
       this.winner = out.winner;
@@ -151,8 +198,11 @@ export class Session {
         pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
         depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
         P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
+        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
+        ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
-      this.rows.push(row);
+      this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
+      this.sample(row);
       this.trail.push({ lon: pos.lon, lat: pos.lat }); if (this.trail.length > 400) this.trail.shift();
       const h = this.hours();
       this.clock = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor((h % 1) * 60)).padStart(2, '0');
@@ -163,6 +213,23 @@ export class Session {
       return row;
     } finally { this.busy = false; }
   }
+
+  // what the curve marks (kept for the whole run, and saved)
+  mark(id, type) { const e = { id, type }; this.events.push(e); this.marks.push(e); if (this.marks.length > 1000) this.marks.shift(); }
+
+  // the long curve: one point every `stride` windows; when there are too many the stride doubles and every other point goes
+  sample(r) {
+    if (this.n % this.stride) return;
+    this.series.push([r.id, r.energy, r.strength, r.nodes, r.known, r.hunger, r.rumination, Math.round(r.dist_home_m / 10) / 100, r.mood_P]);
+    if (this.series.length > 4000) { this.series = this.series.filter((_, i) => i % 2 === 0); this.stride *= 2; }
+  }
+
+  // for the supervisor: the latest stretch and the one before it, as numbers
+  evaluationInput(every) {
+    const rs = this.rows, a = Math.max(0, rs.length - every), b = Math.max(0, a - every);
+    return { n: this.n, minutes: Math.round(this.t / 60), latest: summarize(rs, a, rs.length), previous: summarize(rs, b, a), params: dialsNow(this.mind.p) };
+  }
+  recordReport(rep) { this.reports.push(rep); if (this.reports.length > 40) this.reports.shift(); for (const c of rep.applied || []) this.paramLog.push({ n: rep.n, ...c }); if (rep.applied && rep.applied.length) this.mark(this.n, 'tuned'); }
 
   dream() {
     const items = this.mind.dream(3, this.rnd);
@@ -189,6 +256,7 @@ export class Session {
         edges: [...g.edges.values()].map((e) => [e.a, e.b, e.age]),
       },
       rows, events: this.events.filter((e) => e.id > (sinceId || this.n - rowsLimit)), told: this.told.slice(0, 8), dream: this.lastDream, esp: this.espStatus(), note: this.note || '',
+      reports: this.reports.slice(-6), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
     };
   }
 
@@ -199,6 +267,7 @@ export class Session {
       walker: { pos: this.walker.pos, speed: this.walker.speed, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
+      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt },
     };
   }
 
@@ -209,6 +278,10 @@ export class Session {
     s.baselines.s = j.baselines.s; s.baselines.n = j.baselines.n; s.mind = Mind.fromJSON(j.mind);
     s.told = j.told; s.labels = new Map(j.labels.map(([id, m]) => [id, new Map(m)])); s.articles = new Map(j.articles.map((a) => [a.name, a])); s.kcells = new Set(j.kcells); s.events = j.events || [];
     s.rnd = rng(j.seed + j.n);
+    const x = j.extra || {};
+    if (x.params) Object.assign(s.mind.p, x.params);
+    s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || [];
+    s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000;
     return s;
   }
 }

@@ -5,8 +5,14 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 6000] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london.json] [--host 127.0.0.1] [--fresh]
-// --radius is how far (m) from the start she may wander; 0 lets her wander off for ever, which she will (into the countryside).
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh]
+//                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
+// --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
+// --llm: a language model (DeepSeek, key in the DEEPSEEK_API_KEY environment variable, set by you in this terminal) is shown a
+//   summary of how her learning has been going every --every windows (120 windows = 20 minutes of her time, which is real time at
+//   rate 1; --every-min 20 says the same) and answers with a report. report: it is logged, nothing changes. apply: the changes that
+//   pass the checks in web/supervisor.js (known dials, in range, 20% at most, three at most) are made, each logged with its reason.
+//   off: it is never called. The raw run is --llm off; the supervised run is --llm apply; same --seed and --knowledge for both.
 //
 // HTTP (CORS open, for the local page):  GET /state  GET /events (live stream)  GET /rows.csv  GET /graph.json
 //   POST /control {pause, rate, pace, light, rain, source, dream, restart}   POST /sense (an ESP window)
@@ -21,8 +27,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
-const RADIUS = Number(arg('radius', 6000)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
+const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
+const everyMin = Number(arg('every-min', 0)) || 0;
+const LLM = String(arg('llm', 'off')), EVERY = Math.max(10, Math.round(everyMin ? everyMin * 6 : Number(arg('every', 120)))), LLM_MODEL = String(arg('llm-model', process.env.DEEPSEEK_MODEL || 'deepseek-chat'));
+if (!['off', 'report', 'apply'].includes(LLM)) { console.error('--llm must be off, report or apply'); process.exit(1); }
+if (LLM !== 'off' && !process.env.DEEPSEEK_API_KEY) { console.error('--llm ' + LLM + ' needs DEEPSEEK_API_KEY in the environment of this terminal:  export DEEPSEEK_API_KEY=...  (set it yourself; it is never printed or logged)'); process.exit(1); }
 if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !CODE) { console.error('Refusing to listen on ' + HOST + ' without ANTS_ACCESS_CODE: the ESP endpoint would be open to the network.'); process.exit(1); }
 
 // libraries node cannot take from a CDN
@@ -34,18 +44,20 @@ const { configure, poisAround } = await import('../web/tiles.js');
 configure({ VectorTile: vt.VectorTile || vt.default.VectorTile, Pbf: pbf.default || pbf });
 const { Session, START } = await import('../web/session.js');
 const { toCSV } = await import('../web/affect.js');
+const sup = await import('../web/supervisor.js');
 const require = createRequire(import.meta.url);
 const knowledge = require('../api/knowledge.js');
 
 // Facts. If a crawled file exists (node scripts/build_knowledge_cache.mjs) she is told from it and Wikipedia is never asked;
 // otherwise it is asked gently, each spot once, and the answers are kept for a day.
-const KFILE = path.resolve(String(arg('knowledge', path.join(root, 'data', 'knowledge', 'london.json'))));
+const wide = path.join(root, 'data', 'knowledge', 'london15.json');
+const KFILE = path.resolve(String(arg('knowledge', fs.existsSync(wide) ? wide : path.join(root, 'data', 'knowledge', 'london.json'))));
 let klist = null;
 if (fs.existsSync(KFILE)) { try { klist = JSON.parse(fs.readFileSync(KFILE, 'utf8')).articles; console.log(`facts: ${klist.length} articles from ${path.relative(root, KFILE)} (Wikipedia is not asked)`); } catch (e) { console.error('could not read ' + KFILE + ': ' + e.message); } }
 else console.log('facts: no crawled file (run: node scripts/build_knowledge_cache.mjs); asking Wikipedia gently as she goes');
 const kcache = new Map();
 const io = {
-  pois: (pos) => poisAround(pos.lon, pos.lat, 400),
+  pois: (pos, r = 400) => poisAround(pos.lon, pos.lat, r),
   knowledge: async (pos) => {
     if (klist) return { places: knowledge.placesFromList(klist, pos.lat, pos.lon, 300) };
     const k = Math.round(pos.lat * 1000) + ',' + Math.round(pos.lon * 1000), hit = kcache.get(k);
@@ -57,12 +69,18 @@ const io = {
 };
 
 fs.mkdirSync(DIR, { recursive: true });
-const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv');
+const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv'), REPORTS = path.join(DIR, 'supervisor.jsonl'), META = path.join(DIR, 'run.json');
 let session, rowsFile = null, header = null;
 
 function fresh(seed) {
   session = new Session({ seed, pace: PACE, io, radius: RADIUS, waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
-  header = null; try { fs.renameSync(ROWS, path.join(DIR, `rows_${Date.now()}.csv`)); } catch { /* none */ }
+  header = null; const stamp = Date.now();
+  for (const [f, name] of [[ROWS, `rows_${stamp}.csv`], [REPORTS, `supervisor_${stamp}.jsonl`]]) { try { fs.renameSync(f, path.join(DIR, name)); } catch { /* none */ } }
+  writeMeta(seed);
+}
+// what this run is, so that two runs can be compared afterwards without remembering how each was started
+function writeMeta(seed) {
+  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, rate: RATE, pace: PACE, knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
@@ -73,7 +91,8 @@ function load() {
   } catch (e) { console.error('could not resume (' + e.message + '), starting fresh'); fresh(SEED); }
 }
 load();
-let cfg = { paused: false, rate: RATE };
+if (!fs.existsSync(META)) writeMeta(session.seed);
+let cfg = { paused: false, rate: RATE, llm: LLM, every: EVERY };
 session.walker.speed = PACE;
 
 function save() {
@@ -94,11 +113,41 @@ function broadcast() {
   lastSent = session.n;
   for (const c of clients) c.write(`data: ${snap}\n\n`);
 }
+// ---- the supervisor (see web/supervisor.js). The mind waits while the model is asked, so a change lands at exactly the same
+// window however long the answer took.
+let evaluating = false;
+async function callDeepSeek(system, user) {
+  const r = await fetch((process.env.DEEPSEEK_BASE || 'https://api.deepseek.com') + '/chat/completions', {
+    method: 'POST', signal: AbortSignal.timeout(45000),
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
+    body: JSON.stringify({ model: LLM_MODEL, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: 700, response_format: { type: 'json_object' } }),
+  });
+  if (!r.ok) throw new Error('DeepSeek answered ' + r.status);
+  const data = await r.json();
+  return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+}
+async function evaluate() {
+  evaluating = true;
+  try {
+    const inp = session.evaluationInput(EVERY);
+    if (!inp.latest || inp.latest.windows < Math.min(EVERY, 20)) return;
+    const prompt = sup.promptFor(inp);
+    let raw = '', error = null;
+    try { raw = await callDeepSeek(sup.SYSTEM, prompt); } catch (e) { error = String(e.message || e); }
+    const adv = error ? { ok: false, error } : sup.parseAdvice(raw);
+    const proposals = adv.ok ? sup.vet(adv.proposals, session.mind.p) : [];
+    const applied = LLM === 'apply' ? sup.applyChanges(session.mind.p, proposals) : [];
+    const rep = { n: session.n, t: session.t, at: new Date().toISOString(), mode: LLM, ok: adv.ok, error: adv.error || null, diagnosis: adv.diagnosis || '', concerns: adv.concerns || [], proposals, applied, summary: inp.latest, dials_before: inp.params };
+    session.recordReport(rep);
+    fs.appendFileSync(REPORTS, JSON.stringify({ ...rep, prompt, raw }) + '\n');
+    console.log(`supervisor @${session.n} (${LLM}): ${adv.ok ? (adv.diagnosis.slice(0, 110) + '...') : 'no usable answer: ' + adv.error}; ${LLM === 'apply' ? 'changed' : 'would change'} ${proposals.map((c) => `${c.dial} ${c.from}->${c.to}`).join(', ') || 'nothing'}`);
+  } catch (e) { console.error('supervisor failed:', e.message); } finally { evaluating = false; }
+}
 async function tick() {
-  if (cfg.paused) return;
+  if (cfg.paused || evaluating) return;
   try {
     const row = await session.step();
-    if (row) { appendRow(row); if (session.n % 100 === 0) save(); broadcast(); }
+    if (row) { appendRow(row); if (session.n % 100 === 0) save(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } }
   } catch (e) { console.error('step failed:', e.message); }
 }
 function schedule() { clearInterval(timer); timer = setInterval(tick, 1000 / cfg.rate); }
@@ -122,6 +171,8 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { ...cors, 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
       res.write(`data: ${JSON.stringify({ ...session.snapshot(0), cfg })}\n\n`); lastSent = session.n; clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
+    if (req.method === 'GET' && url.pathname === '/series') return send(res, 200, { stride: session.stride, cols: ['n', 'energy', 'strength', 'nodes', 'known', 'hunger', 'rumination', 'km_from_start', 'mood_P'], series: session.series, events: session.marks });
+    if (req.method === 'GET' && url.pathname === '/reports') return send(res, 200, fs.existsSync(REPORTS) ? fs.readFileSync(REPORTS, 'utf8') : '', 'application/x-ndjson');
     if (req.method === 'GET' && url.pathname === '/rows.csv') return send(res, 200, fs.existsSync(ROWS) ? fs.readFileSync(ROWS, 'utf8') : '', 'text/csv');
     if (req.method === 'GET' && url.pathname === '/graph.json') {
       const g = session.mind.gng;
@@ -148,4 +199,4 @@ http.createServer(async (req, res) => {
     }
     send(res, 404, { error: 'not found' });
   } catch (e) { send(res, 400, { error: String(e.message || e) }); }
-}).listen(PORT, HOST, () => console.log(`Yasmine's mind is running: http://${HOST}:${PORT}/state  (rate ${cfg.rate} windows/s, window ${session.n})  files in ${path.relative(root, DIR)}/`));
+}).listen(PORT, HOST, () => console.log(`Yasmine's mind is running: http://${HOST}:${PORT}/state  (rate ${cfg.rate} windows/s, window ${session.n}, radius ${RADIUS || 'none'}, supervisor ${LLM}${LLM !== 'off' ? ' every ' + EVERY + ' windows = ' + Math.round(EVERY / 6) + ' min of her time' : ''})  files in ${path.relative(root, DIR)}/`));

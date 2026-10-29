@@ -27,6 +27,8 @@
   <h2>MIND <button type="button" class="small tiny" id="b-face" title="show her mood as a face or as bars">FACE</button></h2>
   <canvas id="g-face" class="face" hidden></canvas>
   <pre id="g-mood" class="bars"></pre>
+  <h2>SUPERVISOR</h2>
+  <div id="g-sup" class="sup">-</div>
   <h2>THINKING OF</h2>
   <p id="g-think" class="gline">-</p>
   <h2>TOLD LATELY</h2>
@@ -50,13 +52,21 @@
 
 <section id="matrix" class="gmatrix">
   <div class="mhead">
-    <b>MEMORY MATRIX</b>
-    <span>one column per 10 s window · green above, red below · ▲ told ◆ dream ● new concept ✕ forgot</span>
-    <label>SHOW <select id="m-mode"><option value="z" selected>deviations (z)</option><option value="raw">raw values</option></select></label>
-    <label>WINDOWS <select id="m-win"><option value="60">last 60</option><option value="120" selected>last 120</option><option value="240">last 240</option><option value="all">all</option></select></label>
+    <span class="tabs"><button type="button" id="t-curve" class="tab on">ENERGY CURVE</button><button type="button" id="t-matrix" class="tab">MEMORY MATRIX</button></span>
+    <span id="mh-curve" class="mh">
+      <span>green: her energy over the whole run · ▶ sets out to find food · ◆ supervisor changed a dial · ! repaired a number</span>
+      <label>SPAN <select id="c-span"><option value="360">last hour (360)</option><option value="2160">last 6 hours</option><option value="all" selected>all</option></select></label>
+      <label>ALSO <label class="chk"><input type="checkbox" data-also="strength">strength</label> <label class="chk"><input type="checkbox" data-also="rumination">rumination</label> <label class="chk"><input type="checkbox" data-also="facts">facts</label> <label class="chk"><input type="checkbox" data-also="concepts">concepts</label> <label class="chk"><input type="checkbox" data-also="distance">km from start</label></label>
+    </span>
+    <span id="mh-matrix" class="mh" hidden>
+      <span>one column per 10 s window · green above, red below · ▲ told ◆ dream ● new concept ✕ forgot</span>
+      <label>SHOW <select id="m-mode"><option value="z" selected>deviations (z)</option><option value="raw">raw values</option></select></label>
+      <label>WINDOWS <select id="m-win"><option value="60">last 60</option><option value="120" selected>last 120</option><option value="240">last 240</option><option value="all">all</option></select></label>
+    </span>
   </div>
-  <canvas id="mcanvas"></canvas>
-  <p id="m-detail" class="mdetail">Hover a column to read it, click to pin it (the map shows where it was).</p>
+  <canvas id="mcanvas" hidden></canvas>
+  <canvas id="ccanvas"></canvas>
+  <p id="m-detail" class="mdetail">Hover the curve to read it.</p>
 </section>
 
 <footer class="gbar">
