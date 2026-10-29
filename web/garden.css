@@ -44,3 +44,9 @@ body.nomatrix .gmatrix { display: none; }
 .esp .row { display: flex; gap: 4px; align-items: center; }
 .esp .meter { display: inline-block; height: 5px; background: #1b6b45; margin-right: 3px; vertical-align: middle; }
 #l-input[hidden] { display: none; }
+
+.glegend { position: fixed; z-index: 3; right: 16px; top: calc(74px + min(200px, 28vh) + 8px); width: min(300px, 44vw); background: rgba(5,6,6,.88); border: 2px solid #1b6b45; padding: 6px 8px; font-size: 0.66rem; line-height: 1.3; color: var(--cream); max-height: 34vh; overflow: auto; }
+.glegend[hidden] { display: none; }
+.glegend b { color: var(--red); font-family: var(--display); letter-spacing: 0.1em; font-weight: 400; }
+.glegend p { margin: 4px 0; }
+.lg.g { color: var(--neon); } .lg.r { color: var(--red); }

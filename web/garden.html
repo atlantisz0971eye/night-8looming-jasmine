@@ -37,6 +37,14 @@
 </section>
 
 <div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
+<div id="g-legend" class="glegend" hidden>
+  <b>HOW TO READ THE DOTS</b>
+  <p><span class="lg g">▮</span> green: the concept was born when she felt well · <span class="lg r">▮</span> red: when she did not</p>
+  <p>brightness = strength. Dim means it is fading and may be forgotten; bright means stable or just recalled.</p>
+  <p>the cream dot in the middle is the concept itself; a frame round it is what she is thinking of now.</p>
+  <p>the 5 x 5 pattern is the concept's vector: the top two rows are the ten sensed features (brightness, contrast, saturation, colour variety, edges / frame change, loudness, pitch, noisiness, onsets), the three rows below are the facts she knows about the place. A brighter cell is above the average concept.</p>
+  <p>teal dotted lines are associations (fainter = older). Cream ghosts are things she imagined, joined to the two concepts they came from. Red rings: surprise. Grey rings: hunger.</p>
+</div>
 
 <p id="g-dream" class="gdream"></p>
 
@@ -62,6 +70,8 @@
   <label>LIGHT <select id="s-light"><option value="auto" selected>by the clock</option><option>night</option><option>dawn</option><option>day</option><option>golden</option><option>dusk</option></select></label>
   <label><input type="checkbox" id="c-rain"> RAIN</label>
   <button type="button" class="alt" id="b-follow">FOLLOW: ON</button>
+  <button type="button" class="alt" id="b-glyph">GLYPHS: TRUE</button>
+  <button type="button" class="alt" id="b-legend">LEGEND</button>
   <button type="button" class="alt" id="b-matrix">MATRIX</button>
   <button type="button" class="alt" id="b-dream">DREAM NOW</button>
   <button type="button" class="alt" id="b-csv">EXPORT CSV</button>

@@ -169,8 +169,28 @@ function layout() {
 
 function put(x, y, c, a = 1) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= lw || y >= lh) return; lctx.globalAlpha = a; lctx.fillStyle = c; lctx.fillRect(x, y, 1, 1); lctx.globalAlpha = 1; }
 
-// the pattern in a concept's glyph is its own vector: a lit dot where it is above the average concept
-function glyphBits(w, mean) { const out = []; for (let i = 0; i < 25; i++) { const k = (i * 7 + 3) % w.length; out.push(w[k] > mean[k] + 0.002); } return out; }
+// The pattern in a concept's glyph is its own vector read out: 25 cells, the ten sensed features first (two rows), then
+// the fifteen fact dimensions that differ most between concepts (three rows). A cell is brighter the further that
+// dimension is above the average concept and dark when it is below: so two concepts that differ look different.
+// TIDY keeps the earlier, cruder encoding (six repeated dimensions) because its regular squares look good on a wall.
+let tidy = store.get('tidy', '0') === '1';
+function glyphModel(nodes) {
+  const dim = nodes[0] ? nodes[0].w.length : 42, n = Math.max(1, nodes.length);
+  const mean = new Float64Array(dim), sd = new Float64Array(dim);
+  for (const nd of nodes) for (let i = 0; i < dim; i++) mean[i] += nd.w[i] / n;
+  for (const nd of nodes) for (let i = 0; i < dim; i++) sd[i] += (nd.w[i] - mean[i]) ** 2 / n;
+  for (let i = 0; i < dim; i++) sd[i] = Math.sqrt(sd[i]);
+  const facts = [...Array(Math.max(0, dim - 10)).keys()].map((i) => i + 10).sort((a, b) => sd[b] - sd[a]).slice(0, 15).sort((a, b) => a - b);
+  return { mean, sd, dims: [...Array(Math.min(10, dim)).keys(), ...facts] };
+}
+// 25 brightnesses, 0..1 (0 = dark)
+function glyphCells(w, m) {
+  if (tidy) return Array.from({ length: 25 }, (_, i) => { const k = (i * 7 + 3) % w.length; return w[k] > m.mean[k] + 0.002 ? 0.9 : 0; });
+  return Array.from({ length: 25 }, (_, i) => { const k = m.dims[i]; if (k === undefined) return 0; const z = (w[k] - m.mean[k]) / (m.sd[k] + 0.02); return Math.min(1, Math.max(0, (z + 1) / 2.6)); });
+}
+function drawGlyph(x, y, w, m, col, alpha) {
+  glyphCells(w, m).forEach((v, i) => { if (v > 0.18) put(x - 2 + (i % 5), y - 2 + Math.floor(i / 5), col, Math.min(1, alpha * (tidy ? 1 : 0.3 + 0.7 * v))); });
+}
 
 // the face, in the same kind of dots
 const fcv = $('g-face'), fctx = fcv.getContext('2d');
@@ -218,13 +238,13 @@ function frame(now) {
     for (let i = 3; i < n - 3; i += 2) put(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, COL.edge, a);
   }
   // concepts: a glyph each. A fading concept is dimmer, a recalled or hot one brighter.
-  const mean = meanVec(nodes);
+  const gm = glyphModel(nodes);
   for (const n of nodes) {
     const x = sx(n.pos), y = sy(n.pos); if (x < -4 || y < -4 || x > lw + 4 || y > lh + 4) continue;
     const c = n.tone === 'r' ? COL.red : COL.neon, active = n.id === v.winner, sel = n.id === selected;
     const bright = 0.35 + 0.65 * Math.min(1, n.S ?? 0.5) + Math.min(0.25, (n.heat || 0) * 0.05);
     if (z >= 0.7) {
-      glyphBits(n.w, mean).forEach((on, i) => on && put(x - 2 + (i % 5), y - 2 + Math.floor(i / 5), c, Math.min(1, active ? 1 : bright)));
+      drawGlyph(x, y, n.w, gm, c, Math.min(1, active ? 1 : bright));
       put(x, y, COL.cream, Math.min(0.9, 0.2 + 0.5 * (n.S ?? 0.5)));
     } else put(x, y, c, Math.min(1, bright));
     if (active) for (let k = -4; k <= 4; k++) { const a = 0.5 + 0.4 * Math.sin(now / 200); put(x + k, y - 4, COL.cream, a); put(x + k, y + 4, COL.cream, a); put(x - 4, y + k, COL.cream, a); put(x + 4, y + k, COL.cream, a); }
@@ -236,7 +256,7 @@ function frame(now) {
     if (age >= 1) { ghosts.splice(i, 1); continue; }
     const x = sx(gh.pos), y = sy(gh.pos), a = (1 - age) * (0.6 + 0.4 * Math.sin(now / 90 + i));
     for (const id of gh.from) { const P = byId.get(id); if (!P) continue; const px = sx(P.pos), py = sy(P.pos), n = Math.hypot(px - x, py - y); for (let k = 2; k < n; k += 3) put(x + ((px - x) * k) / n, y + ((py - y) * k) / n, COL.cream, a * 0.5); }
-    glyphBits(gh.vec, mean).forEach((on, k) => on && put(x - 2 + (k % 5), y - 2 + Math.floor(k / 5), COL.cream, a));
+    drawGlyph(x, y, gh.vec, gm, COL.cream, a);
   }
   // pulses: surprise (red) and hunger (grey) spreading from a concept
   for (let i = pulses.length - 1; i >= 0; i--) {
@@ -328,6 +348,9 @@ function setup() {
   $('c-rain').onchange = () => { if (mode === 'remote') ctl({ rain: $('c-rain').checked }); else applyLocalSettings(); };
   $('b-dream').onclick = () => ctl({ dream: true });
   $('b-follow').onclick = () => { follow = !follow; $('b-follow').textContent = 'FOLLOW: ' + (follow ? 'ON' : 'OFF'); };
+  $('b-glyph').onclick = () => { tidy = !tidy; store.set('tidy', tidy ? '1' : '0'); $('b-glyph').textContent = 'GLYPHS: ' + (tidy ? 'TIDY' : 'TRUE'); };
+  $('b-glyph').textContent = 'GLYPHS: ' + (tidy ? 'TIDY' : 'TRUE');
+  $('b-legend').onclick = () => { $('g-legend').hidden = !$('g-legend').hidden; };
   $('b-face').onclick = () => { faceOn = !faceOn; store.set('face', faceOn ? '1' : '0'); renderPanel(); };
   $('b-matrix').onclick = () => { matrixOn = !matrixOn; document.body.classList.toggle('nomatrix', !matrixOn); bg = null; layout(); };
   $('m-mode').onchange = drawM; $('m-win').onchange = drawM;
@@ -370,6 +393,6 @@ function setup() {
   if (new URLSearchParams(location.search).get('mind') === 'background') setMode('remote');
   schedule();
   requestAnimationFrame(frame);
-  window.garden = { get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
+  window.garden = { glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
 }
 setup();
