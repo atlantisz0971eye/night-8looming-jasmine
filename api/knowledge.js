@@ -18,6 +18,11 @@ function sentences(text) {
     .slice(0, 12);
 }
 
+// The project never talks about schools, nurseries or clinics (children, health): they are not told to her either.
+const OFF_LIMITS = /\b(school|academy|nursery|pre-?school|kindergarten|sixth form|hospital|clinic|surgery|medical cent(?:re|er)|health cent(?:re|er))\b/i;
+const MUSEUMISH = /\b(museum|gallery|heritage)\b/i;
+function offLimits(title, description) { const t = `${title} ${description || ''}`; return OFF_LIMITS.test(t) && !MUSEUMISH.test(t); }
+
 async function articlesNear(lat, lon, radius) {
   const g = new URL(WIKI);
   g.search = new URLSearchParams({ action: 'query', list: 'geosearch', gscoord: `${lat}|${lon}`, gsradius: String(radius), gslimit: '10', format: 'json' });
@@ -32,7 +37,7 @@ async function articlesNear(lat, lon, radius) {
   });
   const er = await timedFetch(e, { headers: { 'user-agent': UA } });
   const pages = er.ok ? ((await er.json()).query || {}).pages || {} : {};
-  return hits.map((h) => {
+  return hits.filter((h) => !offLimits(h.title, (pages[h.pageid] || {}).description)).map((h) => {
     const p = pages[h.pageid] || {};
     const facts = sentences(p.extract);
     if (p.description) facts.unshift(`${h.title}: ${p.description}.`);
@@ -61,4 +66,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-Object.assign(module.exports, { sentences, articlesNear, clearCache: () => cache.clear() });
+Object.assign(module.exports, { sentences, articlesNear, offLimits, clearCache: () => cache.clear() });

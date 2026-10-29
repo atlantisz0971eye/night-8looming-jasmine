@@ -12,6 +12,11 @@ const MAX_TILES = 24;
 let setup = null; // { VectorTile, Pbf, template }
 const tiles = new Map(); // "x/y" -> Promise<pois[]>
 
+// In node (the background daemon) there are no CDN imports: it hands in the two libraries it installed itself.
+export function configure({ VectorTile, Pbf }) {
+  setup = (async () => ({ VectorTile, Pbf, template: (await fetch(TILEJSON).then((r) => r.json())).tiles[0] }))();
+}
+
 function init() {
   setup =
     setup ||

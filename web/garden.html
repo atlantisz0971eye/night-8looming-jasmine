@@ -24,12 +24,15 @@
   <p id="g-clock" class="gline">--:--</p>
   <p id="g-place" class="gline strong">starting...</p>
   <p id="g-env" class="gline dim"></p>
-  <h2>MIND</h2>
+  <h2>MIND <button type="button" class="small tiny" id="b-face" title="show her mood as a face or as bars">FACE</button></h2>
+  <canvas id="g-face" class="face" hidden></canvas>
   <pre id="g-mood" class="bars"></pre>
   <h2>THINKING OF</h2>
   <p id="g-think" class="gline">-</p>
   <h2>TOLD LATELY</h2>
   <div id="g-told" class="told"></div>
+  <h2>SENSOR INPUT</h2>
+  <div id="g-esp" class="esp"></div>
   <p id="g-note" class="gline dim"></p>
 </section>
 
@@ -40,7 +43,7 @@
 <section id="matrix" class="gmatrix">
   <div class="mhead">
     <b>MEMORY MATRIX</b>
-    <span>one column per 10 s window · green above, red below · ▲ told ◆ dream ● new concept</span>
+    <span>one column per 10 s window · green above, red below · ▲ told ◆ dream ● new concept ✕ forgot</span>
     <label>SHOW <select id="m-mode"><option value="z" selected>deviations (z)</option><option value="raw">raw values</option></select></label>
     <label>WINDOWS <select id="m-win"><option value="60">last 60</option><option value="120" selected>last 120</option><option value="240">last 240</option><option value="all">all</option></select></label>
   </div>
@@ -49,6 +52,8 @@
 </section>
 
 <footer class="gbar">
+  <label>MIND <select id="s-source"><option value="local" selected>IN THIS PAGE</option><option value="remote">BACKGROUND</option></select></label>
+  <label id="l-input" hidden>INPUT <select id="s-input"><option value="sim" selected>simulated</option><option value="mixed">real when there is</option><option value="esp">real only (ESP)</option></select></label>
   <button type="button" id="b-play">PAUSE</button>
   <button type="button" class="alt" id="b-step" title="one window forward (use while paused)">STEP</button>
   <label>TIME <select id="s-speed">

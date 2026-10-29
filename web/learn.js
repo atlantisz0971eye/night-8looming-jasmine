@@ -85,8 +85,14 @@ export class GNG {
   neighbours(id) { const out = []; for (const e of this.edges.values()) if (e.a === id) out.push(e.b); else if (e.b === id) out.push(e.a); return out; }
 
   add(w, pos) {
-    const n = { id: this.nextId++, w: Float64Array.from(w), err: 0, hits: 0, born: this.count, pos: pos || { x: (this.random() - 0.5) * 20, y: (this.random() - 0.5) * 20 }, v: { x: 0, y: 0 } };
+    const n = { id: this.nextId++, w: Float64Array.from(w), err: 0, hits: 0, born: this.count, pos: pos || { x: (this.random() - 0.5) * 20, y: (this.random() - 0.5) * 20 }, v: { x: 0, y: 0 }, S: 0.5, heat: 0, tag: 0, reinf: 0, recalls: 0, lastHit: this.count };
     this.nodes.push(n); return n;
+  }
+
+  // forget a concept: it and its associations are gone
+  remove(id) {
+    this.nodes = this.nodes.filter((n) => n.id !== id);
+    for (const [k, e] of this.edges) if (e.a === id || e.b === id) this.edges.delete(k);
   }
 
   connect(a, b) { this.edges.set(GNG.key(a, b), { a: Math.min(a, b), b: Math.max(a, b), age: 0 }); }
@@ -158,6 +164,14 @@ export class GNG {
     }
   }
 
+  // imagine from one concept: between it and one of its neighbours
+  imagineFrom(id, random = this.random) {
+    const A = this.node(id); if (!A) return null;
+    const ns = this.neighbours(id).map((i) => this.node(i)).filter(Boolean); if (!ns.length) return null;
+    const B = ns[Math.floor(random() * ns.length)], t = 0.25 + 0.5 * random();
+    return { vec: A.w.map((v, i) => v + (B.w[i] - v) * t), pos: { x: A.pos.x + (B.pos.x - A.pos.x) * t, y: A.pos.y + (B.pos.y - A.pos.y) * t }, from: [A.id, B.id], t, provenance: 'inferred' };
+  }
+
   // Something she makes up: a point between two concepts that are linked, as she might imagine a place she has not
   // seen from two she knows. Returns the vector, where it sits on the canvas, and what it was made from.
   imagine(random = this.random) {
@@ -197,8 +211,8 @@ export class Knowledge {
 // ---------- 4. how the learning is going, as affect ----------
 export class Dynamics {
   constructor(p = {}) {
-    this.p = { fast: 0.2, slow: 0.03, gainTarget: 0.05, gainAlpha: 0.02, ...p };
-    this.fast = null; this.slow = null; this.mean = null; this.var = 0.01; this.gain = 0.05; this.n = 0;
+    this.p = { fast: 0.2, slow: 0.03, mood: 0.01, gainTarget: 0.05, gainAlpha: 0.02, ...p };
+    this.fast = null; this.slow = null; this.mean = null; this.var = 0.01; this.gain = 0.05; this.n = 0; this.m = { P: 0, A: 0, D: 0 };
   }
 
   // err: how wrong she was (any positive number); gain: facts learned this moment
@@ -210,31 +224,44 @@ export class Dynamics {
     this.fast += fast * (err - this.fast); this.slow += slow * (err - this.slow);
     this.gain += gainAlpha * (gain - this.gain); this.n++;
     const progress = (this.slow - this.fast) / (this.slow + 1e-6);          // positive while the error is falling
-    return {
-      P: Math.round(Math.tanh(3 * progress) * 1000) / 1000,                  // valence: learning progress
-      A: Math.round(Math.tanh(z / 2) * 1000) / 1000,                         // arousal: how large the surprise is
-      D: Math.round(Math.tanh(1 - this.fast / (this.mean + 1e-6)) * 1000) / 1000, // dominance: predicting better than usual
-      hunger: Math.round(clamp(1 - this.gain / this.p.gainTarget, 0, 1) * 1000) / 1000,
-      surprise: err, progress,
-    };
+    const r3 = (x) => Math.round(x * 1000) / 1000;
+    const P = Math.tanh(3 * progress), A = Math.tanh(z / 2), D = Math.tanh(1 - this.fast / (this.mean + 1e-6));
+    // the feeling follows each moment; the mood is the same thing averaged over about a hundred windows
+    const k = this.p.mood; this.m.P += k * (P - this.m.P); this.m.A += k * (A - this.m.A); this.m.D += k * (D - this.m.D);
+    return { P: r3(P), A: r3(A), D: r3(D), mood: { P: r3(this.m.P), A: r3(this.m.A), D: r3(this.m.D) }, hunger: r3(clamp(1 - this.gain / this.p.gainTarget, 0, 1)), surprise: err, progress };
   }
 }
 
 // ---------- the whole mind ----------
+// Learning, forgetting and recall as one loop. Every concept has a strength S. Meeting it strengthens it, by less when it is
+// met again and again in a short time (heat: habituation) and by more when the meetings are spaced out. Time weakens
+// it, more slowly the more it has been reinforced, and a concept that falls below a threshold is forgotten. Recall is
+// attention: a cue is matched against all concepts (nearness, emotional weight, heat), a few are chosen by softmax,
+// and what is recalled is strengthened again and drifts a little towards the cue (it is rebuilt, not replayed). Recall
+// and dreaming cost energy; energy comes from learning facts and is spent by living; hunger is low energy.
+export const MIND_PARAMS = {
+  tau0: 500, reinfGain: 0.8, pruneBelow: 0.04, spacingG: 30, habit: 0.25, heatDecay: 0.92, gainS: 0.35,
+  recallGain: 0.25, reconsolidate: 0.02, recallTemp: 0.15, recallTop: 12,
+  eFact: 0.04, eProg: 0.01, eBase: 0.004, eRecall: 0.01, eMin: 0.05, eStart: 0.6, eHungry: 0.6,
+};
+
 export class Mind {
-  constructor({ featureDim = 10, factDim = 32, factWeight = 0.6, seed = 1, gng = {} } = {}) {
-    this.fd = featureDim; this.kd = factDim; this.factWeight = factWeight;
+  constructor({ featureDim = 10, factDim = 32, factWeight = 0.6, seed = 1, gng = {}, params = {} } = {}) {
+    this.fd = featureDim; this.kd = factDim; this.factWeight = factWeight; this.seed = seed;
+    this.p = { ...MIND_PARAMS, ...params };
     this.predictor = new Predictor(featureDim);
-    this.gng = new GNG(featureDim + factDim, { seed, ...gng });
+    this.gng = new GNG(featureDim + factDim, { seed, maxNodes: 300, ...gng });
     this.knowledge = new Knowledge();
     this.dynamics = new Dynamics();
-    this.placeVec = new Float64Array(factDim); this.recent = []; this.t = 0;
-    this.err = 0.1; this.state = { P: 0, A: 0, D: 0, hunger: 0 };
+    this.placeVec = new Float64Array(factDim); this.recent = []; this.t = 0; this.count = 0;
+    this.err = 0.1; this.state = { P: 0, A: 0, D: 0, hunger: 0, mood: { P: 0, A: 0, D: 0 } };
+    this.energy = this.p.eStart; this.recallLog = []; this.recallTotal = 0; this.forgotTotal = 0;
   }
 
   // One moment. features: array in 0..1 (length featureDim). place: { name, facts: [string] } (facts she can be told here).
   perceive(features, place = {}, t = this.t + 10) {
-    this.t = t;
+    this.t = t; this.count++;
+    const p = this.p;
     let gain = 0, fresh = [];
     if (place.clear) this.placeVec = new Float64Array(this.kd); // nowhere she has been told about
     if (place.name && place.facts) {
@@ -244,25 +271,121 @@ export class Mind {
     }
     const predErr = this.predictor.observe(features);
     const x = [...features, ...Array.from(this.placeVec, (v) => v * this.factWeight)];
-    const l = this.gng.learn(x);
+    // how hot is the concept this moment resembles? a thing met again and again teaches less
+    for (const n of this.gng.nodes) n.heat *= p.heatDecay;
+    const near = this.gng.nearest(x);
+    const hab = 1 / (1 + p.habit * (near ? near.node.heat : 0));
+    const l = this.gng.learn(x, hab);
     this.recent.push(x); if (this.recent.length > 300) this.recent.shift();
+    // the winner is strengthened: more when the meetings are spaced, less when they are massed; it keeps an emotional weight
+    const w = this.gng.node(l.winner);
+    if (w) {
+      const gap = this.count - (w.lastHit ?? this.count - 1000), spacing = 1 - Math.exp(-gap / p.spacingG);
+      w.S = clamp(w.S + p.gainS * (1 - w.S) * (0.2 + 0.8 * spacing) * hab, 0, 1);
+      w.reinf += spacing; w.heat += 1; w.lastHit = this.count;
+      w.tag = 0.9 * w.tag + 0.1 * (Math.abs(this.state.P) + Math.abs(this.state.A));
+    }
+    const forgot = this.forget(l.winner);
     this.gng.layout(2);
     // surprise: the prediction miss and the distance from anything she already has a concept for
     const err = predErr === null ? this.err : Math.sqrt((predErr * predErr + l.quant * l.quant) / 2);
     this.err = err;
-    this.state = this.dynamics.update(err, gain);
-    return { ...this.state, predErr, quant: l.quant, inserted: l.inserted, winner: l.winner, gain, fresh, nodes: this.gng.nodes.length, edges: this.gng.edges.size, known: this.knowledge.total() };
+    const dyn = this.dynamics.update(err, gain);
+    // energy: facts and learning bring it, living spends it; hunger is not having enough
+    this.energy = clamp(this.energy + p.eFact * gain + p.eProg * Math.max(0, dyn.progress) - p.eBase, 0, 1);
+    this.state = { ...dyn, hunger: Math.round(clamp(1 - this.energy / p.eHungry, 0, 1) * 1000) / 1000, intakeHunger: dyn.hunger };
+    return { ...this.state, energy: Math.round(this.energy * 1000) / 1000, predErr, quant: l.quant, inserted: l.inserted, winner: l.winner, gain, fresh, forgot, nodes: this.gng.nodes.length, edges: this.gng.edges.size, known: this.knowledge.total() };
   }
 
-  // Dreaming: she imagines a few things from her concepts and learns from them gently (replay). Returns what she imagined.
+  // time weakens every concept, more slowly the more it has been reinforced; the weakest fall away
+  forget(keepId = null) {
+    const p = this.p, gone = [];
+    for (const n of this.gng.nodes) { n.S *= Math.exp(-1 / (p.tau0 * (1 + p.reinfGain * n.reinf))); if (n.S < p.pruneBelow && n.id !== keepId) gone.push(n.id); }
+    if (this.gng.nodes.length - gone.length < 3) return 0;
+    for (const id of gone) this.gng.remove(id);
+    this.forgotTotal += gone.length;
+    return gone.length;
+  }
+
+  // Attention recall: match a cue against all concepts, choose k by softmax, strengthen and rebuild what is chosen.
+  recall(cue, { k = 3, random = Math.random } = {}) {
+    const p = this.p;
+    if (this.energy < p.eMin) return { items: [], tired: true };
+    const nodes = this.gng.nodes; if (!nodes.length) return { items: [], tired: false };
+    const scored = nodes.map((n) => {
+      const sim = 1 / (1 + Math.sqrt(d2(n.w, cue)) * 4);
+      const rescue = 1 + Math.max(0, 0.5 - n.S);               // what is fading is easier to catch
+      return { n, score: sim * sim * (0.5 + n.tag) * (0.5 + Math.min(1, n.heat / 3)) * rescue };
+    }).sort((a, b) => b.score - a.score).slice(0, p.recallTop);
+    const mx = scored[0].score || 1;
+    const w = scored.map((s) => Math.exp((s.score / mx - 1) / p.recallTemp));
+    const items = [];
+    for (let i = 0; i < Math.min(k, scored.length); i++) {
+      let tot = w.reduce((a, b) => a + b, 0), r = random() * tot, j = 0;
+      for (; j < w.length - 1; j++) { r -= w[j]; if (r <= 0) break; }
+      const n = scored[j].n; w[j] = 0;
+      n.S = clamp(n.S + p.recallGain * (1 - n.S), 0, 1); n.reinf += 0.5; n.heat += 0.5; n.recalls++;
+      for (let q = 0; q < n.w.length; q++) n.w[q] += p.reconsolidate * (cue[q] - n.w[q]);   // rebuilt towards the present
+      items.push({ id: n.id, score: scored[j].score, S: n.S });
+      this.recallLog.push(n.id); this.recallTotal++;
+    }
+    if (this.recallLog.length > 100) this.recallLog.splice(0, this.recallLog.length - 100);
+    this.energy = clamp(this.energy - p.eRecall * items.length, 0, 1);
+    return { items, tired: false };
+  }
+
+  // rumination: how much of the recent recalling went to the same few concepts (0 = spread out, 1 = the same three)
+  rumination() {
+    const log = this.recallLog.slice(-50); if (log.length < 10) return 0;
+    const c = new Map(); for (const id of log) c.set(id, (c.get(id) || 0) + 1);
+    const top = [...c.values()].sort((a, b) => b - a).slice(0, 3).reduce((a, b) => a + b, 0);
+    return Math.round((top / log.length) * 1000) / 1000;
+  }
+
+  // Dreaming is recall with a purpose: she recalls from what she is thinking of, imagines between each recalled concept and
+  // one it is linked to, and learns a little from what she made up (replay).
   dream(n = 3, random = Math.random) {
+    const cue = this.recent.length ? this.recent[this.recent.length - 1] : new Array(this.fd + this.kd).fill(0);
+    const rec = this.recall(cue, { k: n, random });
     const out = [];
-    for (let i = 0; i < n; i++) {
-      const im = this.gng.imagine(random); if (!im) break;
+    for (const it of rec.items) {
+      const im = this.gng.imagineFrom(it.id, random); if (!im) continue;
       this.gng.learn(im.vec, 0.3);
       const near = this.gng.nearest(im.vec);
-      out.push({ ...im, nearest: near ? near.node.id : null });
+      out.push({ ...im, nearest: near ? near.node.id : null, recalled: it.id });
     }
+    out.tired = rec.tired;
     return out;
+  }
+
+  stats() {
+    const ns = this.gng.nodes, m = (f) => (ns.length ? ns.reduce((s, n) => s + f(n), 0) / ns.length : 0);
+    return { nodes: ns.length, meanS: Math.round(m((n) => n.S) * 1000) / 1000, meanHeat: Math.round(m((n) => n.heat) * 100) / 100, recalls: this.recallTotal, forgot: this.forgotTotal, rumination: this.rumination(), energy: Math.round(this.energy * 1000) / 1000 };
+  }
+
+  // save and load: everything that makes her who she is now (the knowledge keeps its text; its vectors are rebuilt)
+  toJSON() {
+    const g = this.gng;
+    return {
+      v: 1, fd: this.fd, kd: this.kd, factWeight: this.factWeight, seed: this.seed, t: this.t, count: this.count, energy: this.energy, err: this.err, state: this.state,
+      recallLog: this.recallLog, recallTotal: this.recallTotal, forgotTotal: this.forgotTotal, placeVec: Array.from(this.placeVec),
+      predictor: { dim: this.predictor.dim, mu: this.predictor.mu, W: this.predictor.W.map((r) => Array.from(r)), last: this.predictor.last ? Array.from(this.predictor.last) : null },
+      gng: { dim: g.dim, o: g.o, count: g.count, nextId: g.nextId, nodes: g.nodes.map((n) => ({ ...n, w: Array.from(n.w), f: undefined })), edges: [...g.edges.values()] },
+      knowledge: this.knowledge.items.map((i) => ({ id: i.id, place: i.place, text: i.text, t: i.t, source: i.source })),
+      dynamics: { fast: this.dynamics.fast, slow: this.dynamics.slow, mean: this.dynamics.mean, var: this.dynamics.var, gain: this.dynamics.gain, n: this.dynamics.n, m: this.dynamics.m },
+    };
+  }
+
+  static fromJSON(j, opts = {}) {
+    const m = new Mind({ featureDim: j.fd, factDim: j.kd, factWeight: j.factWeight, seed: j.seed, ...opts });
+    m.t = j.t; m.count = j.count; m.energy = j.energy; m.err = j.err; m.state = j.state; m.recallLog = j.recallLog || []; m.recallTotal = j.recallTotal || 0; m.forgotTotal = j.forgotTotal || 0;
+    m.placeVec = Float64Array.from(j.placeVec);
+    m.predictor.W = j.predictor.W.map((r) => Float64Array.from(r)); m.predictor.last = j.predictor.last ? Float64Array.from(j.predictor.last) : null;
+    const g = m.gng; g.o = j.gng.o; g.count = j.gng.count; g.nextId = j.gng.nextId; g.random = rng((j.seed ?? 1) + j.gng.count);
+    g.nodes = j.gng.nodes.map((n) => ({ ...n, w: Float64Array.from(n.w), v: n.v || { x: 0, y: 0 } }));
+    g.edges = new Map(j.gng.edges.map((e) => [GNG.key(e.a, e.b), e]));
+    for (const it of j.knowledge) { m.knowledge.seen.add(normText(it.text).slice(0, 160)); const item = { ...it, vec: hashVector(it.text) }; m.knowledge.items.push(item); if (!m.knowledge.byPlace.has(it.place)) m.knowledge.byPlace.set(it.place, []); m.knowledge.byPlace.get(it.place).push(item); }
+    Object.assign(m.dynamics, j.dynamics);
+    return m;
   }
 }

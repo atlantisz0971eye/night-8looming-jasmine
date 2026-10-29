@@ -26,6 +26,17 @@ export function lightPhaseAt(hour) {
 }
 const LIGHT = { night: 0.12, dawn: 0.3, day: 0.62, golden: 0.5, dusk: 0.32 };
 
+// the base brightness of the day at an hour, interpolated so the light changes smoothly instead of in steps
+const LIGHT_POINTS = [[0, 0.12], [5, 0.12], [6.5, 0.3], [8, 0.62], [16, 0.62], [17.5, 0.5], [19, 0.32], [20.5, 0.12], [24, 0.12]];
+export function lightLevel(hour) {
+  const h = ((hour % 24) + 24) % 24;
+  for (let i = 1; i < LIGHT_POINTS.length; i++) {
+    const [h1, v1] = LIGHT_POINTS[i];
+    if (h <= h1) { const [h0, v0] = LIGHT_POINTS[i - 1]; return v0 + ((v1 - v0) * (h - h0)) / (h1 - h0); }
+  }
+  return 0.12;
+}
+
 // a smooth stand-in for traffic, since the tiles used here have no road class: it varies slowly across the map
 export function trafficProxy(lat, lon) {
   return clamp(0.5 + 0.25 * Math.sin(lat * 4100 + 1) + 0.25 * Math.sin(lon * 3300 + 2));
@@ -60,7 +71,7 @@ export function synthFeatures(ctx, env, random = Math.random) {
   const night = env.light === 'night';
   const fs = ctx.food + ctx.shops;
   const crowd = fs + ctx.landmarks;
-  const lum = clamp((LIGHT[env.light] ?? 0.4) + 0.05 * ctx.nature - 0.08 * rain + n(0.03));
+  const lum = clamp((env.lum ?? LIGHT[env.light] ?? 0.4) + 0.05 * ctx.nature - 0.08 * rain + n(0.03));
   const centroid = 600 + 500 * ctx.food + 1200 * ctx.traffic;
   const onset = 0.4 + 0.5 * ctx.food + 0.25 * ctx.shops;
   return {

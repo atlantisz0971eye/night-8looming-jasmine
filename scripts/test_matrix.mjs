@@ -22,7 +22,7 @@ const raw = def('luminance_mean'); assert(rgbOf(colorFor(raw, 0.9, 'raw'))[1] > 
 
 // rows hold what valueFor expects
 const fe = Object.fromEntries(FEATURES.map((k) => [k, 0.5]));
-const mkrow = (id, place) => ({ id, t: id * 10, lat: 51.5, lon: -0.2, place, ...fe, ...Object.fromEntries(FEATURES.map((k) => ['z_' + k, 1.5])), pred_err: 0.1, quant: 0.2, surprise: 0.15, progress: 0.2, nodes: id % 30, gain: 0, known: id % 50, depth: 0.5, P: 0.1, A: -0.2, D: 0.3, hunger: 0.4 });
+const mkrow = (id, place) => ({ id, t: id * 10, lat: 51.5, lon: -0.2, place, ...fe, ...Object.fromEntries(FEATURES.map((k) => ['z_' + k, 1.5])), pred_err: 0.1, quant: 0.2, surprise: 0.15, progress: 0.2, nodes: id % 30, gain: 0, known: id % 50, depth: 0.5, energy: 0.6, strength: 0.5, recalls: id, forgot: 0, rumination: 0.2, P: 0.1, A: -0.2, D: 0.3, hunger: 0.4, mood_P: 0.05, mood_A: 0, mood_D: 0.1 });
 const rows = Array.from({ length: 300 }, (_, i) => mkrow(i + 1, i < 150 ? 'The Rocket' : 'Hopper Coffee'));
 assert.strictEqual(valueFor(z, rows[0], 'z'), 1.5); assert.strictEqual(valueFor(z, rows[0], 'raw'), 0.5);
 assert.strictEqual(valueFor(def('P'), rows[0]), 0.1); assert.strictEqual(valueFor(def('hunger'), rows[0]), 0.4);

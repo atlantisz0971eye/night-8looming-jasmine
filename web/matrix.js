@@ -24,10 +24,18 @@ export const ROWS = [
   { group: 'LEARNING', key: 'gain', label: 'facts gained', kind: 'auto' },
   { group: 'LEARNING', key: 'known', label: 'facts known', kind: 'auto' },
   { group: 'LEARNING', key: 'depth', label: 'depth of this place', kind: 'unit' },
+  { group: 'LEARNING', key: 'energy', label: 'energy', kind: 'unit' },
+  { group: 'LEARNING', key: 'strength', label: 'mean strength', kind: 'unit' },
+  { group: 'LEARNING', key: 'recalls', label: 'recalls (total)', kind: 'auto' },
+  { group: 'LEARNING', key: 'forgot', label: 'forgotten', kind: 'auto' },
+  { group: 'LEARNING', key: 'rumination', label: 'rumination', kind: 'unit' },
   { group: 'AFFECT', key: 'P', label: 'P valence', kind: 'signed' },
   { group: 'AFFECT', key: 'A', label: 'A arousal', kind: 'signed' },
   { group: 'AFFECT', key: 'D', label: 'D dominance', kind: 'signed' },
-  { group: 'AFFECT', key: 'hunger', label: 'hunger for facts', kind: 'unit' },
+  { group: 'AFFECT', key: 'hunger', label: 'hunger (low energy)', kind: 'unit' },
+  { group: 'AFFECT', key: 'mood_P', label: 'mood P (slow)', kind: 'signed' },
+  { group: 'AFFECT', key: 'mood_A', label: 'mood A (slow)', kind: 'signed' },
+  { group: 'AFFECT', key: 'mood_D', label: 'mood D (slow)', kind: 'signed' },
 ];
 
 const clamp = (x, lo = -1, hi = 1) => Math.min(hi, Math.max(lo, x));
@@ -109,7 +117,7 @@ export function drawMatrix(ctx, W, H, rows, { window = 120, mode = 'z', pinned =
       lastPlace = r.place;
     }
   });
-  const EV = { told: ['#efe6d2', '▲'], concept: ['#3dff8f', '●'], dream: ['#efe6d2', '◆'], ask: ['#e0121f', '▲'], answered: ['#3dff8f', '●'], denied: ['#8a0d16', '✕'] };
+  const EV = { forgot: ['#8a0d16', '✕'], told: ['#efe6d2', '▲'], concept: ['#3dff8f', '●'], dream: ['#efe6d2', '◆'], ask: ['#e0121f', '▲'], answered: ['#3dff8f', '●'], denied: ['#8a0d16', '✕'] };
   for (const e of events) {
     const ci = cols.findIndex((c) => rows[c.from] && e.id >= rows[c.from].id && e.id <= rows[Math.min(rows.length, c.to) - 1].id);
     if (ci < 0 || !EV[e.type]) continue;

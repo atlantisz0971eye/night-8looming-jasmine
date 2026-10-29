@@ -26,6 +26,8 @@ function call(q) {
   assert.strictEqual(knowledge.sentences('').length, 0);
   assert(knowledge.sentences('A sentence that is quite long indeed. '.repeat(40)).length <= 12, 'at most a dozen');
 
+  assert(knowledge.offLimits('Mulberry Academy Shoreditch', 'Academy in London') && knowledge.offLimits("Central Foundation Girls' School", '') && knowledge.offLimits('Royal Free Hospital', '') && knowledge.offLimits('Acton Health Centre', 'GP surgery'), 'schools, nurseries and clinics are off limits');
+  assert(!knowledge.offLimits('Ragged School Museum', 'Museum in London') && !knowledge.offLimits('The Rocket', 'pub in London') && !knowledge.offLimits('Acton Town Hall', ''), 'a museum of schools, a pub and a town hall are fine');
   const r = await call('lat=51.5101&lon=-0.2449&radius=300');
   assert.strictEqual(r.status, 200);
   const rocket = r.body.places.find((p) => p.name === 'The Rocket');

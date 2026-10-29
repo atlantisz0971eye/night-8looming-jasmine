@@ -1,7 +1,7 @@
 // Offline test of web/affect.js, web/simsense.js and web/gardenmap.js. Run: node scripts/test_affect.mjs
 import assert from 'assert';
 import { PARAMS, FEATURES, Baselines, fastArousal, Needs, Requests, NEED_DEFS, appraise, Mood, makeRow, importance, toCSV, reflect } from '../web/affect.js';
-import { rng, lightPhaseAt, placeContext, synthFeatures, Walker, trafficProxy } from '../web/simsense.js';
+import { rng, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker, trafficProxy } from '../web/simsense.js';
 
 const feat = (o = {}) => ({ luminance_mean: 0.5, luminance_contrast: 0.3, saturation_mean: 0.3, hue_dominant: 100, hue_variety: 0.3, edge_density: 0.3, frame_change: 0.2, loudness_rel: 0.3, centroid_hz: 1000, centroid_norm: 0.25, flatness: 0.3, onset_rate: 1, onset_norm: 0.25, ...o });
 
@@ -99,4 +99,9 @@ for (let i = 0; i < 600; i++) {
 assert(maxStep <= 14 + 0.5, 'never faster than a walk: ' + maxStep);
 assert(arrivals.length >= 2 && new Set(arrivals).size >= 2, 'she visits more than one place: ' + arrivals.join(' | '));
 
+// the light changes smoothly through the day
+let maxJump = 0; for (let h = 0; h < 24; h += 1 / 60) maxJump = Math.max(maxJump, Math.abs(lightLevel(h + 1 / 60) - lightLevel(h)));
+assert(maxJump < 0.01, 'no steps in the light: ' + maxJump.toFixed(4));
+assert(lightLevel(12) > lightLevel(18) && lightLevel(18) > lightLevel(22) && lightLevel(3) === lightLevel(23.5) && lightLevel(7) > lightLevel(6));
+assert(synthFeatures(busy, { light: 'day', lum: 0.2 }, rng(1)).luminance_mean < synthFeatures(busy, { light: 'day', lum: 0.6 }, rng(1)).luminance_mean, 'an explicit light level is used');
 console.log('affect: all checks passed');

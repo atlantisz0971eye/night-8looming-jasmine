@@ -1,0 +1,7 @@
+{
+  "name": "ants-vendor",
+  "private": true,
+  "type": "module",
+  "description": "Libraries the background daemon needs because node cannot import from a CDN. Run: npm install --prefix scripts/vendor",
+  "dependencies": { "@mapbox/vector-tile": "2.0.4", "pbf": "4.0.1" }
+}

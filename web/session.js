@@ -1,0 +1,201 @@
+// One run of Yasmine's mind, the same in the page and in the background daemon: the simulated walk (or real sensor windows
+// when they arrive), the baselines, the learning mind, what she is told, her memory rows. Pure apart from `io`, which the
+// caller supplies (places and facts), so it runs in a browser and in node.
+//
+// A sensor window is { features: {name: 0..1 for each of FEATURES}, device, t, lat, lon, battery }. The page and the ESP
+// send the same thing; see docs/esp_protocol.md. `source` decides where the features come from: 'sim' (worked out from
+// the map), 'esp' (only real windows; a step waits for one) or 'mixed' (a real window when there is a fresh one).
+import { distanceM } from './heat.js';
+import { Baselines, FEATURES } from './affect.js';
+import { rng, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker } from './simsense.js';
+import { Mind } from './learn.js';
+
+export const START = { lat: 51.5102, lon: -0.2446 }; // between Acton and White City
+const round = (x, n = 3) => Math.round(x * 10 ** n) / 10 ** n;
+const FRESH_MS = 30000;
+
+// A sensor window checked and cleaned: unknown keys dropped, values clipped to 0..1, nothing trusted.
+export function validateSense(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'body must be a JSON object' };
+  const f = body.features;
+  if (!f || typeof f !== 'object') return { ok: false, error: 'features missing' };
+  const features = {};
+  for (const k of FEATURES) {
+    const v = Number(f[k]);
+    if (!Number.isFinite(v)) return { ok: false, error: `feature ${k} missing or not a number` };
+    features[k] = Math.min(1, Math.max(0, v));
+  }
+  const num = (v, lo, hi) => (Number.isFinite(Number(v)) && v !== null && v !== '' && Number(v) >= lo && Number(v) <= hi ? Number(v) : null);
+  return {
+    ok: true,
+    sense: {
+      features, hue_dominant: num(f.hue_dominant, 0, 360) ?? 0, device: String(body.device || 'esp').replace(/[^\w.-]/g, '').slice(0, 32) || 'esp',
+      lat: num(body.lat, -90, 90), lon: num(body.lon, -180, 180), battery: num(body.battery, 0, 100), rssi: num(body.rssi, -150, 0),
+    },
+  };
+}
+
+export class Session {
+  // io: { pois(pos) -> [poi], knowledge(pos) -> { places: [...] } }
+  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now() } = {}) {
+    this.io = io; this.now = now; this.seed = seed; this.hour0 = hour0;
+    this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace); this.baselines = new Baselines(); this.mind = new Mind({ seed });
+    this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
+    this.kfetching = new Set(); this.kcells = new Set(); this.articles = new Map(); this.told = []; this.labels = new Map();
+    this.trail = [{ lon: START.lon, lat: START.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.env = '';
+    this.last = { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } };
+    this.settings = { light: 'auto', raining: false, source: 'sim' };
+    this.esp = { queue: [], count: 0, lastAt: 0, device: '', last: null, battery: null, rssi: null };
+    this.pending = null; this.lastDream = null; this.busy = false;
+  }
+
+  // ---- sensor windows from outside
+  pushSense(body) {
+    const v = validateSense(body); if (!v.ok) return v;
+    const s = v.sense; this.esp.queue.push(s); if (this.esp.queue.length > 30) this.esp.queue.shift();
+    this.esp.count++; this.esp.lastAt = this.now(); this.esp.device = s.device; this.esp.last = s.features; this.esp.battery = s.battery; this.esp.rssi = s.rssi;
+    return { ok: true, queued: this.esp.queue.length };
+  }
+  espStatus() { return { count: this.esp.count, ageMs: this.esp.lastAt ? this.now() - this.esp.lastAt : null, device: this.esp.device, battery: this.esp.battery, rssi: this.esp.rssi, features: this.esp.last, source: this.settings.source }; }
+  hasFresh() { return this.esp.queue.length > 0 && this.now() - this.esp.lastAt < FRESH_MS; }
+
+  hours() { return (this.hour0 + this.t / 3600) % 24; }
+  lightNow() { const sel = this.settings.light; return sel === 'auto' ? lightPhaseAt(this.hours()) : sel; }
+
+  async loadPois(pos) {
+    if (this.poisAt && distanceM(pos.lat, pos.lon, this.poisAt.lat, this.poisAt.lon) < 200) return;
+    this.poisAt = { ...pos };
+    try { this.pois = await this.io.pois(pos); } catch (e) { this.note = 'places unavailable: ' + e.message; }
+  }
+
+  // real Wikipedia facts, a cell (about 280 m) at a time, never more than two at once
+  async ensureKnowledge(pos) {
+    const key = Math.round(pos.lat * 400) + ',' + Math.round(pos.lon * 400);
+    if (this.kcells.has(key) || this.kfetching.has(key) || this.kfetching.size >= 2) return;
+    this.kfetching.add(key);
+    try {
+      const j = await this.io.knowledge(pos);
+      for (const p of (j && j.places) || []) if (p.facts.length && !this.articles.has(p.name)) this.articles.set(p.name, { name: p.name, lat: p.lat, lon: p.lon, facts: p.facts, idx: 0 });
+      this.kcells.add(key);
+    } catch (e) { this.kcells.add(key); this.note = 'no facts here: ' + e.message; } finally { this.kfetching.delete(key); }
+  }
+
+  nearestArticle(pos, within = 150) {
+    let best = null, bd = within;
+    for (const a of this.articles.values()) { const d = distanceM(pos.lat, pos.lon, a.lat, a.lon); if (d < bd) { bd = d; best = a; } }
+    return best;
+  }
+
+  tally(nodeId, label) {
+    if (!nodeId || !label) return;
+    const m = this.labels.get(nodeId) || this.labels.set(nodeId, new Map()).get(nodeId);
+    m.set(label, (m.get(label) || 0) + 1);
+  }
+  labelOf(nodeId) {
+    const m = this.labels.get(nodeId); if (!m) return 'something I have not named';
+    let best = '', bc = 0; for (const [k, c] of m) if (c > bc) { bc = c; best = k; } return best;
+  }
+
+  // One window. Returns the memory row, or null when it is waiting for a real sensor window.
+  async step() {
+    if (this.busy) return null;
+    const src = this.settings.source;
+    if (src === 'esp' && !this.esp.queue.length) return null;
+    this.busy = true;
+    try {
+      const dt = 10;
+      let sense = null;
+      if ((src === 'esp' || src === 'mixed') && this.hasFresh()) sense = this.esp.queue.shift();
+      if (sense && sense.lat != null && sense.lon != null) this.walker.pos = { lat: sense.lat, lon: sense.lon };
+      if (!this.pois.length) await this.loadPois(this.walker.pos); else this.loadPois(this.walker.pos);
+      this.ensureKnowledge(this.walker.pos);
+      const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
+      this.t += dt; this.n++;
+      const hour = this.hours(), light = this.lightNow(), raining = this.settings.raining;
+      const ctx = placeContext(pos, this.pois, this.walker.visited);
+      const feat = sense ? { ...sense.features, hue_dominant: sense.hue_dominant } : synthFeatures(ctx, { light, lum: this.settings.light === 'auto' ? lightLevel(hour) : undefined, raining, speed: this.walker.speed }, this.rnd);
+      const z = this.baselines.z(feat); this.baselines.update(feat);
+      // what she is told: the next fact of the article she is standing at, one a window
+      const art = this.nearestArticle(pos);
+      let place = { clear: true }, label = ctx.name || 'street';
+      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; }
+      const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t);
+      if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
+      for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';
+      this.tally(out.winner, label); if (out.inserted) this.tally(out.inserted, label);
+      for (const id of [...this.labels.keys()]) if (!this.mind.gng.node(id)) this.labels.delete(id);
+      this.winner = out.winner;
+      for (const f of out.fresh) { this.told.unshift({ t: this.t, place: place.name, fact: f.text }); this.events.push({ id: this.n, type: 'told' }); }
+      if (this.told.length > 24) this.told.length = 24;
+      if (out.forgot) this.events.push({ id: this.n, type: 'forgot' });
+      this.last = out; this.placeName = label;
+      const st = this.mind.stats();
+      const row = {
+        id: this.n, t: this.t, lat: round(pos.lat), lon: round(pos.lon), place: label, light, weather: raining ? 'rain' : 'clear',
+        provenance: sense ? 'sensed (' + sense.device + '), real wikipedia facts' : 'simulated senses, real wikipedia facts',
+        ...Object.fromEntries(FEATURES.map((k) => [k, round(feat[k])])),
+        ...Object.fromEntries(FEATURES.map((k) => ['z_' + k, round(z[k], 2)])),
+        pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
+        depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
+        P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
+      };
+      this.rows.push(row);
+      this.trail.push({ lon: pos.lon, lat: pos.lat }); if (this.trail.length > 400) this.trail.shift();
+      const h = this.hours();
+      this.clock = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor((h % 1) * 60)).padStart(2, '0');
+      this.env = `${light}${raining ? ', rain' : ''}${sense ? ' · real sensor' : ''} · ${ctx.food} food ${ctx.shops} shops ${ctx.landmarks} landmarks`;
+      // she recalls a little as she goes, and every twenty windows she dreams
+      if (this.n % 5 === 0) this.mind.recall(this.mind.recent[this.mind.recent.length - 1], { k: 1, random: this.rnd });
+      if (this.n % 20 === 0) this.dream();
+      return row;
+    } finally { this.busy = false; }
+  }
+
+  dream() {
+    const items = this.mind.dream(3, this.rnd);
+    if (!items.length) { this.lastDream = { n: this.n, tired: !!items.tired, items: [], caption: items.tired ? 'DREAM  too tired to dream' : '' }; return this.lastDream; }
+    this.events.push({ id: this.n, type: 'dream' });
+    const [a, b] = items[0].from;
+    this.lastDream = {
+      n: this.n, tired: false, caption: `DREAM  she recalls “${this.labelOf(items[0].recalled)}” and imagines something between “${this.labelOf(a)}” and “${this.labelOf(b)}”  (inferred: never seen)`,
+      items: items.map((it) => ({ pos: it.pos, vec: Array.from(it.vec, (v) => round(v, 3)), from: it.from, recalled: it.recalled })),
+    };
+    return this.lastDream;
+  }
+
+  // what a viewer needs: the graph as it is now, the rows it has not seen, what she was told, and the sensor status
+  snapshot(sinceId = 0, { rowsLimit = 600 } = {}) {
+    const g = this.mind.gng;
+    const rows = sinceId ? this.rows.filter((r) => r.id > sinceId) : this.rows.slice(-rowsLimit);
+    return {
+      n: this.n, t: this.t, clock: this.clock, env: this.env, placeName: this.placeName, last: this.last, stats: this.mind.stats(), winner: this.winner, seed: this.seed, settings: this.settings,
+      pos: this.trail[this.trail.length - 1], trail: this.trail.slice(-120),
+      graph: {
+        maxAge: g.o.maxAge,
+        nodes: g.nodes.map((nd) => ({ id: nd.id, x: round(nd.pos.x, 2), y: round(nd.pos.y, 2), tone: nd.tone || 'g', hits: nd.hits, S: round(nd.S), heat: round(nd.heat, 2), tag: round(nd.tag), born: nd.born, recalls: nd.recalls, label: this.labelOf(nd.id), w: Array.from(nd.w, (v) => round(v, 3)) })),
+        edges: [...g.edges.values()].map((e) => [e.a, e.b, e.age]),
+      },
+      rows, events: this.events.filter((e) => e.id > (sinceId || this.n - rowsLimit)), told: this.told.slice(0, 8), dream: this.lastDream, esp: this.espStatus(), note: this.note || '',
+    };
+  }
+
+  // ---- save and load (the rows are kept elsewhere, by the daemon)
+  toJSON() {
+    return {
+      v: 1, seed: this.seed, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
+      walker: { pos: this.walker.pos, speed: this.walker.speed, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
+      baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
+      told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
+    };
+  }
+
+  static fromJSON(j, io, extra = {}) {
+    const s = new Session({ seed: j.seed, pace: j.walker.speed, io, hour0: j.hour0, ...extra });
+    s.t = j.t; s.n = j.n; s.settings = { ...s.settings, ...j.settings }; s.trail = j.trail; s.last = j.last; s.winner = j.winner; s.placeName = j.placeName;
+    s.walker.pos = j.walker.pos; s.walker.heading = j.walker.heading; s.walker.visited = new Set(j.walker.visited); s.walker.target = j.walker.target;
+    s.baselines.s = j.baselines.s; s.baselines.n = j.baselines.n; s.mind = Mind.fromJSON(j.mind);
+    s.told = j.told; s.labels = new Map(j.labels.map(([id, m]) => [id, new Map(m)])); s.articles = new Map(j.articles.map((a) => [a.name, a])); s.kcells = new Set(j.kcells); s.events = j.events || [];
+    s.rnd = rng(j.seed + j.n);
+    return s;
+  }
+}

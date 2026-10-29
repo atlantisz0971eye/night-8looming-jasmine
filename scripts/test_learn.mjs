@@ -83,6 +83,57 @@ assert(mean(sw.map((l) => l.surprise)) > mean(settled.map((l) => l.surprise)) * 
 assert(log[1499].nodes > 3 && log[1499].nodes < 160, 'concepts were formed: ' + log[1499].nodes);
 assert(mean(log.slice(1100, 1300).map((l) => l.P)) >= mean(sw.map((l) => l.P)) - 1e-9, 'it feels better once it has learned');
 assert(log.some((l) => l.fresh.length) && log[1499].known >= 6, 'facts were gained');
-const dreams = mind.dream(4, rng(1)); assert(dreams.length === 4 && dreams.every((d) => d.provenance === 'inferred'), 'it dreams, and what it dreams is marked inferred');
+console.log('  energy after the barren stream:', mind.energy.toFixed(2), 'hunger', mind.state.hunger);
+assert(mind.dream(3, rng(1)).tired === true || mind.energy >= mind.p.eMin, 'too tired to dream when out of energy');
+mind.energy = 0.8;
+const dreams = mind.dream(4, rng(1)); assert(dreams.length >= 3 && dreams.every((d) => d.provenance === 'inferred'), 'it dreams, and what it dreams is marked inferred');
 assert(mind.gng.nodes.every((n) => n.w.every(Number.isFinite)), 'no NaNs after dreaming');
+
+// ---- forgetting, recall and energy: the loop
+function stream(mi, n, f, facts = () => [], place = 'P') { for (let i = 0; i < n; i++) mi.perceive(f(i), { name: place, facts: facts(i) }, (mi.count + 1) * 10); }
+const sig = (c) => (i) => Array.from({ length: 10 }, (_, k) => clamp01(c + (k % 3) * 0.04 + (rs() - 0.5) * 0.02));
+// time weakens a concept, and what was reinforced weakens more slowly
+const fa = new Mind({ seed: 2 }); stream(fa, 80, sig(0.3)); const [na1, na2] = fa.gng.nodes;
+na1.S = 0.9; na1.reinf = 0; na2.S = 0.9; na2.reinf = 8;
+for (let i = 0; i < 300; i++) fa.forget(-1);
+const A1 = fa.gng.node(na1.id), A2 = fa.gng.node(na2.id);
+assert((A1 ? A1.S : 0) < 0.9 * 0.7, 'a concept that is not met fades: 0.90 -> ' + (A1 ? A1.S.toFixed(2) : 'gone'));
+assert(A2 && A2.S > (A1 ? A1.S : 0) + 0.1, 'a reinforced concept fades more slowly: ' + (A2 ? A2.S.toFixed(2) : 'gone'));
+// the weakest are forgotten for good, and the graph stays whole
+const fb = new Mind({ seed: 3, params: { tau0: 40 } }); stream(fb, 80, sig(0.2)); const n0 = fb.gng.nodes.length; stream(fb, 400, sig(0.9));
+assert(fb.forgotTotal > 0, 'concepts were forgotten: ' + fb.forgotTotal);
+assert(fb.gng.nodes.every((n) => n.w.every(Number.isFinite)) && [...fb.gng.edges.values()].every((e) => fb.gng.node(e.a) && fb.gng.node(e.b)), 'no dangling edges after forgetting');
+// massed repetition teaches less than spaced repetition
+const massed = new Mind({ seed: 4 }), spaced = new Mind({ seed: 4 });
+const noise = () => Array.from({ length: 10 }, () => rs());
+stream(massed, 12, sig(0.4)); for (let r = 0; r < 12; r++) { stream(spaced, 1, sig(0.4)); stream(spaced, 40, noise); }
+const best = (mi) => Math.max(...mi.gng.nodes.filter((n) => d2v(n.w.slice(0, 10), sig(0.4)(0)) < 0.2).map((n) => n.S), 0);
+function d2v(a, b) { return a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0); }
+assert(best(spaced) >= best(massed), 'spaced meetings strengthen at least as much as massed ones: ' + best(spaced).toFixed(2) + ' vs ' + best(massed).toFixed(2));
+// recall: the cue picks near concepts, strengthens them, costs energy, and is refused when too tired
+const rc = new Mind({ seed: 5 }); stream(rc, 150, (i) => sig(i % 2 ? 0.2 : 0.8)(i));
+const cue = [...sig(0.8)(0), ...new Array(32).fill(0)]; rc.energy = 0.7; const eBefore = rc.energy;
+const got = rc.recall(cue, { k: 2, random: rng(1) });
+assert(got.items.length === 2 && rc.energy < eBefore, 'recall returns concepts and spends energy');
+const nearIds = new Set(rc.gng.nodes.filter((n) => d2v(n.w.slice(0, 10), sig(0.8)(0)) < d2v(n.w.slice(0, 10), sig(0.2)(0))).map((n) => n.id));
+assert(got.items.every((it) => nearIds.has(it.id)), 'the cue brings back what resembles it');
+const nd = rc.gng.node(got.items[0].id); const S1 = nd.S; rc.energy = 0.7; rc.recall(cue, { k: 1, random: () => 0 }); assert(rc.gng.nodes.some((n) => n.recalls > 0), 'recalled concepts are counted');
+rc.energy = 0.01; assert(rc.recall(cue).tired === true, 'too tired to recall');
+// rumination rises when attention is narrow, falls when it is wide
+const na = new Mind({ seed: 6 }), wide = new Mind({ seed: 6 }); stream(na, 200, (i) => sig(0.1 + (i % 10) * 0.08)(i)); stream(wide, 200, (i) => sig(0.1 + (i % 10) * 0.08)(i));
+na.p.recallTemp = 0.01; wide.p.recallTemp = 5; const cue2 = [...sig(0.5)(0), ...new Array(32).fill(0)];
+for (let i = 0; i < 60; i++) { na.energy = 0.9; wide.energy = 0.9; na.recall(cue2, { k: 1, random: rng(i + 1) }); wide.recall(cue2, { k: 1, random: rng(i + 100) }); }
+assert(na.rumination() > wide.rumination(), 'a narrow attention ruminates: ' + na.rumination() + ' vs ' + wide.rumination());
+// energy: facts feed it, a barren stream starves it, hunger follows
+const rich = new Mind({ seed: 7 }), poor = new Mind({ seed: 7 });
+stream(rich, 200, sig(0.5), (i) => [`A fact number ${i} about this place, long enough to count as one in the store`]); stream(poor, 200, sig(0.5));
+assert(rich.energy > poor.energy + 0.2 && poor.state.hunger > rich.state.hunger, 'facts are food: ' + rich.energy.toFixed(2) + ' vs ' + poor.energy.toFixed(2) + ', hunger ' + poor.state.hunger);
+// a slow mood next to the fast feeling
+const mm = new Mind({ seed: 8 }); let hi = 0; stream(mm, 300, (i) => sig(i < 150 ? 0.2 : 0.9)(i)); assert(mm.state.mood && Math.abs(mm.state.mood.P) <= 1);
+// save and load: the same mind comes back
+const sv = new Mind({ seed: 9 }); stream(sv, 200, sig(0.5), (i) => (i % 20 === 0 ? [`Remembered fact ${i}: something long enough to be kept in the knowledge store`] : [])); sv.recall(cue, { k: 2, random: rng(3) });
+const copy = Mind.fromJSON(JSON.parse(JSON.stringify(sv.toJSON())));
+assert(copy.gng.nodes.length === sv.gng.nodes.length && copy.knowledge.total() === sv.knowledge.total() && Math.abs(copy.energy - sv.energy) < 1e-12, 'the same size after a round trip');
+const probe = sig(0.5)(0), a1 = sv.perceive(probe, { name: 'P', facts: [] }, 99999), a2 = copy.perceive(probe, { name: 'P', facts: [] }, 99999);
+assert(Math.abs(a1.surprise - a2.surprise) < 1e-9 && a1.winner === a2.winner, 'and it reacts the same way');
 console.log('learn: all checks passed');

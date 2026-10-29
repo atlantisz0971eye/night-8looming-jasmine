@@ -1,0 +1,59 @@
+// Offline test of web/session.js with a fake io (no network). Run: node scripts/test_session.mjs
+import assert from 'assert';
+import { Session, validateSense, START } from '../web/session.js';
+import { FEATURES } from '../web/affect.js';
+
+const pois = [
+  { name: 'The Rocket', class: 'pub', lat: 51.5110, lon: -0.2446 }, { name: 'Hopper Coffee', class: 'cafe', lat: 51.5112, lon: -0.2440 },
+  { name: 'Acton Park Garden', class: 'garden', lat: 51.5125, lon: -0.2420 }, { name: 'Acton Town Hall', class: 'town_hall', lat: 51.5130, lon: -0.2415 },
+  { name: 'Local Museum', class: 'museum', lat: 51.5140, lon: -0.2400 }, { name: 'Pie Shop', class: 'restaurant', lat: 51.5142, lon: -0.2399 },
+  { name: 'Old Bank', class: 'monument', lat: 51.5090, lon: -0.2470 }, { name: 'Corner Cinema', class: 'cinema', lat: 51.5085, lon: -0.2490 },
+];
+let kcalls = 0;
+const io = {
+  pois: async () => pois,
+  knowledge: async (pos) => { kcalls++; return { places: pois.map((p, i) => ({ name: p.name, lat: p.lat, lon: p.lon, facts: Array.from({ length: 6 }, (_, k) => `${p.name} fact ${k}: a sentence long enough to be counted as a fact about number ${i}.`) })) }; },
+};
+const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v])), device: 'esp-01', lat: 51.51, lon: -0.24, battery: 80, rssi: -60 });
+
+(async () => {
+  // validation: nothing is trusted
+  assert(validateSense(null).ok === false && validateSense({}).ok === false && validateSense({ features: { luminance_mean: 'x' } }).ok === false);
+  const v = validateSense({ ...feat(2), device: 'bad name!<script>' });
+  assert(v.ok && v.sense.features.loudness_rel === 1 && v.sense.device === 'badnamescript', 'values clipped, device cleaned');
+  assert(validateSense({ ...feat(0.5), lat: 999 }).sense.lat === null, 'a position out of range is dropped');
+
+  // a simulated walk
+  const s = new Session({ seed: 3, io });
+  let rows = []; for (let i = 0; i < 120; i++) { const r = await s.step(); if (r) rows.push(r); }
+  assert(rows.length === 120 && s.n === 120 && kcalls >= 1, 'the walk runs and asks for facts: ' + kcalls);
+  const r = rows[119];
+  for (const k of ['id', 't', 'place', 'surprise', 'nodes', 'known', 'energy', 'strength', 'recalls', 'forgot', 'rumination', 'P', 'A', 'D', 'hunger', 'mood_P', 'z_loudness_rel', 'provenance']) assert(r[k] !== undefined, 'row has ' + k);
+  assert(r.provenance.startsWith('simulated') && s.mind.gng.nodes.length > 3 && s.mind.knowledge.total() > 10, 'it learned');
+  assert(s.events.some((e) => e.type === 'told') && s.events.some((e) => e.type === 'concept') && s.events.some((e) => e.type === 'dream'), 'events are recorded');
+  const snap = s.snapshot(100);
+  assert(snap.rows.length === 20 && snap.graph.nodes.length === s.mind.gng.nodes.length && snap.graph.nodes[0].w.length === 42 && snap.stats.energy >= 0, 'a snapshot carries the new rows and the graph');
+  assert(JSON.stringify(snap).length < 600000, 'and is not enormous: ' + JSON.stringify(snap).length);
+
+  // save and load: she carries on from where she was
+  const saved = JSON.parse(JSON.stringify(s.toJSON()));
+  const s2 = Session.fromJSON(saved, io);
+  assert(s2.n === s.n && s2.mind.gng.nodes.length === s.mind.gng.nodes.length && s2.walker.visited.size === s.walker.visited.size && s2.articles.size === s.articles.size, 'the same after a round trip');
+  const nodesBefore = s2.mind.gng.nodes.length; for (let i = 0; i < 30; i++) await s2.step();
+  assert(s2.n === 150 && s2.rows.length === 30 && s2.mind.gng.nodes.length >= 3, 'and carries on');
+
+  // the sensor path: only real windows in "esp" mode, a fresh one in "mixed"
+  const e = new Session({ seed: 4, io }); e.settings.source = 'esp';
+  assert(await e.step() === null && e.n === 0, 'it waits for a real window');
+  assert(e.pushSense({ features: {} }).ok === false);
+  assert(e.pushSense(feat(0.4)).ok && e.espStatus().count === 1 && e.espStatus().device === 'esp-01');
+  const er = await e.step();
+  assert(er && er.provenance.startsWith('sensed (esp-01)') && Math.abs(er.loudness_rel - 0.4) < 1e-9 && Math.abs(er.lat - 51.51) < 1e-9, 'a real window becomes a row with its own provenance and position');
+  assert(await e.step() === null, 'and then it waits again');
+  const m = new Session({ seed: 5, io }); m.settings.source = 'mixed';
+  const mr0 = await m.step(); assert(mr0.provenance.startsWith('simulated'), 'mixed: simulated when there is nothing fresh');
+  m.pushSense(feat(0.9)); const mr1 = await m.step(); assert(mr1.provenance.startsWith('sensed'), 'mixed: real when there is');
+  // the light: smooth, and the walk does not depend on the browser
+  assert(Number.isFinite(s.hours()) && ['night', 'dawn', 'day', 'golden', 'dusk'].includes(s.lightNow()));
+  console.log('session: all checks passed');
+})().catch((err) => { console.error(err); process.exit(1); });
