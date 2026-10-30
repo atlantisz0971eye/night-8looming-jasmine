@@ -51,6 +51,11 @@ const starve = (s) => { s.mind.energy = 0.02; };
   const fed = rows.filter((r) => r.expect === 1);
   assert(fed.length > 0 && fed.every((r) => r.food_here > 0), 'she expects food only where there is some within reach');
   assert(rows.at(-1).known > 0 && rows.some((r) => r.food_here > 0 && r.gain > 0), 'she got there and was fed: ' + rows.at(-1).known + ' facts');
+  // what she felt: the old appraisal is recorded next to the new one, and arriving starving at food she did not expect is ecstasy
+  assert(rows.every((r) => Number.isFinite(r.P_old) && Number.isFinite(r.mood_P_old) && Number.isFinite(r.buff) && r.P >= -1 && r.P <= 1), 'both feelings are recorded and in range');
+  assert(rows.some((r) => r.buff > 0.3) && s.marks.some((m) => m.type === 'ecstasy'), 'food she did not expect, starving, gave a buff and a mark');
+  assert(rows.some((r) => r.P > 0.7 && r.expect === 0 && r.gain > 0), 'that was a very high pleasure');
+  assert(rows.filter((r) => r.hunger > 0.9 && r.gain === 0 && r.expect === 0).every((r) => r.P < 0), 'starving with nothing to eat and none expected is unhappy');
   assert(Math.min(...rows.map((r) => distanceM(r.lat, r.lon, at(100, 2600).lat, at(100, 2600).lon))) < 400, 'she went to the rich place, not the poor one');
   const j = JSON.parse(JSON.stringify(s.toJSON()));
   assert.strictEqual(j.walker.speed, s.pace, 'what is saved is her pace, not how fast she was hurrying');

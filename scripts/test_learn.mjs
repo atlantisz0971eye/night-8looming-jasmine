@@ -1,6 +1,9 @@
 // Offline test of web/learn.js. Run: node scripts/test_learn.mjs
 import assert from 'assert';
-import { rng, hashVector, normText, Predictor, GNG, Knowledge, Dynamics, Mind } from '../web/learn.js';
+import { rng, hashVector, normText, Predictor, GNG, Knowledge, Dynamics, Mind as NewMind } from '../web/learn.js';
+// the checks up to the one on what hunger does are of the first mind (learning progress as feeling, no hunger effects on recall): the new laws are switched off for them
+const FIRST = { foodAffect: 0, entropyRecall: 0, buff: 0 };
+class Mind extends NewMind { constructor(o = {}) { super({ ...o, params: { ...FIRST, ...(o.params || {}) } }); } }
 
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 const gauss = (r) => { let u = 0, v = 0; while (!u) u = r(); v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.28318 * v); };
@@ -143,4 +146,43 @@ assert(dr.gng.count > dr.count + 100, 'the two clocks have drifted apart: ' + dr
 assert(dr.gng.nodes.every((n) => n.S >= 0 && n.S <= 1 && n.reinf >= 0 && Number.isFinite(n.S + n.reinf + n.heat)), 'strength, reinforcement and heat stay in range');
 const old = JSON.parse(JSON.stringify(dr.toJSON())); old.gng.nodes[0].S = 1e22; old.gng.nodes[1].reinf = -5000; old.gng.nodes[2].S = null;
 const fixed = Mind.fromJSON(old); assert(fixed.gng.nodes.every((n) => n.S >= 0 && n.S <= 1 && n.reinf >= 0), 'an old, corrupted save is brought back into range');
+
+// ---- what hunger does to her mind (the new laws; the first mind above is all three switched off)
+{
+  const mk = (e) => { const m = new NewMind({ seed: 21 }); m.energy = e; return m; };
+  const cell = (expect, got, e) => { const m = mk(e); return m.appraise(got ? 0.8 : 0, expect, m.hungerNow()); };
+  const yy = cell(1, 1, 0.1), yn = cell(1, 0, 0.1), ny = cell(0, 1, 0.1), nn = cell(0, 0, 0.1), nnFed = cell(0, 0, 0.9);
+  assert(ny.P > yy.P && yy.P > 0, 'delight at what she did not expect beats content at what she did: ' + ny.P + ' ' + yy.P);
+  assert(yn.P < nn.P && nn.P < 0 && yn.P < -0.5, 'expecting food and not getting it is the sharpest pain, worse than dull: ' + yn.P + ' ' + nn.P);
+  assert(nnFed.P === 0, 'fed and nothing happening is neutral, not sad: ' + nnFed.P);
+  assert(ny.A > yy.A && yn.A > nn.A && ny.A > nnFed.A, 'a surprise is arousal');
+  assert(ny.ecstasy > 0 && yy.ecstasy === 0 && cell(0, 1, 0.9).ecstasy === 0, 'only food she did not expect, while hungry, is ecstasy');
+  const b = mk(0.1); b.appraise(0.8, 0, b.hungerNow()); assert(b.aff.buff > 0.4, 'ecstasy leaves a buff: ' + b.aff.buff);
+  const buffed = b.aff.buff; for (let i = 0; i < 200; i++) b.appraise(0, 0, 0); assert(b.aff.buff < 0.01 && buffed > b.aff.buff, 'the buff fades');
+  // she judges food by what she was told to expect; without being told, by what she was given a moment ago
+  const g = mk(0.1); g.appraise(0.8, undefined, 0.8); assert(g.appraise(0.8, undefined, 0.8).P < 0.8 && g.lastGot === 1, 'with no word of what to expect she expects what she just got');
+  // the old feeling is still there to be read, and is the same as before when the new one is off
+  const a = new NewMind({ seed: 22 }), f = new Mind({ seed: 22 }); let oa, of;
+  for (let i = 0; i < 200; i++) { const x = sig(0.2 + 0.6 * ((i >> 5) % 2))(i); oa = a.perceive(x, { name: 'Q', facts: i % 9 === 0 ? [`Another fact ${i} with enough words in it to count`] : [] }, (i + 1) * 10); of = f.perceive(x, { name: 'Q', facts: i % 9 === 0 ? [`Another fact ${i} with enough words in it to count`] : [] }, (i + 1) * 10); }
+  assert(Number.isFinite(oa.P_old) && Number.isFinite(oa.mood_old.P) && of.P === of.P_old && of.mood.P === of.mood_old.P, 'the old appraisal is recorded, and is the feeling when the new one is off');
+  // energy: in the new mind learning progress no longer feeds her, only facts do
+  const e0 = new NewMind({ seed: 23 }); const before = e0.energy; const o1 = e0.perceive(sig(0.5)(0), { name: 'Z', facts: [] }, 10); assert(Math.abs(e0.energy - (before - e0.p.eBase)) < 1e-12, 'no facts, no progress income: ' + (e0.energy - before));
+  // recall: scattered when hungry, and she can still recall when empty
+  const train = (M) => { const m = new M({ seed: 5 }); stream(m, 150, (i) => sig(i % 2 ? 0.2 : 0.8)(i)); return m; };
+  const spread = (e) => { const m = train(NewMind), ids = new Set(); for (let i = 0; i < 80; i++) { m.energy = e; const r = m.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 1, random: rng(i + 7) }); for (const it of r.items) ids.add(it.id); } return ids.size; };
+  assert(spread(0.05) > spread(0.9), 'hungry recall wanders over more of what she knows: ' + spread(0.05) + ' vs ' + spread(0.9));
+  const em = train(NewMind); em.energy = 0; assert(em.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 2, random: rng(3) }).tired === false, 'empty, she still recalls');
+  const em0 = train(Mind); em0.energy = 0; assert(em0.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 2, random: rng(3) }).tired === true, 'in the first mind she did not');
+  // the cost of recalling falls as she gets hungrier, so the last flash cannot be what finishes her off
+  const cost = (e, M) => { const m = train(M); m.energy = e; const before = m.energy; m.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 2, random: rng(9) }); return before - m.energy; };
+  assert(cost(0.9, NewMind) > 0.019 && cost(0.3, NewMind) < cost(0.9, NewMind) * 0.6 && cost(0.0, NewMind) === 0, 'recalling costs less the hungrier she is: ' + [0.9, 0.3, 0].map((e) => cost(e, NewMind).toFixed(4)));
+  assert(Math.abs(cost(0.3, Mind) - 0.02) < 1e-9, 'and the full price in the first mind');
+  // forgetting: faster when hungry
+  const wear = (e, M) => { const m = train(M); for (let i = 0; i < 400; i++) { m.energy = e; m.forget(); } return m.gng.nodes.reduce((s, n) => s + n.S, 0); };
+  assert(wear(0, NewMind) < wear(0.9, NewMind) - 0.5, 'memories wear faster when hungry: ' + wear(0, NewMind).toFixed(2) + ' vs ' + wear(0.9, NewMind).toFixed(2));
+  assert(Math.abs(wear(0, Mind) - wear(0.9, Mind)) < 1e-9, 'and not at all in the first mind');
+  // save and load keep the feelings about food
+  const sv = new NewMind({ seed: 24 }); sv.energy = 0.1; sv.appraise(0.8, 0, sv.hungerNow()); const rl = NewMind.fromJSON(JSON.parse(JSON.stringify(sv.toJSON())));
+  assert(rl.aff.buff === sv.aff.buff && rl.aff.acc === sv.aff.acc && rl.lastGot === 1, 'the buff and how well she predicts food survive a save');
+}
 console.log('learn: all checks passed');

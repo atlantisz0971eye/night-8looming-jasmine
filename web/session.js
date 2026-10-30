@@ -56,7 +56,7 @@ export class Session {
     this.esp = { queue: [], count: 0, lastAt: 0, device: '', last: null, battery: null, rssi: null };
     this.pending = null; this.lastDream = null; this.busy = false;
     this.cells = new Set(); this.lastFactN = 0; this.scoutedAt = -1000; this.healthFixes = 0; this.healthLog = []; this.lastScout = null;
-    this.reports = []; this.paramLog = []; this.series = []; this.stride = 5; this.marks = [];
+    this.lastEcstasy = -1000; this.reports = []; this.paramLog = []; this.series = []; this.stride = 5; this.marks = [];
   }
 
   // ---- sensor windows from outside
@@ -204,10 +204,11 @@ export class Session {
       const art = this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // a place she has eaten dry does not hide a fresh one beside it
       let place = { clear: true }, label = ctx.name || 'street';
       if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.food) this.food.eat(art.name); }
-      const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t);
+      const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t, this.food ? { expect: foodHere > 0 ? 1 : 0 } : {});   // with no map of food she expects what she was just given
       if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
       for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';
       if (out.fresh.length) this.lastFactN = this.n;
+      if (out.ecstasy >= 0.3 && this.n - this.lastEcstasy >= 60) { this.lastEcstasy = this.n; this.mark(this.n, 'ecstasy'); }   // food she did not expect, while starving: marked ✦ on the curve (at most once in 60 windows)
       const hc = checkMind(this.mind, { deep: this.n % 50 === 0 });
       if (hc.fixed) { this.healthFixes += hc.fixed; this.mark(this.n, 'health'); this.healthLog.push({ n: this.n, issues: hc.issues }); if (this.healthLog.length > 50) this.healthLog.shift(); }
       this.tally(out.winner, label); if (out.inserted) this.tally(out.inserted, label);
@@ -226,7 +227,7 @@ export class Session {
         pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
         depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
         P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
-        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
+        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
         ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
@@ -236,8 +237,10 @@ export class Session {
       this.clock = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor((h % 1) * 60)).padStart(2, '0');
       this.env = `${light}${raining ? ', rain' : ''}${sense ? ' · real sensor' : ''} · ${ctx.food} food ${ctx.shops} shops ${ctx.landmarks} landmarks`;
       // she recalls a little as she goes, and every twenty windows she dreams
-      if (this.n % 5 === 0) this.mind.recall(this.mind.recent[this.mind.recent.length - 1], { k: 1, random: this.rnd });
-      if (this.n % 20 === 0) this.dream();
+      // (hungry, it goes faster: a window in five becomes one in two at the worst)
+      const rush = 1 + 1.5 * (this.mind.p.entropyRecall ? this.mind.hungerNow() : 0);
+      if (this.n % Math.max(2, Math.round(5 / rush)) === 0) this.mind.recall(this.mind.recent[this.mind.recent.length - 1], { k: 1, random: this.rnd });
+      if (this.n % Math.max(8, Math.round(20 / rush)) === 0) this.dream();
       return row;
     } finally { this.busy = false; }
   }
@@ -248,7 +251,7 @@ export class Session {
   // the long curve: one point every `stride` windows; when there are too many the stride doubles and every other point goes
   sample(r) {
     if (this.n % this.stride) return;
-    this.series.push([r.id, r.energy, r.strength, r.nodes, r.known, r.hunger, r.rumination, Math.round(r.dist_home_m / 10) / 100, r.mood_P]);
+    this.series.push([r.id, r.energy, r.strength, r.nodes, r.known, r.hunger, r.rumination, Math.round(r.dist_home_m / 10) / 100, r.mood_P, r.mood_P_old]);
     if (this.series.length > 4000) { this.series = this.series.filter((_, i) => i % 2 === 0); this.stride *= 2; }
   }
 
