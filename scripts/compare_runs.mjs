@@ -41,7 +41,7 @@ export const MEASURES = [
   ['facts_per100', 'new facts per 100 windows', 'higher is more learned', (r) => ((num(r[r.length - 1], 'known') - num(r[0], 'known')) / r.length) * 100],
   ['concepts_mean', 'concepts alive (mean)', '', (r) => mean(r.map((x) => num(x, 'nodes')))],
   ['strength_mean', 'mean strength', '', (r) => mean(r.map((x) => num(x, 'strength')))],
-  ['forgot_per100', 'forgotten per 100 windows', '', (r) => ((num(r[r.length - 1], 'forgot') - num(r[0], 'forgot')) / r.length) * 100],
+  ['forgot_per100', 'forgotten per 100 windows', '', (r) => mean(r.map((x) => num(x, 'forgot'))) * 100], // `forgot` is per window, not a running total
   ['recalls_per100', 'recalls per 100 windows', '', (r) => ((num(r[r.length - 1], 'recalls') - num(r[0], 'recalls')) / r.length) * 100],
   ['rumination', 'rumination (mean)', 'lower is more spread out', (r) => mean(r.map((x) => num(x, 'rumination')))],
   ['valence_sd', 'valence P, spread (sd)', '', (r) => sd(r.map((x) => num(x, 'P')))],

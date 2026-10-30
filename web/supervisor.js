@@ -35,7 +35,7 @@ export function summarize(rows, from, to) {
     facts_known: { start: first.known, end: last.known }, facts_gained_in_stretch: last.known - first.known,
     concepts: { min: Math.min(...col('nodes')), max: Math.max(...col('nodes')), end: last.nodes },
     mean_strength: { mean: r3(mean(col('strength'))), end: last.strength },
-    forgotten_in_stretch: last.forgot - first.forgot, recalls_in_stretch: last.recalls - first.recalls,
+    forgotten_in_stretch: col('forgot').reduce((s, x) => s + x, 0), recalls_in_stretch: last.recalls - first.recalls,
     rumination: { mean: r3(mean(col('rumination'))), end: last.rumination },
     valence_P: { mean: r3(mean(col('P'))), mood_end: last.mood_P }, arousal_A_mean: r3(mean(col('A'))), dominance_D_mean: r3(mean(col('D'))),
     surprise_mean: r3(mean(col('surprise'))), learning_progress_mean: r3(mean(col('progress'))),

@@ -50,6 +50,9 @@ assert(inp.latest.windows === 40 && inp.previous.windows === 40, 'two stretches'
 assert(!/Rocket|Museum|"lat"|"lon"|51\.5|-0\.24/.test(promptFor(inp)), 'no place names or coordinates in the prompt');
 assert(s.rows[79].p_tau0 === 500 && s.rows[79].dist_home_m >= 0 && s.rows[79].mode === 'local' && s.rows[79].health_fixes === 0, 'rows carry the dials, distance and mode');
 assert(summarize(s.rows, 0, 0) === null, 'an empty stretch is null');
+// `forgot` is the number forgotten in that one window, so a stretch adds them up (it was once read as a running total, which showed zero)
+const fr = [0, 2, 0, 1, 0].map((forgot, i) => ({ ...s.rows[0], t: i * 10, forgot, known: 0, recalls: 0, health_fixes: 0 }));
+assert(summarize(fr, 0, 5).forgotten_in_stretch === 3, 'forgotten in a stretch is the sum over its windows: ' + summarize(fr, 0, 5).forgotten_in_stretch);
 
 // ---- reports and changes are kept, and survive a save
 s.recordReport({ n: s.n, mode: 'apply', diagnosis: 'd', applied: [{ dial: 'tau0', from: 500, to: 600, reason: 'x' }] });

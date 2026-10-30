@@ -29,6 +29,10 @@ const cmp = compare(runs, names);
 assert(cmp.N === 150, 'compared over the shortest run: ' + cmp.N);
 for (const [k] of MEASURES) assert(Number.isFinite(cmp.table[0][k]) && Number.isFinite(cmp.table[2][k]), 'measure ' + k + ' is a number');
 assert(cmp.noise && Number.isFinite(cmp.noise.energy_mean), 'two raw runs give a noise baseline');
+{ // forgotten per 100 windows is the number forgotten over the run (the column is per window), not last minus first
+  const m = MEASURES.find(([k]) => k === 'forgot_per100')[3], rs = [0, 1, 0, 1, 0, 0, 0, 0, 0, 0].map((forgot) => ({ forgot: String(forgot) }));
+  assert(Math.abs(m(rs) - 20) < 1e-9, 'forgot_per100 counts every window: ' + m(rs));
+}
 assert(compare([runs[0], runs[2]], ['a', 'b']).noise === null, 'one raw run gives none');
 // the same seed and no supervisor give the same run: there is no noise from anywhere else
 const a2 = loadRun(await run('rawA2', 1, 160, 'off'));
