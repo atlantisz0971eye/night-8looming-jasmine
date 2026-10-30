@@ -5,9 +5,11 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
+// --sense is how far (m) she can tell where there are facts she has not been told yet (a map of what is left to learn; 0 = she cannot, and looks
+// by the heat map alone, as in the first overnight run, which is how she got lost outside the crawled area). --urgency 1: starving, she walks twice as fast (0 = no change).
 // --llm: a language model (DeepSeek, key in the DEEPSEEK_API_KEY environment variable, set by you in this terminal) is shown a
 //   summary of how her learning has been going every --every windows (120 windows = 20 minutes of her time; --rate is windows per second, so rate 0.1 is real time and
 //   rate 1 is ten times faster; --every-min 20 says the same) and answers with a report. report: it is logged, nothing changes. apply: the changes that
@@ -27,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
-const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
+const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SENSE = Number(arg('sense', 3000)), URGENCY = Number(arg('urgency', 1)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
 const MAX = Number(arg('max-windows', 0)) || 0;
 const everyMin = Number(arg('every-min', 0)) || 0;
@@ -58,6 +60,8 @@ if (fs.existsSync(KFILE)) { try { klist = JSON.parse(fs.readFileSync(KFILE, 'utf
 else console.log('facts: no crawled file (run: node scripts/build_knowledge_cache.mjs); asking Wikipedia gently as she goes');
 const kcache = new Map();
 const io = {
+  // the list of articles and how many facts each has, for her sense of where food is
+  foodIndex: async () => (klist || []).map((a) => ({ name: a.name, lat: a.lat, lon: a.lon, n: (a.facts || []).length })),
   pois: (pos, r = 400) => poisAround(pos.lon, pos.lat, r),
   knowledge: async (pos) => {
     if (klist) return { places: knowledge.placesFromList(klist, pos.lat, pos.lon, 300) };
@@ -74,19 +78,19 @@ const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv'), R
 let session, rowsFile = null, header = null;
 
 function fresh(seed) {
-  session = new Session({ seed, pace: PACE, io, radius: RADIUS, waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
+  session = new Session({ seed, pace: PACE, io, radius: RADIUS, sense: SENSE, urgency: URGENCY, waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
   header = null; const stamp = Date.now();
   for (const [f, name] of [[ROWS, `rows_${stamp}.csv`], [REPORTS, `supervisor_${stamp}.jsonl`]]) { try { fs.renameSync(f, path.join(DIR, name)); } catch { /* none */ } }
   writeMeta(seed);
 }
 // what this run is, so that two runs can be compared afterwards without remembering how each was started
 function writeMeta(seed) {
-  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, rate: RATE, pace: PACE, knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
+  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, rate: RATE, pace: PACE, knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
   try {
-    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS, knowledgeMinMs: klist ? 0 : 2500 });
+    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS, sense: SENSE, urgency: URGENCY, knowledgeMinMs: klist ? 0 : 2500 });
     // the last rows come back from the csv so a page that attaches has something to show
     console.log(`resumed at window ${session.n} (${session.mind.gng.nodes.length} concepts, ${session.mind.knowledge.total()} facts)`);
   } catch (e) { console.error('could not resume (' + e.message + '), starting fresh'); fresh(SEED); }

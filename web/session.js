@@ -11,6 +11,7 @@ import { rng, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker } fr
 import { pickCandidates, destination } from './guide.js';
 import { Mind } from './learn.js';
 import { checkMind } from './health.js';
+import { FoodMap } from './food.js';
 import { DIALS, summarize, dialsNow } from './supervisor.js';
 
 export const START = { lat: 51.5102, lon: -0.2446 }; // between Acton and White City
@@ -41,8 +42,10 @@ export function validateSense(body) {
 export class Session {
   // io: { pois(pos) -> [poi], knowledge(pos) -> { places: [...] } }
   // radius: how far from the start she may wander (m), 0 = no limit. knowledgeMinMs: the least time between two requests to Wikipedia.
-  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false } = {}) {
-    this.io = io; this.now = now; this.seed = seed; this.hour0 = hour0;
+  // sense: how far she can tell where there is still something to learn (m; 0 = she cannot, and looks by the heat map alone; needs io.foodIndex).
+  // urgency: how much hunger makes her walk faster (0 = not at all; 1 = twice as fast when starving).
+  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0 } = {}) {
+    this.io = io; this.pace = pace; this.senseM = sense; this.urgency = urgency; this.food = undefined; this.now = now; this.seed = seed; this.hour0 = hour0;
     this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
     this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
     this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map();
@@ -105,13 +108,32 @@ export class Session {
   needsScout() {
     const w = this.walker;
     if (w.target && w.target.far) return false;
-    if (this.n - this.scoutedAt < 60 || this.n - this.lastFactN < 40) return false;
+    const patience = this.food ? 15 : 40, cooldown = this.food ? 15 : 60;   // with a sense of where food is, there is little point waiting
+    if (this.n - this.scoutedAt < cooldown || this.n - this.lastFactN < patience) return false;
     return this.mind.state.hunger > 0.4;
+  }
+
+  // the food map is built once, from the list of articles the io knows about (when it has one), less what she has been told already
+  async initFood() {
+    if (this.food !== undefined) return;
+    this.food = null;
+    if (!this.senseM || typeof this.io.foodIndex !== 'function') return;
+    try { const f = new FoodMap(await this.io.foodIndex(), new Map([...this.articles].map(([k, a]) => [k, a.idx || 0]))); this.food = f.items.length ? f : null; } catch (e) { this.note = 'food map unavailable: ' + e.message; }
   }
 
   async scout() {
     this.scoutedAt = this.n;
     const from = { ...this.walker.pos }, home = this.walker.home, w = this.walker;
+    if (this.food) {
+      // she can tell where there is food left within her sense, and goes to the richest place she can reach
+      const t = this.food.best(from, { within: this.senseM, ok: this.radius ? (a) => distanceM(a.lat, a.lon, home.lat, home.lon) <= this.radius : null });
+      if (t) {
+        w.target = { lat: t.lat, lon: t.lon, name: t.name, keys: [], far: true, food: true };
+        this.lastScout = { n: this.n, found: true, food: true, km: Math.round(t.d / 100) / 10, left: t.left };
+        this.mark(this.n + 1, 'scout');
+        return true;
+      }
+    }
     let best = null;
     for (const ring of [1500, 3000, 6000, 12000]) {
       const dirs = ring >= 6000 ? 16 : 8;
@@ -134,9 +156,10 @@ export class Session {
     return true;
   }
 
-  nearestArticle(pos, within = 150) {
+  // the nearest article within reach; fresh: only one that still has a fact she has not been told
+  nearestArticle(pos, within = 150, fresh = false) {
     let best = null, bd = within;
-    for (const a of this.articles.values()) { const d = distanceM(pos.lat, pos.lon, a.lat, a.lon); if (d < bd) { bd = d; best = a; } }
+    for (const a of this.articles.values()) { if (fresh && a.idx >= a.facts.length) continue; const d = distanceM(pos.lat, pos.lon, a.lat, a.lon); if (d < bd) { bd = d; best = a; } }
     return best;
   }
 
@@ -164,7 +187,12 @@ export class Session {
       if (!this.pois.length) await this.loadPois(this.walker.pos); else this.loadPois(this.walker.pos);
       // waitForFacts: she walks only as fast as the world can tell her about it (the background mind sets this)
       if (this.waitForFacts) { await this.ensureKnowledge(this.walker.pos); if (!this.kcells.has(this.cellKey(this.walker.pos))) return null; } else this.ensureKnowledge(this.walker.pos);
+      await this.initFood();
       if (!sense && this.needsScout()) await this.scout();
+      // what she expects before she moves: food within reach of where she stands (a fact a window, from an article within 150 m)
+      const foodHere = this.food ? this.food.left(this.walker.pos, 150) : 0;
+      // hunger makes her hurry
+      this.walker.speed = this.pace * (1 + this.urgency * (this.mind.state.hunger || 0));
       const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
       this.t += dt; this.n++;
       this.cells.add(this.cellOf(pos));
@@ -173,9 +201,9 @@ export class Session {
       const feat = sense ? { ...sense.features, hue_dominant: sense.hue_dominant } : synthFeatures(ctx, { light, lum: this.settings.light === 'auto' ? lightLevel(hour) : undefined, raining, speed: this.walker.speed }, this.rnd);
       const z = this.baselines.z(feat); this.baselines.update(feat);
       // what she is told: the next fact of the article she is standing at, one a window
-      const art = this.nearestArticle(pos);
+      const art = this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // a place she has eaten dry does not hide a fresh one beside it
       let place = { clear: true }, label = ctx.name || 'street';
-      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; }
+      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.food) this.food.eat(art.name); }
       const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t);
       if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
       for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';
@@ -198,7 +226,7 @@ export class Session {
         pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
         depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
         P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
-        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
+        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
         ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
@@ -264,7 +292,7 @@ export class Session {
   toJSON() {
     return {
       v: 1, seed: this.seed, radius: this.radius, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
-      walker: { pos: this.walker.pos, speed: this.walker.speed, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
+      walker: { pos: this.walker.pos, speed: this.pace, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
       extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt },
