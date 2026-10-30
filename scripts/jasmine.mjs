@@ -2,9 +2,9 @@
 // Jasmine tells of Yasmine's joys and pains, offline, from a finished run: the telling in two manners, one after the other, of the
 // same moments, each checked against the rows, and a page that sets them side by side.
 //   export DEEPSEEK_API_KEY=...        (set by you, in this terminal)
-//   node scripts/jasmine.mjs [--run data/runs/matrix-main/s0_rule/seed7] [--moments 60] [--max-minutes 10] [--styles observer,lynch] [--llm-model deepseek-chat] [--out <run>/jasmine]
-// The moments are chosen once (the most telling events: a rescue, food she did not expect, the end of a starvation, the start of one,
-// a disappointment, an hour's summary, a place met for the first time) and saved in moments.json, so both manners tell the same ones.
+//   node scripts/jasmine.mjs [--run data/runs/matrix-v2/s0_laws/seed7] [--moments 60] [--max-minutes 10] [--styles observer,lynch] [--llm-model deepseek-chat] [--out <run>/jasmine]
+// The moments are chosen once (at least a third of them of pain: a long search, a deep one, a mood that falls, a disappointment, the start of a
+// starvation; and of joy and turning points: a rescue, food she did not expect, the end of a starvation; an hour's summary, a place met for the first time) and saved in moments.json, so both manners tell the same ones.
 // Each manner is given at most --max-minutes. A manner's lines are kept in <style>.jsonl as they come, so that running it again continues.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,7 +53,7 @@ h1{color:var(--red);letter-spacing:3px;font-weight:400;font-size:18px}h4{color:v
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const RUN = path.resolve(String(arg('run', path.join(root, 'data', 'runs', 'matrix-main', 's0_rule', 'seed7')))), OUT = path.resolve(String(arg('out', path.join(RUN, 'jasmine'))));
+  const RUN = path.resolve(String(arg('run', path.join(root, 'data', 'runs', 'matrix-v2', 's0_laws', 'seed7')))), OUT = path.resolve(String(arg('out', path.join(RUN, 'jasmine'))));
   const K = Number(arg('moments', 60)), MAXMIN = Number(arg('max-minutes', 10)), MODEL = String(arg('llm-model', process.env.DEEPSEEK_MODEL || 'deepseek-chat'));
   const styles = String(arg('styles', 'observer,lynch')).split(',').filter((s) => STYLES[s]);
   if (!styles.length) { console.error('--styles: observer, lynch'); process.exit(1); }
