@@ -36,7 +36,7 @@ export function daemonArgs(cond, seed, { windows, rate, dir, port, model = null 
   const [setting, kind] = cond.split('_'), s = SETTINGS[setting], k = KINDS[kind];
   if (!s || !k) throw new Error('unknown condition ' + cond);
   return [path.join(here, 'mind_daemon.mjs'), '--fresh', '--seed', String(seed), '--rate', String(rate), '--max-windows', String(windows), '--dir', dir, '--port', String(port),
-    '--llm', 'off', ...s, ...k.args, ...(model && k.key ? ['--llm-model', model] : [])];
+    ...(k.args.includes('--llm') ? [] : ['--llm', 'off']), ...s, ...k.args, ...(model && k.key ? ['--llm-model', model] : [])];   // the daemon reads the first --llm it finds: never two
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

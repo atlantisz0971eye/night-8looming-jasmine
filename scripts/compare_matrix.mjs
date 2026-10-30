@@ -19,6 +19,10 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 // 1 when a higher number is the better one, -1 when lower is, 0 when the measure has no better side
 export function direction(hint) { return /lower is better|lower is more/.test(hint) ? -1 : /higher is/.test(hint) ? 1 : 0; }
 
+// Only the columns the measures and the charts read are kept: 45 runs of 27000 rows with every column do not fit in memory.
+const KEEP = ['energy', 'known', 'nodes', 'strength', 'forgot', 'recalls', 'rumination', 'P', 'A', 'mode', 'cells', 'dist_home_m', 'rescues', 'health_fixes', 'mood_P', 'hunger'];
+const slim = (rows) => rows.map((r) => { const o = {}; for (const k of KEEP) o[k] = r[k]; return o; });
+
 // { setting: { cond: { seed: rows } } }
 export function loadMatrix(dir) {
   const out = {};
@@ -27,7 +31,7 @@ export function loadMatrix(dir) {
     for (const sd_ of fs.readdirSync(cdir).sort()) {
       const f = path.join(cdir, sd_, 'rows.csv'); if (!/^seed\d+$/.test(sd_) || !fs.existsSync(f)) continue;
       const setting = cond.split('_')[0];
-      ((out[setting] ||= {})[cond] ||= {})[Number(sd_.slice(4))] = parseCSV(fs.readFileSync(f, 'utf8'));
+      ((out[setting] ||= {})[cond] ||= {})[Number(sd_.slice(4))] = slim(parseCSV(fs.readFileSync(f, 'utf8')));
     }
   }
   return out;
@@ -109,7 +113,7 @@ export function renderHTML(matrix, groups) {
 :root{--bg:#030605;--fg:#efe6d2;--dim:#8d948c;--line:#1b9a6b;--red:#e0121f}body{background:var(--bg);color:var(--fg);font:14px "Courier New",monospace;margin:0;padding:20px 16px;max-width:1000px;margin:0 auto}
 h1,h2{letter-spacing:3px;font-weight:400}h1{color:var(--red);font-size:18px}h2{color:var(--red);font-size:14px;margin-top:34px}.note{color:var(--dim)}svg{width:100%;height:auto;display:block;margin:10px 0}
 table{border-collapse:collapse;width:100%;margin:14px 0}th,td{border:1px solid var(--line);padding:6px 9px;text-align:right}td:first-child,th:first-child{text-align:left}small{display:block;color:var(--dim);font-size:11px}.sd{color:var(--dim)}.good{color:#3dff8f}.bad{color:var(--red)}
-</style></head><body><h1>MATRIX OF RUNS</h1><p class="note">Same seeds in every condition: the same seed walks the same way until something differs, so differences are read seed by seed. Few seeds: look at "better in k/n", not at the size of a difference.</p>${body}</body></html>`;
+</style></head><body><h1>MATRIX OF RUNS</h1><p class="note">Same seeds in every condition, so differences are read seed by seed. They are not exact pairs: on the live map two runs with the same seed drift apart, which is what a repeat of a condition (kind repeat) measures. Few seeds: look at "better in k/n", not at the size of a difference.</p>${body}</body></html>`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -41,7 +41,9 @@ const a = daemonArgs('s0_first', 9, { windows: 100, rate: 400, dir: '/x', port: 
 assert(a.includes('--sense') && a[a.indexOf('--sense') + 1] === '0' && a[a.indexOf('--laws') + 1] === 'foodAffect=0,entropyRecall=0,buff=0' && a[a.indexOf('--seed') + 1] === '9' && a[a.indexOf('--llm') + 1] === 'off', 'the first mind with no sense of food');
 const b = daemonArgs('s3_llm', 9, { windows: 100, rate: 400, dir: '/x', port: 8801, model: 'm' });
 assert(b[b.indexOf('--sense') + 1] === '3000' && b[b.indexOf('--parent') + 1] === 'llm' && b[b.indexOf('--llm-model') + 1] === 'm', 'a DeepSeek parent with the sense of food');
-assert(daemonArgs('s0_tune', 1, { windows: 1, rate: 1, dir: 'd', port: 1 }).includes('apply'), 'tuning is --llm apply');
+for (const c of ALL) { const x = daemonArgs(c, 1, { windows: 1, rate: 1, dir: 'd', port: 1 }); assert(x.filter((t) => t === '--llm').length === 1, c + ': exactly one --llm (the daemon reads the first it finds)'); }
+assert.strictEqual((() => { const x = daemonArgs('s0_tune', 1, { windows: 1, rate: 1, dir: 'd', port: 1 }); return x[x.indexOf('--llm') + 1]; })(), 'apply', 'tuning is --llm apply');
+assert.strictEqual((() => { const x = daemonArgs('s0_llm', 1, { windows: 1, rate: 1, dir: 'd', port: 1 }); return x[x.indexOf('--llm') + 1]; })(), 'off', 'a parent run does not also tune');
 assert.throws(() => daemonArgs('s9_first', 1, { windows: 1, rate: 1, dir: 'd', port: 1 }) && daemonArgs('s0_nothing', 1, { windows: 1, rate: 1, dir: 'd', port: 1 }), /unknown/, 'an unknown condition is refused');
 assert(NO_KEY.every((c) => !KINDS[c.split('_')[1]].key) && ALL.filter((c) => !NO_KEY.includes(c)).every((c) => KINDS[c.split('_')[1]].key), 'the conditions without a key are exactly the ones that need none');
 console.log('experiment: all checks passed');
