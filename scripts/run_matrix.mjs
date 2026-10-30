@@ -8,7 +8,7 @@
 //
 // A condition is <setting>_<kind>.
 //   settings  s0: no sense of where food is, heat map alone (she gets lost, as in the first overnight run)     s3: she can tell food within 3 km and hurries when starving
-//   kinds     first: the first mind (feeling, scattered recall and buff all off)      laws: the new mind, nobody helping
+//   kinds     first: the first mind (the five laws all off: feeling, scattered recall, buff, frustration, arousal memory)      laws: the new mind, nobody helping
 //             rule: the new mind, and a parent with a plain rule (the richest place) rescues her when she starves
 //             llm: the new mind, and DeepSeek as the parent (needs the key)           tune: the new mind, and DeepSeek turning dials (--llm apply; needs the key)
 // Without --conditions, the ones that need no key are run; --all adds the ones that do.
@@ -23,7 +23,7 @@ const flag = (k) => process.argv.includes('--' + k);
 
 export const SETTINGS = { s0: ['--sense', '0', '--urgency', '0'], s3: ['--sense', '3000', '--urgency', '1'] };
 export const KINDS = {
-  first: { args: ['--laws', 'foodAffect=0,entropyRecall=0,buff=0'], key: false },
+  first: { args: ['--laws', 'foodAffect=0,entropyRecall=0,buff=0,frustration=0,arousalMemory=0'], key: false },
   laws: { args: [], key: false },
   rule: { args: ['--parent', 'rule'], key: false },
   llm: { args: ['--parent', 'llm'], key: true },

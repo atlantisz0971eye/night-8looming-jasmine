@@ -17,6 +17,7 @@ export function checkMind(mind, { deep = false } = {}) {
   if (deep) for (const row of mind.predictor.W) for (let i = 0; i < row.length; i++) if (bad(row[i])) { row[i] = 0; fix('predictor weight not finite'); }
   for (const k of ['P', 'A', 'D', 'hunger']) if (mind.state && bad(mind.state[k])) { mind.state[k] = 0; fix(k + ' not finite'); }
   if (mind.aff) {   // the feelings about food
+    range(mind.aff, 'frus', 0, 1, 0, 'frustration'); range(mind.aff, 'phi', -2, 0, 0, 'need potential');
     range(mind.aff, 'buff', 0, 1, 0, 'buff'); range(mind.aff, 'acc', 0, 1, 0.5, 'food prediction accuracy');
     for (const k of ['P', 'A', 'D']) range(mind.aff.mood, k, -1, 1, 0, 'food mood ' + k);
   }

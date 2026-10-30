@@ -5,7 +5,7 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1] [--parent off|rule|llm] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1,frustration=1,arousalMemory=1] [--parent off|rule|llm] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
 // --parent: when she has starved for 90 windows (15 min of her time) with nothing to eat, a parent may put her down where there is food (at most once
@@ -32,7 +32,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
-const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SENSE = Number(arg('sense', 3000)), LAWS = Object.fromEntries(String(arg('laws', '')).split(',').filter(Boolean).map((kv) => kv.split('=')).filter(([k, v]) => ['foodAffect', 'entropyRecall', 'buff'].includes(k) && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)])), URGENCY = Number(arg('urgency', 1)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
+const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SENSE = Number(arg('sense', 3000)), LAWS = Object.fromEntries(String(arg('laws', '')).split(',').filter(Boolean).map((kv) => kv.split('=')).filter(([k, v]) => ['foodAffect', 'entropyRecall', 'buff', 'frustration', 'arousalMemory'].includes(k) && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)])), URGENCY = Number(arg('urgency', 1)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
 const MAX = Number(arg('max-windows', 0)) || 0;
 const everyMin = Number(arg('every-min', 0)) || 0;
@@ -92,7 +92,7 @@ function fresh(seed) {
 }
 // what this run is, so that two runs can be compared afterwards without remembering how each was started
 function writeMeta(seed) {
-  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, laws: { foodAffect: session.mind.p.foodAffect, entropyRecall: session.mind.p.entropyRecall, buff: session.mind.p.buff }, rate: RATE, pace: PACE, knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
+  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, laws: Object.fromEntries(['foodAffect', 'entropyRecall', 'buff', 'frustration', 'arousalMemory'].map((k) => [k, session.mind.p[k]])), rate: RATE, pace: PACE, knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);

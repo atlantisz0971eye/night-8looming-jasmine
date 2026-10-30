@@ -51,6 +51,12 @@ export const MEASURES = [
   ['travelling', 'share of time travelling to find food', '', (r) => mean(r.map((x) => (x.mode === 'travelling' ? 1 : 0)))],
   ['empty', 'share of time with no energy at all (< 0.01)', 'lower is better', (r) => mean(r.map((x) => (num(x, 'energy') < 0.01 ? 1 : 0)))],
   ['rescues', 'times the parent put her down where there is food', '', (r) => num(r[r.length - 1], 'rescues')],
+  // what the headline energy hides: a parent that puts her down where there is food raises it. So the cost of help and what she manages alone are set beside it.
+  ['help_per_day', 'times the parent moved her, per day of her time', 'lower is better', (r) => num(r[r.length - 1], 'rescues') / (r.length / 8640)],
+  ['unaided_energy', 'mean energy, leaving out the hour after each move', 'higher is better', (r) => { let skip = 0, prev = 0; const e = []; for (const x of r) { const c = num(x, 'rescues'); if (c > prev) skip = 360; prev = c; if (skip > 0) skip--; else e.push(num(x, 'energy')); } return mean(e); }],
+  ['longest_starve', 'longest stretch with no energy (< 0.05), in windows', 'lower is better', (r) => { let best = 0, cur = 0; for (const x of r) { cur = num(x, 'energy') < 0.05 ? cur + 1 : 0; if (cur > best) best = cur; } return best; }],
+  ['mood_low', 'lowest the slow mood (pleasure) went', '', (r) => Math.min(...r.map((x) => num(x, 'mood_P')))],
+  ['frus_mean', 'mean frustration (the pain of searching)', '', (r) => mean(r.map((x) => num(x, 'frus')))],
   ['health', 'numbers repaired by the health check', 'should be 0', (r) => num(r[r.length - 1], 'health_fixes')],
 ];
 

@@ -2,7 +2,7 @@
 import assert from 'assert';
 import { rng, hashVector, normText, Predictor, GNG, Knowledge, Dynamics, Mind as NewMind } from '../web/learn.js';
 // the checks up to the one on what hunger does are of the first mind (learning progress as feeling, no hunger effects on recall): the new laws are switched off for them
-const FIRST = { foodAffect: 0, entropyRecall: 0, buff: 0 };
+const FIRST = { foodAffect: 0, entropyRecall: 0, buff: 0, frustration: 0, arousalMemory: 0 };
 class Mind extends NewMind { constructor(o = {}) { super({ ...o, params: { ...FIRST, ...(o.params || {}) } }); } }
 
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
@@ -184,5 +184,34 @@ const fixed = Mind.fromJSON(old); assert(fixed.gng.nodes.every((n) => n.S >= 0 &
   // save and load keep the feelings about food
   const sv = new NewMind({ seed: 24 }); sv.energy = 0.1; sv.appraise(0.8, 0, sv.hungerNow()); const rl = NewMind.fromJSON(JSON.parse(JSON.stringify(sv.toJSON())));
   assert(rl.aff.buff === sv.aff.buff && rl.aff.acc === sv.aff.acc && rl.lastGot === 1, 'the buff and how well she predicts food survive a save');
+}
+
+// ---- searching hurts more the longer it goes (frustration), the strongly felt is kept longer, and the training signal is a difference of potentials
+{
+  const mk = (e = 0.1) => { const m = new NewMind({ seed: 31 }); m.energy = e; return m; };
+  const m = mk(); const first = m.appraise(0, 0, m.hungerNow()); let last;
+  for (let i = 0; i < 200; i++) last = m.appraise(0, 0, m.hungerNow());
+  assert(m.aff.frus > 0.4 && m.aff.frus <= 1 && last.P < first.P - 0.2 && last.A > first.A && last.D < first.D, 'a long search builds frustration, which hurts more, wakes her, and takes away her sense of control: frus ' + m.aff.frus.toFixed(2) + ' P ' + first.P + ' -> ' + last.P);
+  assert(last.mood.P < -0.1, 'and the mood sinks with it: ' + last.mood.P);
+  const dis = mk(); const d0 = dis.aff.frus; dis.appraise(0, 1, dis.hungerNow()); assert(dis.aff.frus - d0 >= dis.p.fJump, 'expecting food and finding none adds a jump of frustration');
+  const fed = mk(); fed.aff.frus = 0.8; const eased = fed.appraise(0.8, 0, fed.hungerNow()); const fresh = mk().appraise(0.8, 0, 0.83);
+  assert(fed.aff.frus < 0.8 * 0.81 && eased.ecstasy > fresh.ecstasy + 0.2, 'food eases it, and the more there was, the greater the joy: ' + eased.ecstasy.toFixed(2) + ' vs ' + fresh.ecstasy.toFixed(2));
+  const off = new NewMind({ seed: 31, params: { frustration: 0 } }); off.energy = 0.1; for (let i = 0; i < 200; i++) off.appraise(0, 0, off.hungerNow()); assert.strictEqual(off.aff.frus, 0, 'frustration is switched off by 0');
+  // the training signal: over any stretch it adds up to rewardScale x (the change in need), so being hungry earns nothing
+  const rm = new NewMind({ seed: 32 }); const rr = rng(5); let sum = 0, p0 = rm.aff.phi, n = 0;
+  for (let i = 0; i < 600; i++) { const o = rm.perceive(sig(0.4)(i), { name: 'R', facts: (i % 90 < 6 && rr() < 0.9) ? [`Reward fact ${i} written with enough words to be counted as one`] : [] }, (i + 1) * 10, { expect: i % 90 === 0 ? 1 : 0 }); sum += o.reward; n++; }
+  const want = rm.p.rewardScale * (rm.aff.phi - p0);
+  assert(Math.abs(sum - want) < n * 1e-4 + 1e-6 && Number.isFinite(sum), 'rewards telescope: sum ' + sum.toFixed(3) + ' vs ' + want.toFixed(3));
+  assert(rm.aff.phi <= 0 && rm.aff.phi >= -2 && Math.abs(rm.aff.phi + rm.hungerNow() + rm.aff.frus) < 1e-9, 'the potential is minus (hunger + frustration)');
+  // arousal makes memories last
+  const train = (M) => { const mm = new M({ seed: 5 }); stream(mm, 150, (i) => sig(i % 2 ? 0.2 : 0.8)(i)); return mm; };
+  const wear = (tag, M) => { const mm = train(M); for (const nd of mm.gng.nodes) nd.tag = tag; for (let i = 0; i < 400; i++) { mm.energy = 0.9; mm.forget(); } return mm.gng.nodes.reduce((t, nd) => t + nd.S, 0); };
+  assert(wear(1, NewMind) > wear(0, NewMind) + 0.5, 'what was felt strongly is forgotten more slowly: ' + wear(1, NewMind).toFixed(2) + ' vs ' + wear(0, NewMind).toFixed(2));
+  assert(Math.abs(wear(1, Mind) - wear(0, Mind)) < 1e-9, 'and not in the first mind');
+  // save, load, and the health check
+  const sv = mk(); for (let i = 0; i < 50; i++) sv.appraise(0, 0, sv.hungerNow()); const rl = NewMind.fromJSON(JSON.parse(JSON.stringify(sv.toJSON())));
+  assert(Math.abs(rl.aff.frus - sv.aff.frus) < 1e-12 && Math.abs(rl.aff.phi - sv.aff.phi) < 1e-12, 'frustration and the potential survive a save');
+  const { checkMind } = await import('../web/health.js'); sv.aff.frus = 5; sv.aff.phi = NaN;
+  assert(checkMind(sv).fixed >= 2 && sv.aff.frus === 1 && Number.isFinite(sv.aff.phi), 'the health check repairs them');
 }
 console.log('learn: all checks passed');

@@ -47,7 +47,7 @@ const starve = (s) => { s.mind.energy = 0.02; };
   for (let i = 0; i < 400; i++) { const r = await s.step(); if (r) rows.push(r); if (s.lastScout && !scouts.includes(s.lastScout)) scouts.push(s.lastScout); }
   assert(s.food && scouts.some((x) => x.food === true), 'starving, she scouted by her sense of food: ' + JSON.stringify(scouts));
   assert(rows.some((r) => r.mode === 'travelling'), 'she travelled to it');
-  assert(s.walker.speed > s.pace * 1.5 && s.walker.speed <= s.pace * 2.0001, 'starving, she hurries: ' + s.walker.speed / s.pace);
+  assert(s.walker.speed > s.pace * 1.5 && s.walker.speed <= s.pace * 2.5001, 'starving, she hurries (more with frustration, to two and a half times): ' + s.walker.speed / s.pace);
   const fed = rows.filter((r) => r.expect === 1);
   assert(fed.length > 0 && fed.every((r) => r.food_here > 0), 'she expects food only where there is some within reach');
   assert(rows.at(-1).known > 0 && rows.some((r) => r.food_here > 0 && r.gain > 0), 'she got there and was fed: ' + rows.at(-1).known + ' facts');

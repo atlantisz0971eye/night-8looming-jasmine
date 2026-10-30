@@ -242,7 +242,7 @@ export class Session {
       // what she expects before she moves: food within reach of where she stands (a fact a window, from an article within 150 m)
       const foodHere = this.food ? this.food.left(this.walker.pos, 150) : 0;
       // hunger makes her hurry
-      this.walker.speed = this.pace * (1 + this.urgency * (this.mind.state.hunger || 0));
+      this.walker.speed = this.pace * Math.min(2.5, 1 + this.urgency * ((this.mind.state.hunger || 0) + 0.5 * (this.mind.aff.frus || 0)));   // frustration energizes (Amsel) on top of hunger
       const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
       this.t += dt; this.n++;
       this.cells.add(this.cellOf(pos));
@@ -278,7 +278,7 @@ export class Session {
         pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
         depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
         P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
-        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, rescues: this.moved(), P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
+        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, rescues: this.moved(), frus: out.frus, reward: out.reward, P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
         ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);

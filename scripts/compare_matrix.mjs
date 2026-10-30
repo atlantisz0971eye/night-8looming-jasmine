@@ -20,7 +20,7 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 export function direction(hint) { return /lower is better|lower is more/.test(hint) ? -1 : /higher is/.test(hint) ? 1 : 0; }
 
 // Only the columns the measures and the charts read are kept: 45 runs of 27000 rows with every column do not fit in memory.
-const KEEP = ['energy', 'known', 'nodes', 'strength', 'forgot', 'recalls', 'rumination', 'P', 'A', 'mode', 'cells', 'dist_home_m', 'rescues', 'health_fixes', 'mood_P', 'hunger'];
+const KEEP = ['energy', 'known', 'nodes', 'strength', 'forgot', 'recalls', 'rumination', 'P', 'A', 'mode', 'cells', 'dist_home_m', 'rescues', 'health_fixes', 'mood_P', 'hunger', 'frus'];
 const slim = (rows) => rows.map((r) => { const o = {}; for (const k of KEEP) o[k] = r[k]; return o; });
 
 // { setting: { cond: { seed: rows } } }

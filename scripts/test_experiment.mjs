@@ -36,9 +36,20 @@ assert(/setting s0/.test(txt) && /better/.test(txt) && !/NaN|undefined/.test(txt
 assert(/<svg/.test(html) && /MATRIX OF RUNS/.test(html) && !/NaN|undefined/.test(html) && html.split('<polyline').length > 12, 'the page has charts and no NaN');
 fs.rmSync(dir, { recursive: true });
 
+// ---- the measures that set the cost of help beside the energy
+{
+  const { MEASURES } = await import('./compare_runs.mjs'), f = (k) => MEASURES.find(([x]) => x === k)[3];
+  const mk = (energy, rescues, mood = 0) => energy.map((e, i) => ({ energy: String(e), rescues: String(rescues[i] || 0), mood_P: String(mood), frus: '0.2' }));
+  const e = [...Array(400).fill(0.8), ...Array(10).fill(0), ...Array(20).fill(0.04), ...Array(500).fill(0.8)], rs = e.map((_, i) => (i >= 420 ? 1 : 0)), rows = mk(e, rs, -0.3);
+  assert(Math.abs(f('help_per_day')(rows) - 1 / (rows.length / 8640)) < 1e-9, 'help per day');
+  // windows 420 to 779 (the hour after the move) are left out: (400 x 0.8 + 10 x 0 + 10 x 0.04 + 150 x 0.8) / 570
+  assert(Math.abs(f('unaided_energy')(rows) - 440.4 / 570) < 1e-9, 'leaving out the hour after a move: ' + f('unaided_energy')(rows));
+  assert(f('longest_starve')(rows) === 30 && f('mood_low')(rows) === -0.3 && Math.abs(f('frus_mean')(rows) - 0.2) < 1e-9, 'longest starvation, deepest mood, mean frustration');
+}
+
 // ---- starting a run
 const a = daemonArgs('s0_first', 9, { windows: 100, rate: 400, dir: '/x', port: 8800 });
-assert(a.includes('--sense') && a[a.indexOf('--sense') + 1] === '0' && a[a.indexOf('--laws') + 1] === 'foodAffect=0,entropyRecall=0,buff=0' && a[a.indexOf('--seed') + 1] === '9' && a[a.indexOf('--llm') + 1] === 'off', 'the first mind with no sense of food');
+assert(a.includes('--sense') && a[a.indexOf('--sense') + 1] === '0' && a[a.indexOf('--laws') + 1] === 'foodAffect=0,entropyRecall=0,buff=0,frustration=0,arousalMemory=0' && a[a.indexOf('--seed') + 1] === '9' && a[a.indexOf('--llm') + 1] === 'off', 'the first mind with no sense of food');
 const b = daemonArgs('s3_llm', 9, { windows: 100, rate: 400, dir: '/x', port: 8801, model: 'm' });
 assert(b[b.indexOf('--sense') + 1] === '3000' && b[b.indexOf('--parent') + 1] === 'llm' && b[b.indexOf('--llm-model') + 1] === 'm', 'a DeepSeek parent with the sense of food');
 for (const c of ALL) { const x = daemonArgs(c, 1, { windows: 1, rate: 1, dir: 'd', port: 1 }); assert(x.filter((t) => t === '--llm').length === 1, c + ': exactly one --llm (the daemon reads the first it finds)'); }
