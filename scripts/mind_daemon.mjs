@@ -5,9 +5,12 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1] [--parent off|rule|llm] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
+// --parent: when she has starved for 90 windows (15 min of her time) with nothing to eat, a parent may put her down where there is food (at most once
+//   an hour of her time). off: never. rule: the place with the most food, no model. llm: DeepSeek chooses among four places the code picked, shown numbers
+//   only (never names or positions); it needs DEEPSEEK_API_KEY. Independent of --llm (the dials). Every rescue is logged in rescues.jsonl and marked on the curve.
 // --sense is how far (m) she can tell where there are facts she has not been told yet (a map of what is left to learn; 0 = she cannot, and looks
 // by the heat map alone, as in the first overnight run, which is how she got lost outside the crawled area). --urgency 1: starving, she walks twice as fast (0 = no change).
 // --llm: a language model (DeepSeek, key in the DEEPSEEK_API_KEY environment variable, set by you in this terminal) is shown a
@@ -33,8 +36,10 @@ const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = N
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
 const MAX = Number(arg('max-windows', 0)) || 0;
 const everyMin = Number(arg('every-min', 0)) || 0;
-const LLM = String(arg('llm', 'off')), EVERY = Math.max(10, Math.round(everyMin ? everyMin * 6 : Number(arg('every', 120)))), LLM_MODEL = String(arg('llm-model', process.env.DEEPSEEK_MODEL || 'deepseek-chat'));
+const PARENT = String(arg('parent', 'off')), LLM = String(arg('llm', 'off')), EVERY = Math.max(10, Math.round(everyMin ? everyMin * 6 : Number(arg('every', 120)))), LLM_MODEL = String(arg('llm-model', process.env.DEEPSEEK_MODEL || 'deepseek-chat'));
 if (!['off', 'report', 'apply'].includes(LLM)) { console.error('--llm must be off, report or apply'); process.exit(1); }
+if (!['off', 'rule', 'llm'].includes(PARENT)) { console.error('--parent must be off, rule or llm'); process.exit(1); }
+if (PARENT === 'llm' && !process.env.DEEPSEEK_API_KEY && !process.env.DEEPSEEK_BASE) { console.error('--parent llm needs DEEPSEEK_API_KEY in the environment of this terminal'); process.exit(1); }
 if (LLM !== 'off' && !process.env.DEEPSEEK_API_KEY) { console.error('--llm ' + LLM + ' needs DEEPSEEK_API_KEY in the environment of this terminal:  export DEEPSEEK_API_KEY=...  (set it yourself; it is never printed or logged)'); process.exit(1); }
 if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !CODE) { console.error('Refusing to listen on ' + HOST + ' without ANTS_ACCESS_CODE: the ESP endpoint would be open to the network.'); process.exit(1); }
 
@@ -48,6 +53,7 @@ configure({ VectorTile: vt.VectorTile || vt.default.VectorTile, Pbf: pbf.default
 const { Session, START } = await import('../web/session.js');
 const { toCSV } = await import('../web/affect.js');
 const sup = await import('../web/supervisor.js');
+const parent = await import('../web/parent.js');
 const require = createRequire(import.meta.url);
 const knowledge = require('../api/knowledge.js');
 
@@ -78,7 +84,7 @@ const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv'), R
 let session, rowsFile = null, header = null;
 
 function fresh(seed) {
-  session = new Session({ seed, pace: PACE, io, radius: RADIUS, sense: SENSE, urgency: URGENCY, waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
+  session = new Session({ seed, pace: PACE, io, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
   Object.assign(session.mind.p, LAWS);
   header = null; const stamp = Date.now();
   for (const [f, name] of [[ROWS, `rows_${stamp}.csv`], [REPORTS, `supervisor_${stamp}.jsonl`]]) { try { fs.renameSync(f, path.join(DIR, name)); } catch { /* none */ } }
@@ -86,12 +92,12 @@ function fresh(seed) {
 }
 // what this run is, so that two runs can be compared afterwards without remembering how each was started
 function writeMeta(seed) {
-  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, laws: { foodAffect: session.mind.p.foodAffect, entropyRecall: session.mind.p.entropyRecall, buff: session.mind.p.buff }, rate: RATE, pace: PACE, knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
+  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, laws: { foodAffect: session.mind.p.foodAffect, entropyRecall: session.mind.p.entropyRecall, buff: session.mind.p.buff }, rate: RATE, pace: PACE, knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
   try {
-    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS, sense: SENSE, urgency: URGENCY, knowledgeMinMs: klist ? 0 : 2500 });
+    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', knowledgeMinMs: klist ? 0 : 2500 });
     Object.assign(session.mind.p, LAWS);
     // the last rows come back from the csv so a page that attaches has something to show
     console.log(`resumed at window ${session.n} (${session.mind.gng.nodes.length} concepts, ${session.mind.knowledge.total()} facts)`);
@@ -150,11 +156,30 @@ async function evaluate() {
     console.log(`supervisor @${session.n} (${LLM}): ${adv.ok ? (adv.diagnosis.slice(0, 110) + '...') : 'no usable answer: ' + adv.error}; ${LLM === 'apply' ? 'changed' : 'would change'} ${proposals.map((c) => `${c.dial} ${c.from}->${c.to}`).join(', ') || 'nothing'}`);
   } catch (e) { console.error('supervisor failed:', e.message); } finally { evaluating = false; }
 }
+const RESCUES = path.join(DIR, 'rescues.jsonl');
+async function rescueIfNeeded() {
+  if (PARENT === 'off' || !session.needsRescue()) return;
+  evaluating = true;
+  try {
+    const cands = session.rescueCandidates(4), info = session.rescueInfo();
+    let r, prompt = '', raw = '';
+    if (!cands.length) r = { ok: true, choice: 0, reason: 'no place with food is left' };
+    else if (PARENT === 'rule') r = parent.pickRule(cands);
+    else {
+      prompt = parent.rescuePrompt(info, cands);
+      try { raw = await callDeepSeek(parent.SYSTEM, prompt); r = parent.parseChoice(raw, cands.map((c) => c.id)); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+    }
+    const cand = r.ok && r.choice ? cands.find((c) => c.id === r.choice) : null;
+    const rec = session.rescue(cand, { by: PARENT, reason: r.ok ? r.reason : 'no usable answer: ' + r.error });
+    fs.appendFileSync(RESCUES, JSON.stringify({ ...rec, info, places: cands, prompt, raw }) + '\n');
+    console.log(`parent @${session.n} (${PARENT}): ${cand ? `put her down ${rec.km} km away, ${rec.left} facts within 500 m (${rec.place})` : 'left her'}; ${rec.reason}`);
+  } catch (e) { console.error('parent failed:', e.message); } finally { evaluating = false; }
+}
 async function tick() {
   if (cfg.paused || evaluating) return;
   try {
     const row = await session.step();
-    if (row) { appendRow(row); if (session.n % 100 === 0) save(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } if (MAX && session.n >= MAX) finish(); }
+    if (row) { appendRow(row); if (session.n % 100 === 0) save(); await rescueIfNeeded(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } if (MAX && session.n >= MAX) finish(); }
   } catch (e) { console.error('step failed:', e.message); }
 }
 // --max-windows: stop at exactly this window, so runs that are to be compared all end at the same place

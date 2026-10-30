@@ -7,6 +7,8 @@
 // only inside their range, by at most 20% of the current value, and at most three at a time. It is never shown raw memories,
 // names or positions, and it cannot touch the energy economy: the number she is judged on is not a dial it may turn.
 
+import { MIND_PARAMS } from './learn.js';
+
 // dial: [min, max, what it does]
 export const DIALS = {
   tau0: [150, 2000, 'forgetting time constant, in windows: larger = she keeps things longer'],
@@ -51,7 +53,7 @@ You may propose changes to these dials only (current value, allowed range, meani
 Answer in JSON only: {"diagnosis": "2 to 4 plain sentences", "concerns": ["short items"], "proposals": [{"dial": "name", "value": number, "reason": "one sentence"}]}`;
 
 export function promptFor({ n, minutes, latest, previous, params }) {
-  const dials = Object.entries(DIALS).map(([k, [lo, hi, what]]) => ({ dial: k, current: params[k], min: lo, max: hi, meaning: what }));
+  const dials = Object.entries(DIALS).map(([k, [, , what]]) => { const [lo, hi] = limits(k); return { dial: k, current: params[k], min: lo, max: hi, meaning: what }; });
   return JSON.stringify({ at_window: n, simulated_minutes_so_far: minutes, latest_stretch: latest, previous_stretch: previous, dials }, null, 1);
 }
 
@@ -71,13 +73,18 @@ export function parseAdvice(text) {
 
 // What is allowed to pass: known dials only, finite numbers, inside the range, within 20% of now, three at most (in the order given).
 // Returns [{ dial, from, to, asked, reason, clamped }]; a proposal that changes nothing is left out.
+// A dial may only wander within a factor BAND of where it started (its default), so that twenty per cent at a time cannot add up to
+// a dial pinned at the end of its range, which is what happened in the first overnight run.
+export const BAND = 2;
+export function limits(dial) { const [lo, hi] = DIALS[dial], base = MIND_PARAMS[dial]; return [Math.max(lo, base / BAND), Math.min(hi, base * BAND)]; }
+
 export function vet(proposals, params) {
   const out = [], seen = new Set();
   for (const p of proposals || []) {
     if (out.length >= MAX_CHANGES) break;
     const d = DIALS[p.dial]; if (!d || seen.has(p.dial) || !Number.isFinite(p.value)) continue;
     seen.add(p.dial);
-    const [lo, hi] = d, cur = params[p.dial];
+    const [lo, hi] = limits(p.dial), cur = params[p.dial];
     const to = Math.min(hi, Math.max(lo, Math.min(cur * (1 + MAX_STEP), Math.max(cur * (1 - MAX_STEP), p.value))));
     const v = Math.round(to * 10000) / 10000;
     if (Math.abs(v - cur) < 1e-9) continue;

@@ -49,6 +49,8 @@ export const MEASURES = [
   ['cells', 'ground covered (450 m cells)', '', (r) => num(r[r.length - 1], 'cells')],
   ['far_km', 'furthest from start (km)', '', (r) => Math.max(...r.map((x) => num(x, 'dist_home_m'))) / 1000],
   ['travelling', 'share of time travelling to find food', '', (r) => mean(r.map((x) => (x.mode === 'travelling' ? 1 : 0)))],
+  ['empty', 'share of time with no energy at all (< 0.01)', 'lower is better', (r) => mean(r.map((x) => (num(x, 'energy') < 0.01 ? 1 : 0)))],
+  ['rescues', 'times the parent put her down where there is food', '', (r) => num(r[r.length - 1], 'rescues')],
   ['health', 'numbers repaired by the health check', 'should be 0', (r) => num(r[r.length - 1], 'health_fixes')],
 ];
 

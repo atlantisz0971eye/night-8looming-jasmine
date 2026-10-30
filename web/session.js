@@ -44,8 +44,10 @@ export class Session {
   // radius: how far from the start she may wander (m), 0 = no limit. knowledgeMinMs: the least time between two requests to Wikipedia.
   // sense: how far she can tell where there is still something to learn (m; 0 = she cannot, and looks by the heat map alone; needs io.foodIndex).
   // urgency: how much hunger makes her walk faster (0 = not at all; 1 = twice as fast when starving).
-  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0 } = {}) {
-    this.io = io; this.pace = pace; this.senseM = sense; this.urgency = urgency; this.food = undefined; this.now = now; this.seed = seed; this.hour0 = hour0;
+  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0, rescue = false, rescueAfter = 90, rescueCooldown = 360, rescueMax = 30 } = {}) {
+    this.io = io; this.pace = pace; this.senseM = sense; this.urgency = urgency; this.food = undefined; this.map = null;
+    // rescue: a parent may put her down where there is food once she has starved for rescueAfter windows with nothing to eat (at most once in rescueCooldown windows, rescueMax times)
+    this.rescueOn = rescue; this.rescueAfter = rescueAfter; this.rescueCooldown = rescueCooldown; this.rescueMax = rescueMax; this.starving = 0; this.lastRescueAt = -1e9; this.rescues = []; this.now = now; this.seed = seed; this.hour0 = hour0;
     this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
     this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
     this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map();
@@ -117,8 +119,56 @@ export class Session {
   async initFood() {
     if (this.food !== undefined) return;
     this.food = null;
-    if (!this.senseM || typeof this.io.foodIndex !== 'function') return;
-    try { const f = new FoodMap(await this.io.foodIndex(), new Map([...this.articles].map(([k, a]) => [k, a.idx || 0]))); this.food = f.items.length ? f : null; } catch (e) { this.note = 'food map unavailable: ' + e.message; }
+    if ((!this.senseM && !this.rescueOn) || typeof this.io.foodIndex !== 'function') return;
+    try {
+      const f = new FoodMap(await this.io.foodIndex(), new Map([...this.articles].map(([k, a]) => [k, a.idx || 0])));
+      if (f.items.length) { this.map = f; this.food = this.senseM ? f : null; }   // the map is the world's; what she can tell of it is `food`
+    } catch (e) { this.note = 'food map unavailable: ' + e.message; }
+  }
+
+  // ---- the parent. Starving with nothing to eat for a while, she may be put down where there is food.
+  needsRescue() { return this.rescueOn && Boolean(this.map) && this.starving >= this.rescueAfter && this.n - this.lastRescueAt >= this.rescueCooldown && this.moved() < this.rescueMax; }
+  moved() { return this.rescues.filter((r) => r.moved).length; }
+
+  // numbers for the parent: how she has been
+  rescueInfo() {
+    const rs = this.rows.slice(-360), hour = rs.length ? rs[rs.length - 1].known - rs[0].known : 0;
+    const last = this.rescues.filter((r) => r.moved).at(-1);
+    return { at_window: this.n, simulated_hours: Math.round(this.t / 360) / 10, windows_starving: this.starving, energy_now: Math.round(this.mind.energy * 1000) / 1000, facts_learned_in_the_last_hour: hour, times_moved_before: this.moved(), windows_since_last_move: last ? this.n - last.n : null };
+  }
+
+  // a few places with food left, the richest first, none within 1.5 km of another: { id, name, lat, lon, left, km, walked }. The names are for the log; the parent is never shown them.
+  rescueCandidates(k = 4) {
+    if (!this.map) return [];
+    const here = this.walker.pos, scored = [];
+    for (const a of this.map.items) if (a.rem > 0) { const left = this.map.left(a, 500); if (left >= 3) scored.push({ a, left }); }
+    scored.sort((x, y) => y.left - x.left);
+    const out = [];
+    for (const { a, left } of scored) {
+      if (out.length >= k) break;
+      if (out.some((c) => distanceM(c.lat, c.lon, a.lat, a.lon) < 1500)) continue;
+      const ci = Math.round(a.lat * 250), cj = Math.round(a.lon * 160); let walked = 0;
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) if (this.cells.has(`${ci + di},${cj + dj}`)) walked++;
+      out.push({ id: out.length + 1, name: a.name, lat: a.lat, lon: a.lon, left, km: Math.round(distanceM(here.lat, here.lon, a.lat, a.lon) / 100) / 10, walked: Math.round((walked / 9) * 100) / 100 });
+    }
+    return out;
+  }
+
+  // the parent puts her down (cand) or leaves her (cand null); either way it is recorded, and she is not asked about again for a while
+  rescue(cand, { by = 'rule', reason = '' } = {}) {
+    const rec = { n: this.n, t: this.t, by, reason, moved: Boolean(cand), starving: this.starving };
+    if (cand) {
+      const from = { ...this.walker.pos };
+      this.walker.pos = { lat: cand.lat, lon: cand.lon }; this.walker.target = null;
+      this.trail.push({ lon: cand.lon, lat: cand.lat });
+      Object.assign(rec, { km: Math.round(distanceM(from.lat, from.lon, cand.lat, cand.lon) / 100) / 10, left: cand.left, place: cand.name });
+      this.starving = 0; this.scoutedAt = this.n; this.lastRescueAt = this.n;
+      this.mark(this.n + 1, 'rescue');
+    } else {
+      this.lastRescueAt = this.n - this.rescueCooldown + 60;   // asked again in 60 windows
+    }
+    this.rescues.push(rec); if (this.rescues.length > 400) this.rescues.shift();
+    return rec;
   }
 
   async scout() {
@@ -203,11 +253,12 @@ export class Session {
       // what she is told: the next fact of the article she is standing at, one a window
       const art = this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // a place she has eaten dry does not hide a fresh one beside it
       let place = { clear: true }, label = ctx.name || 'street';
-      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.food) this.food.eat(art.name); }
+      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.map) this.map.eat(art.name); }
       const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t, this.food ? { expect: foodHere > 0 ? 1 : 0 } : {});   // with no map of food she expects what she was just given
       if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
       for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';
       if (out.fresh.length) this.lastFactN = this.n;
+      this.starving = out.fresh.length || this.mind.energy >= 0.05 ? 0 : this.starving + 1;
       if (out.ecstasy >= 0.3 && this.n - this.lastEcstasy >= 60) { this.lastEcstasy = this.n; this.mark(this.n, 'ecstasy'); }   // food she did not expect, while starving: marked ✦ on the curve (at most once in 60 windows)
       const hc = checkMind(this.mind, { deep: this.n % 50 === 0 });
       if (hc.fixed) { this.healthFixes += hc.fixed; this.mark(this.n, 'health'); this.healthLog.push({ n: this.n, issues: hc.issues }); if (this.healthLog.length > 50) this.healthLog.shift(); }
@@ -227,7 +278,7 @@ export class Session {
         pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
         depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
         P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
-        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
+        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, rescues: this.moved(), P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
         ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
@@ -287,7 +338,7 @@ export class Session {
         edges: [...g.edges.values()].map((e) => [e.a, e.b, e.age]),
       },
       rows, events: this.events.filter((e) => e.id > (sinceId || this.n - rowsLimit)), told: this.told.slice(0, 8), dream: this.lastDream, esp: this.espStatus(), note: this.note || '',
-      reports: this.reports.slice(-6), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
+      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
     };
   }
 
@@ -298,7 +349,7 @@ export class Session {
       walker: { pos: this.walker.pos, speed: this.pace, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
-      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt },
+      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving },
     };
   }
 
@@ -312,7 +363,7 @@ export class Session {
     const x = j.extra || {};
     if (x.params) Object.assign(s.mind.p, x.params);
     s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || [];
-    s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000;
+    s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000; s.rescues = x.rescues || []; s.lastRescueAt = x.lastRescueAt ?? -1e9; s.starving = x.starving || 0;
     return s;
   }
 }

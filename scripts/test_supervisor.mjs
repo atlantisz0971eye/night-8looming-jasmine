@@ -2,7 +2,7 @@
 import assert from 'assert';
 import { Mind, MIND_PARAMS } from '../web/learn.js';
 import { checkMind } from '../web/health.js';
-import { DIALS, MAX_CHANGES, parseAdvice, vet, applyChanges, summarize, promptFor, SYSTEM } from '../web/supervisor.js';
+import { DIALS, MAX_CHANGES, BAND, limits, parseAdvice, vet, applyChanges, summarize, promptFor, SYSTEM } from '../web/supervisor.js';
 import { Session, START } from '../web/session.js';
 import { distanceM } from '../web/heat.js';
 import { destination } from '../web/guide.js';
@@ -34,8 +34,16 @@ assert(vet([{ dial: 'eFact', value: 0.1 }, { dial: 'eBase', value: 0 }, { dial: 
 assert(vet([{ dial: 'recallTemp', value: 0.15 }], params).length === 0, 'asking for what it already is changes nothing');
 const many = Object.keys(DIALS).map((k) => ({ dial: k, value: params[k] * 1.1, reason: 'r' }));
 assert(vet(many, params).length === MAX_CHANGES, 'at most three at a time');
-const edge = { ...params, pruneBelow: 0.11 };
-assert(vet([{ dial: 'pruneBelow', value: 0.5 }], edge)[0].to === 0.12, 'and never past the range (0.12)');
+const edge = { ...params, pruneBelow: 0.075 };
+assert(vet([{ dial: 'pruneBelow', value: 0.5 }], edge)[0].to === 0.08, 'and never past twice where it started (0.04 -> 0.08): ' + vet([{ dial: 'pruneBelow', value: 0.5 }], edge)[0].to);
+// twenty per cent at a time must not add up to a dial pinned at the end of its range: it stops at BAND times where it began, either way
+for (const k of Object.keys(DIALS)) {
+  const [lo, hi] = limits(k), q = { ...params };
+  for (let i = 0; i < 40; i++) { const r = vet([{ dial: k, value: 1e9, reason: 'up' }], q); if (r.length) applyChanges(q, r); }
+  assert(Math.abs(q[k] - hi) < 1e-3 + hi * 1e-3 && hi <= params[k] * BAND + 1e-9, k + ' stops at its upper limit ' + hi + ': ' + q[k]);
+  for (let i = 0; i < 80; i++) { const r = vet([{ dial: k, value: -1e9, reason: 'down' }], q); if (r.length) applyChanges(q, r); }
+  assert(Math.abs(q[k] - lo) < 1e-3 + lo * 1e-3 && lo >= params[k] / BAND - 1e-9, k + ' stops at its lower limit ' + lo + ': ' + q[k]);
+}
 const p2 = { ...params }; applyChanges(p2, v); assert(p2.tau0 === 600 && p2.recallTemp === params.recallTemp, 'applying changes only those');
 // every dial has a sane default inside its own range
 for (const [k, [lo, hi]] of Object.entries(DIALS)) assert(params[k] >= lo && params[k] <= hi, k + ' default is inside its range');

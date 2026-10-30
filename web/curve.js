@@ -19,7 +19,7 @@ export const ALSO = {
 export const THRESH = { hungry: 0.6, looks: 0.36 }; // energy below which hunger starts, and below which she goes looking
 
 const LEFT = 36, TOP = 8, BOTTOM = 18, RIGHT = 8;
-export const MARKS = { scout: [RED, '▶', 'sets out to find food'], tuned: [CREAM, '◆', 'the supervisor changed a dial'], health: ['#ffd23d', '!', 'a number was out of range and was repaired'], ecstasy: ['#ffe08a', '✦', 'food she did not expect, while starving'] };
+export const MARKS = { scout: [RED, '▶', 'sets out to find food'], tuned: [CREAM, '◆', 'the supervisor changed a dial'], health: ['#ffd23d', '!', 'a number was out of range and was repaired'], ecstasy: ['#ffe08a', '✦', 'food she did not expect, while starving'], rescue: ['#ffffff', '★', 'the parent put her down where there is food'] };
 
 // 10 s per window: a label for a time on the axis
 export function timeLabel(n) {
@@ -71,7 +71,7 @@ export function drawCurve(ctx, W, H, series, { last = 'all', also = [], events =
     const m = MARKS[e.type]; if (!m || e.id < x0 || e.id > x1) continue;
     const ex = x(e.id);
     if (e.type === 'tuned') { ctx.strokeStyle = 'rgba(239,230,210,0.5)'; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(ex + 0.5, TOP); ctx.lineTo(ex + 0.5, TOP + geo.h); ctx.stroke(); ctx.setLineDash([]); }
-    ctx.fillStyle = m[0]; ctx.textAlign = 'center'; ctx.fillText(m[1], ex, e.type === 'health' ? TOP + 6 : e.type === 'ecstasy' ? TOP + geo.h - 17 : TOP + geo.h - 6);
+    ctx.fillStyle = m[0]; ctx.textAlign = 'center'; ctx.fillText(m[1], ex, e.type === 'health' ? TOP + 6 : e.type === 'ecstasy' ? TOP + geo.h - 17 : e.type === 'rescue' ? TOP + 18 : TOP + geo.h - 6);
     near.push([ex, e]);
   }
   geo.marks = near;

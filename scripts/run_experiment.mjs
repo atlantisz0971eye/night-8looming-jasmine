@@ -6,7 +6,7 @@
 //   3_raw      --llm off     seed 8   no model, another seed: the noise
 //
 //   export DEEPSEEK_API_KEY=...        (in this terminal, set by you)
-//   node scripts/run_experiment.mjs [--windows 27000] [--rate 1.6] [--hours-cap 6] [--seed 7] [--noise-seed 8] [--out data/runs/<date>] [--llm-model deepseek-chat] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1]
+//   node scripts/run_experiment.mjs [--windows 27000] [--rate 1.6] [--hours-cap 6] [--seed 7] [--noise-seed 8] [--out data/runs/<date>] [--llm-model deepseek-chat] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1] [--parent off|rule|llm]
 // 27000 windows are three days of her time; at 1.6 windows a second that is about five hours (a little more with the model's
 // answers). Ctrl+C stops everything and keeps what there is (each mind saves); the comparison is then written over the shortest.
 import fs from 'node:fs';
@@ -39,7 +39,7 @@ for (const r of runs) {
   const dir = path.join(OUT, r.name), log = fs.openSync(path.join(OUT, r.name + '.log'), 'a');
   const args = [path.join(here, 'mind_daemon.mjs'), '--fresh', '--seed', r.seed, '--rate', RATE, '--llm', r.llm, '--max-windows', WINDOWS, '--dir', dir, '--port', r.port];
   if (MODEL) args.push('--llm-model', MODEL);
-  for (const k of ['sense', 'urgency', 'laws']) if (arg(k, null) !== null) args.push('--' + k, arg(k, null));   // her sense of where food is, and hurrying (the daemon's defaults otherwise)
+  for (const k of ['sense', 'urgency', 'laws', 'parent']) if (arg(k, null) !== null) args.push('--' + k, arg(k, null));   // her sense of where food is, and hurrying (the daemon's defaults otherwise)
   const c = spawn(process.execPath, args, { stdio: ['ignore', log, log], env: process.env });
   r.exit = new Promise((res) => c.on('exit', (code) => { r.code = code; console.log(`${stamp_()}  ${r.name} finished (exit ${code})`); res(code); }));
   children.push(c);
