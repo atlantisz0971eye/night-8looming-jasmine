@@ -13,7 +13,7 @@ Every thing in Yasmine's small mind that has a counterpart in real training is l
 
 **Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.
 
-Counts: 14 homologous, 20 functional analogues, 11 artistic. Of the 45, 29 are tested and 16 have a paper behind them.
+Counts: 14 homologous, 20 functional analogues, 13 artistic. Of the 47, 31 are tested and 16 have a paper behind them.
 
 ## H: homologous
 
@@ -158,7 +158,7 @@ Counts: 14 homologous, 20 functional analogues, 11 artistic. Of the 45, 29 are t
 
 ### room_sense
 
-- **In Yasmine:** a laptop camera (or the eye-brooch) as her sense: the six visual features of a camera frame (brightness, contrast, saturation, hue variety, edge density, frame change) go to the mind as a partial sensor window, once a second, and take the place of the simulated senses
+- **In Yasmine:** (not used in the body page for now: the room's light is off) a laptop camera (or the eye-brooch) as her sense: the six visual features of a camera frame (brightness, contrast, saturation, hue variety, edge density, frame change) go to the mind as a partial sensor window, once a second, and take the place of the simulated senses
 - **In real training:** a sensor stream as the model's input
 - **The same:** real measurements in place of simulated ones, through the same normalisation (z-scores against what has been usual in the room); only numbers leave the page, and the senses the device lacks are taken as usual, so they neither disturb her nor teach her
 - **Not the same:** six numbers a second from a 64 x 48 picture, not the picture
@@ -472,7 +472,7 @@ Counts: 14 homologous, 20 functional analogues, 11 artistic. Of the 45, 29 are t
 
 ### ambient_mood
 
-- **In Yasmine:** the law --laws ambient=1: the room's brightness against what has been usual lifts or lowers her pleasure, by at most 0.25 (off by default: no experiment uses it)
+- **In Yasmine:** (not used for now) the law --laws ambient=1: the room's brightness against what has been usual lifts or lowers her pleasure, by at most 0.25 (off by default: no experiment uses it)
 - **In real training:** none
 - **The same:** nothing: a chosen link from the light of the room to her mood, for a room with an audience; apart from it, the light reaches her only as a prediction error
 - **Not the same:** whether light and mood are linked in a person is not claimed here
@@ -483,13 +483,34 @@ Counts: 14 homologous, 20 functional analogues, 11 artistic. Of the 45, 29 are t
 
 ### audience_gaze
 
-- **In Yasmine:** the eye turns towards the nearest face the camera sees (MediaPipe face landmarker, in the page), the pupil closes in a bright room, the flesh is lit by the room's light
+- **In Yasmine:** the eye turns towards the nearest face the camera sees (MediaPipe face landmarker, in the page; only the position of a face is used)
 - **In real training:** none
-- **The same:** nothing: it is the audience given to the body as a gaze and a light; the pupil's closing is the pupillary light reflex, borrowed
-- **Not the same:** it does not enter the mind (only the sensor feed does), and it carries no claim that she sees
+- **The same:** nothing: it is the audience given to the body as a gaze
+- **Not the same:** it does not enter the mind, and it carries no claim that she sees
 - **Evidence:** proposal
 - **Tested:** no
-- **Drawn or heard as (an artistic choice):** the eye follows a face; a bright room narrows the pupil; faces present warm the glow a little
+- **Drawn or heard as (an artistic choice):** the eye follows a face; faces present warm the glow a little
+
+### body_growth
+
+- **In Yasmine:** a concept born is a room that swells from nothing and a corridor that reaches out towards it; a concept forgotten shrinks away; everything that moves does so smoothly (web/bodymodel.js)
+- **In real training:** none (a network's units do not appear and disappear this way)
+- **The same:** what is real is that a concept was born or forgotten, and when; how it looks while it does so (the pace, the easing) is chosen
+- **Not the same:** the animation of growth is not a measurement
+- **Evidence:** proposal
+- **Tested:** code, test_bodymodel.mjs
+- **Read in rows.csv:** `nodes`, `forgot`
+- **Drawn or heard as (an artistic choice):** new tissue glows as it grows; the forgotten dissolve
+
+### phone_camera
+
+- **In Yasmine:** a phone's gyroscope turns the body's virtual camera: it looks along what the phone points at, so when a person turns, the camera turns (docs/phone_gyro.md)
+- **In real training:** none
+- **The same:** nothing: the audience's body given to the camera
+- **Not the same:** it does not enter the mind; it needs HTTPS to reach a phone's sensors
+- **Evidence:** proposal
+- **Tested:** code, test_bodymodel.mjs
+- **Drawn or heard as (an artistic choice):** the view of the building turns as the person turns
 
 ### pain
 

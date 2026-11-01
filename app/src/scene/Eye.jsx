@@ -8,12 +8,12 @@ import { eyeMaterial, HEIGHT } from './materials.js';
 const right = new THREE.Vector3(), up = new THREE.Vector3(), dir = new THREE.Vector3(), tgt = new THREE.Vector3();
 export default function Eye() {
   const ref = useRef();
-  useFrame(({ camera }) => {
+  useFrame(({ camera }, dt) => {
     const m = ref.current; if (!m) return;
-    m.position.y += ((store.mode === 'replay' ? HEIGHT * store.progress : HEIGHT) + 2.8 - m.position.y) * 0.05;
+    m.position.y += ((store.model.topY || HEIGHT * 0.3) + 2.8 - m.position.y) * Math.min(1, dt * 2);
     const g = store.cam.gaze; right.setFromMatrixColumn(camera.matrixWorld, 0); up.setFromMatrixColumn(camera.matrixWorld, 1);
     dir.copy(camera.position).sub(m.position).normalize().addScaledVector(right, g.x * 0.6).addScaledVector(up, g.y * 0.45).normalize();
     m.lookAt(tgt.copy(m.position).add(dir));
   });
-  return <mesh ref={ref} position={[0, HEIGHT + 2.8, 0]} material={eyeMaterial}><sphereGeometry args={[1.7, 64, 48]} /></mesh>;
+  return <mesh ref={ref} position={[0, HEIGHT * 0.3 + 2.8, 0]} material={eyeMaterial}><sphereGeometry args={[1.7, 64, 48]} /></mesh>;
 }

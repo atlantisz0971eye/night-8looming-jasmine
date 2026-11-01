@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "data": "node scripts/prepare.mjs data",
     "models": "node scripts/prepare.mjs models",
-    "prepare-all": "node scripts/prepare.mjs data && node scripts/prepare.mjs models"
+    "prepare-all": "node scripts/prepare.mjs data && node scripts/prepare.mjs models",
+    "build:embed": "vite build -c vite.embed.config.js"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.0",

@@ -1,9 +1,14 @@
-// The one mutable thing the scene reads every frame (so that React does not re-render at 60 fps), and a version counter for what React does need to know.
+// What the scene reads every frame, outside React (so that nothing re-renders at 60 fps): her view, the living body, what the flesh does, the audience, the phone.
+import { BodyModel } from '@yas/bodymodel.js';
+
 export const store = {
-  mode: 'replay', replay: null, graph: null, version: 0,
-  n: 0, playing: true, speed: 120, state: null, params: null, progress: 1, lastRecalls: 0, attention: 0,
-  liveUrl: null, live: null,
-  cam: { mode: 'off', faces: 0, gaze: { x: 0, y: 0 }, size: 0, light: 0.5, lightRel: 0, motion: 0, model: 'none', feed: false, sent: 0, status: '', visual: null },
+  opts: { mediapipeBase: './mediapipe' },
+  getView: null,                      // () => her view (nodes, edges, last, stats): the garden's own view when embedded, the daemon's when on its own
+  model: new BodyModel(), state: null, params: null, attention: 0, lastRecalls: 0, error: '',
+  background: null,                   // the garden's own canvas, when embedded: drawn as the background texture
+  cam: { mode: 'off', faces: 0, gaze: { x: 0, y: 0 }, size: 0, model: 'none', status: '' },
+  orient: { active: false, alpha: 0, beta: 90, gamma: 0, a0: null, flip: false, at: 0, status: '' },
+  orbit: false, version: 0,
 };
 const listeners = new Set();
 export const subscribe = (f) => { listeners.add(f); return () => listeners.delete(f); };

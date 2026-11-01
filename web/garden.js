@@ -420,7 +420,7 @@ function setup() {
   };
   // the canvas: drag to take the camera, wheel to zoom, click a concept to read it
   let drag = null;
-  dots.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; dots.setPointerCapture(e.pointerId); dots.classList.add('drag'); });
+  dots.addEventListener('pointerdown', (e) => { if (window.__fleshOrbit) return; drag = { x: e.clientX, y: e.clientY, moved: 0 }; dots.setPointerCapture(e.pointerId); dots.classList.add('drag'); });
   dots.addEventListener('pointermove', (e) => {
     if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
     if (drag.moved > 4) { follow = false; $('b-follow').textContent = 'FOLLOW: OFF'; cam.x -= dx / PITCH / cam.zoom; cam.y -= dy / PITCH / cam.zoom; }
@@ -434,7 +434,21 @@ function setup() {
     }
     drag = null;
   });
-  dots.addEventListener('wheel', (e) => { e.preventDefault(); cam.zoom = Math.min(3, Math.max(0.3, cam.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); }, { passive: false });
+  dots.addEventListener('wheel', (e) => { if (window.__fleshOrbit) return; e.preventDefault(); cam.zoom = Math.min(3, Math.max(0.3, cam.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); }, { passive: false });
+  // the flesh: her body, grown from this same graph and drawn over the dots, whose own canvas is its background (so that the dots keep the page's own drawing, panning and zooming)
+  let flesh = null; const wantFlesh = () => new URLSearchParams(location.search).get('flesh') !== '0' && store.get('flesh', '1') === '1';
+  async function setFlesh(on) {
+    store.set('flesh', on ? '1' : '0'); $('b-flesh').textContent = 'FLESH: ' + (on ? 'ON' : 'OFF');
+    if (!on) { if (flesh) { flesh.unmount(); flesh = null; } document.body.classList.remove('body-on'); return; }
+    if (flesh) return;
+    try {
+      const { mountBody } = await import('./embed/body-embed.js');
+      flesh = mountBody($('body3d'), { getView: () => V(), background: dots, mediapipeBase: './body-app/mediapipe', orientUrl: mode === 'remote' ? remote.base : null, orbitDom: dots });
+      document.body.classList.add('body-on'); window.fleshBody = flesh;
+    } catch (e) { $('b-flesh').textContent = 'FLESH: N/A'; console.warn('the flesh could not start:', e.message); }
+  }
+  $('b-flesh').onclick = () => setFlesh(!flesh);
+  if (wantFlesh()) setFlesh(true); else $('b-flesh').textContent = 'FLESH: OFF';
   if (new URLSearchParams(location.search).get('mind') === 'background') setMode('remote');
   schedule();
   requestAnimationFrame(frame);

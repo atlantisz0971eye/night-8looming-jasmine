@@ -68,3 +68,8 @@ body.nomatrix .gmatrix { display: none; }
   .mhead { gap: 6px 10px; }
   .chk { margin-right: 2px; }
 }
+
+/* the body over the dots (web/embed/body-embed.js): the dots canvas stays, and is the body's background */
+.body3d { position: fixed; top: 0; left: 0; width: 100vw; height: calc(100vh - var(--barh, 70px) - var(--mh, 0px)); pointer-events: none; }
+body.body-on #dots { opacity: 0; }
+.body3d .yb-bar { pointer-events: auto; }

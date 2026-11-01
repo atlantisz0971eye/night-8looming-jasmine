@@ -5,7 +5,7 @@
 // attaches to it (SOURCE: BACKGROUND) and shows what it is doing live.
 //
 //   npm install --prefix scripts/vendor            (once)
-//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1,frustration=1,arousalMemory=1] [--parent off|rule|llm] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
+//   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1,frustration=1,arousalMemory=1] [--parent off|rule|llm] [--https-key k.pem --https-cert c.pem] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
 // --parent: when she has starved for 90 windows (15 min of her time) with nothing to eat, a parent may put her down where there is food (at most once
@@ -26,6 +26,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import https from 'node:https';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -36,7 +37,7 @@ const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = N
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
 const MAX = Number(arg('max-windows', 0)) || 0;
 const everyMin = Number(arg('every-min', 0)) || 0;
-const PARENT = String(arg('parent', 'off')), LLM = String(arg('llm', 'off')), EVERY = Math.max(10, Math.round(everyMin ? everyMin * 6 : Number(arg('every', 120)))), LLM_MODEL = String(arg('llm-model', process.env.DEEPSEEK_MODEL || 'deepseek-chat'));
+const HTTPS_KEY = arg('https-key', null), HTTPS_CERT = arg('https-cert', null), PARENT = String(arg('parent', 'off')), LLM = String(arg('llm', 'off')), EVERY = Math.max(10, Math.round(everyMin ? everyMin * 6 : Number(arg('every', 120)))), LLM_MODEL = String(arg('llm-model', process.env.DEEPSEEK_MODEL || 'deepseek-chat'));
 if (!['off', 'report', 'apply'].includes(LLM)) { console.error('--llm must be off, report or apply'); process.exit(1); }
 if (!['off', 'rule', 'llm'].includes(PARENT)) { console.error('--parent must be off, rule or llm'); process.exit(1); }
 if (PARENT === 'llm' && !process.env.DEEPSEEK_API_KEY && !process.env.DEEPSEEK_BASE) { console.error('--parent llm needs DEEPSEEK_API_KEY in the environment of this terminal'); process.exit(1); }
@@ -196,9 +197,25 @@ const send = (res, code, body, type = 'application/json') => { res.writeHead(cod
 const readBody = (req) => new Promise((resolve, reject) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 20000) { reject(new Error('too large')); req.destroy(); } }); req.on('end', () => resolve(b)); });
 const allowed = (req) => !CODE || req.headers['x-ants-code'] === CODE;
 
-http.createServer(async (req, res) => {
+// a phone's orientation, relayed to the body page: the phone page (GET /phone, served from here so that it is one address) POSTs it, the body page GETs it.
+// A phone only gives a page its sensors in a secure context, so the phone page needs HTTPS: give --https-key and --https-cert (see docs/phone_gyro.md).
+const orient = { alpha: 0, beta: 90, gamma: 0, at: 0, seq: 0 };
+const handle = async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return send(res, 204, '');
+  if (req.method === 'GET' && url.pathname === '/phone') return send(res, 200, fs.readFileSync(path.join(root, 'web', 'phone.html'), 'utf8'), 'text/html; charset=utf-8');
+  if (req.method === 'GET' && url.pathname === '/orient') return send(res, 200, orient.at ? orient : null);
+  if (req.method === 'POST' && url.pathname === '/orient') {
+    if (!allowed(req)) return send(res, 401, { error: 'access code required' });
+    try {
+      const j = JSON.parse(await readBody(req) || '{}'), n = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v)));
+      if (j.recentre) orient.seq++;
+      if (j.recentre && j.alpha === undefined) return send(res, 200, { ok: true });
+      if (![j.alpha, j.beta, j.gamma].every((v) => v !== null && v !== '' && Number.isFinite(Number(v)))) return send(res, 400, { ok: false, error: 'bad orientation' });
+      orient.alpha = n(j.alpha, 0, 360); orient.beta = n(j.beta, -180, 180); orient.gamma = n(j.gamma, -90, 90); orient.at = Date.now();
+      return send(res, 200, { ok: true });
+    } catch { return send(res, 400, { ok: false, error: 'bad orientation' }); }
+  }
   try {
     if (req.method === 'GET' && url.pathname === '/state') return send(res, 200, { ...session.snapshot(0), cfg });
     if (req.method === 'GET' && url.pathname === '/events') {
@@ -233,4 +250,6 @@ http.createServer(async (req, res) => {
     }
     send(res, 404, { error: 'not found' });
   } catch (e) { send(res, 400, { error: String(e.message || e) }); }
-}).listen(PORT, HOST, () => console.log(`Yasmine's mind is running: http://${HOST}:${PORT}/state  (rate ${cfg.rate} windows/s, window ${session.n}, radius ${RADIUS || 'none'}, supervisor ${LLM}${LLM !== 'off' ? ' every ' + EVERY + ' windows = ' + Math.round(EVERY / 6) + ' min of her time' : ''})  files in ${path.relative(root, DIR)}/`));
+};
+const PROTO = HTTPS_KEY && HTTPS_CERT ? 'https' : 'http';
+(PROTO === 'https' ? https.createServer({ key: fs.readFileSync(HTTPS_KEY), cert: fs.readFileSync(HTTPS_CERT) }, handle) : http.createServer(handle)).listen(PORT, HOST, () => console.log(`Yasmine's mind is running: ${PROTO}://${HOST}:${PORT}/state  (rate ${cfg.rate} windows/s, window ${session.n}, radius ${RADIUS || 'none'}, supervisor ${LLM}${LLM !== 'off' ? ' every ' + EVERY + ' windows = ' + Math.round(EVERY / 6) + ' min of her time' : ''})  files in ${path.relative(root, DIR)}/`));
