@@ -13,9 +13,10 @@ import { drawMatrix, hit, clockOf } from './matrix.js';
 import { faceParams, drawFace, FACE_W, FACE_H } from './face.js';
 import { drawCurve, pointAt, describePoint, timeLabel } from './curve.js';
 import { DIALS } from './supervisor.js';
+import { distanceM } from './heat.js';
 
 // The terminal page has every control; the exhibition page has almost none. A control that is not on the page is a detached stand-in (with the value the terminal would start with), so the one script serves both.
-const EXHIBITION = document.body.classList.contains('exhibition');
+const EXHIBITION = document.body.classList.contains('exhibition');   // the mode the page opened in; the page can be switched (setUI)
 const STANDIN = { 's-source': 'local', 's-input': 'sim', 's-pace': '1.4', 's-speed': '1', 's-light': 'auto', 'c-span': 'all', 'm-mode': 'z', 'm-win': '120' }, standins = {};
 const $ = (id) => document.getElementById(id) || standins[id] || (standins[id] = Object.assign(document.createElement('canvas'), { value: STANDIN[id] || '', checked: false }));
 const PITCH = 6;                               // css pixels between dots
@@ -121,7 +122,8 @@ function schedule() { clearInterval(timer); timer = setInterval(localStep, 1000 
 
 // the marker on the map glides between windows
 let glide = { from: null, to: null, at: 0 };
-function setGlide(p) { glide = { from: glide.to || p, to: p, at: performance.now() }; }
+let mps = 0;   // how fast she is going over the ground, metres a second of the page's time, smoothed: the map's zoom follows it
+function setGlide(p) { const now = performance.now(); if (glide.to) { const d = distanceM(glide.to.lat, glide.to.lon, p.lat, p.lon), s = Math.max(0.02, (now - glide.at) / 1000); mps += (Math.min(5000, d / s) - mps) * 0.3; } glide = { from: glide.to || p, to: p, at: now }; }
 
 // ---------------------------------------------------------------- the numbers beside it
 const bar = (v, lo, hi, n = 10) => { const f = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); const k = Math.round(f * n); return '▮'.repeat(k) + '▯'.repeat(n - k); };
@@ -238,7 +240,7 @@ function frame(now) {
     const k = Math.min(1, (performance.now() - glide.at) / (mode === 'local' ? 1000 / rate : 1100)), a = glide.from || glide.to;
     const gl = { lat: a.lat + (glide.to.lat - a.lat) * k, lon: a.lon + (glide.to.lon - a.lon) * k };
     map.setNarrator(gl, true);
-    if (!(frameN++ % 30) && pinnedId == null) map.keepInView([gl], { bottom: 20, top: 20, side: 30 });
+    if (pinnedId == null) map.follow(gl, mps, dt);
   }
   paintFace(now);
   const nodes = v.nodes, byId = new Map(nodes.map((n) => [n.id, n]));
@@ -438,15 +440,15 @@ function setup() {
   });
   dots.addEventListener('wheel', (e) => { if (window.__fleshOrbit) return; e.preventDefault(); cam.zoom = Math.min(3, Math.max(0.3, cam.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); }, { passive: false });
   // the flesh: her body, grown from this same graph and drawn over the dots, whose own canvas is its background (so that the dots keep the page's own drawing, panning and zooming)
-  let flesh = null; const wantFlesh = () => new URLSearchParams(location.search).get('flesh') !== '0' && store.get(EXHIBITION ? 'flesh_ex' : 'flesh', EXHIBITION ? '1' : '0') === '1';
+  let flesh = null; const wantFlesh = () => new URLSearchParams(location.search).get('flesh') !== '0' && store.get('flesh_all', '1') === '1';
   async function setFlesh(on) {
-    store.set(EXHIBITION ? 'flesh_ex' : 'flesh', on ? '1' : '0'); $('b-flesh').textContent = 'FLESH: ' + (on ? 'ON' : 'OFF');
+    store.set('flesh_all', on ? '1' : '0'); $('b-flesh').textContent = 'FLESH: ' + (on ? 'ON' : 'OFF');
     if (!on) { if (flesh) { flesh.unmount(); flesh = null; } document.body.classList.remove('body-on'); return; }
     if (flesh) return;
     try {
       const { mountBody } = await import('./embed/body-embed.js');
       flesh = mountBody($('body3d'), { getView: () => V(), background: dots, mediapipeBase: './body-app/mediapipe', orientUrl: mode === 'remote' ? remote.base : null, orbitDom: dots });
-      document.body.classList.add('body-on'); window.fleshBody = flesh; if (EXHIBITION) showEnter();
+      document.body.classList.add('body-on'); window.fleshBody = flesh; if (!document.body.classList.contains('terminal')) showEnter();
     } catch (e) { $('b-flesh').textContent = 'FLESH: N/A'; console.warn('the flesh could not start:', e.message); }
   }
   $('b-flesh').onclick = () => setFlesh(!flesh);
@@ -456,10 +458,10 @@ function setup() {
   if (wantMind !== 'page' && wantMind !== 'background') { // both pages show the one that runs in the background, when there is one (so that they agree); else each runs its own in the page
     fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
   } else startFlesh();
-  if (EXHIBITION) { exhibitionKeys(); exhibitionDot(); } else drawers();
+  drawers(); exhibitionKeys(); exhibitionDot(); setUI(document.body.classList.contains('terminal') ? 'terminal' : 'exhibition', true);
   schedule();
   requestAnimationFrame(frame);
-  window.garden = { glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
+  window.garden = { mapInfo() { if (!map || !glide.to) return null; const c = map.map.getCanvas(), q = map.map.project([glide.to.lon, glide.to.lat]); return { zoom: +map.map.getZoom().toFixed(2), x: Math.round(q.x), y: Math.round(q.y), w: c.clientWidth, h: c.clientHeight, mps: Math.round(mps) }; }, glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
 }
 // The terminal's drawers: MIND (left), MAP (right), CURVE and MATRIX (bottom), and the MORE sheet of dials. Each is pulled out by its tab on the edge or its button in the bar.
 // On a phone only one is out at a time, and all start in; on a desk the first two start out and what was left out or in is remembered.
@@ -495,7 +497,22 @@ function showEnter() {
     await f.startCamera();
   };
 }
-// The red dot of the exhibition (top left). Closed: nothing but the dots, the body and the map. Open: the camera's notice, her dreams, and three things to do: switch the camera on or off,
+// One page with two faces. The exhibition: the dots and the body, and the map if it is wanted. The terminal: the same page with its panels (the mind, the curve and the matrix, the dials).
+// They are the same page and so the same mind: nothing to keep in step. The red dot has the switch, and the page opens as it was left (or as ?ui= says).
+let mapOn = store.get('map_on', '1') === '1';
+function setMap(on) {
+  mapOn = on; store.set('map_on', on ? '1' : '0'); document.getElementById('gmap').classList.toggle('off', !on);
+  const sw = document.getElementById('sw-map'), b = document.getElementById('b-map'); if (sw) sw.checked = on; if (b) b.classList.toggle('on', on);
+  if (on && map) setTimeout(() => map.resize(), 60);
+}
+function setUI(ui) {
+  const term = ui === 'terminal';
+  document.body.classList.toggle('terminal', term); document.body.classList.toggle('exhibition', !term); store.set('ui', ui);
+  const sw = document.getElementById('sw-term'), enter = document.getElementById('enter'); if (sw) sw.checked = term; if (enter && term) enter.hidden = true;
+  matrixOn = term && document.getElementById('matrix').classList.contains('open');
+  setMap(mapOn); layout(); if (map) map.resize(); drawM();
+}
+// The red dot (top left). Closed: nothing but the dots, the body and the map. Open: the camera's notice, her dreams, and three things to do: switch the camera on or off,
 // switch to the terminal (the same Yasmine, if the background mind is running), and recentre the view of a phone. The dot is a solid, slowly pulsing red while the camera is on, and the notice
 // opens by itself for a few seconds when it starts (a camera must never be on without saying so).
 function exhibitionDot() {
@@ -510,7 +527,8 @@ function exhibitionDot() {
     wasOn = on;
   }, 400);
   cam.onchange = () => { const f = window.fleshBody; if (!f) { cam.checked = false; return; } document.getElementById('enter').hidden = true; if (cam.checked) f.startCamera(); else f.stopCamera(); };
-  term.onchange = () => { if (term.checked) location.href = 'terminal.html' + location.search; };
+  term.onchange = () => { setUI(term.checked ? 'terminal' : 'exhibition'); show(false); };
+  const mapSw = document.getElementById('sw-map'); mapSw.onchange = () => setMap(mapSw.checked); document.getElementById('b-map').onclick = () => setMap(!mapOn);
   document.getElementById('b-recentre').onclick = () => { if (window.fleshBody) window.fleshBody.recentre(); };
 }
 // Nobody touches a button in the exhibition; a keyboard does what the footer does in the terminal: F flesh, M map, D dream now, P pause, R reset the camera
@@ -518,7 +536,8 @@ function exhibitionKeys() {
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase();
     if (k === 'f') $('b-flesh').click();
-    else if (k === 'm') $('gmap').classList.toggle('off');
+    else if (k === 'm') setMap(!mapOn);
+    else if (k === 't') setUI(document.body.classList.contains('terminal') ? 'exhibition' : 'terminal');
     else if (k === 'd') ctl({ dream: true });
     else if (k === 'p') $('b-play').click();
     else if (k === 'r') { follow = true; cam.zoom = 1.2; }

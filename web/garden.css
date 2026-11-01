@@ -36,11 +36,6 @@ body.terminal .tiny { min-height: 24px; padding: 0 8px; font-size: 0.62rem; marg
 .drawer.left { left: 0; top: 52px; width: min(340px, 90vw); max-height: calc(100vh - var(--barh, 56px) - 66px); transform: translateX(-100%); }
 .drawer.left.open { transform: none; }
 .drawer.left .handle { left: 100%; top: 0; writing-mode: vertical-rl; border-left: 0 !important; }
-.drawer.right { right: 0; top: 52px; width: min(320px, 90vw); transform: translateX(100%); }
-.drawer.right.open { transform: none; }
-.drawer.right .handle { right: 100%; top: 0; writing-mode: vertical-rl; border-right: 0 !important; }
-.drawer.right .dbody { overflow: hidden; }
-.gmap { position: static; width: 100%; height: min(230px, 30vh); border: 0; background: #050606; }
 .drawer.bottom { left: 0; right: 0; bottom: var(--barh, 56px); height: min(46vh, 420px); transform: translateY(100%); }
 .drawer.bottom.open { transform: none; }
 .drawer.bottom .handle { bottom: 100%; left: 18px; border-bottom: 0 !important; }
@@ -103,9 +98,8 @@ details > :last-child { margin-bottom: 8px; }
 /* a phone: one drawer at a time, wider and taller, bigger things to touch */
 @media (max-width: 760px) {
   .gtop h1 { font-size: 1rem; } .gtop h1 i { display: none; }
-  .drawer.left, .drawer.right { width: min(92vw, 380px); }
+  .drawer.left { width: min(92vw, 380px); }
   .drawer.left { max-height: calc(100vh - var(--barh, 56px) - 66px); }
-  .drawer.right .gmap { height: 36vh; }
   .drawer.bottom { height: 58vh; }
   body.terminal:not(.nomatrix) .gdream { bottom: calc(var(--barh, 56px) + 58vh + 10px); }
   .mh > span:first-child { display: none; }
@@ -132,26 +126,38 @@ body.terminal input[type=checkbox] { width: 14px; height: 14px; margin: 0; accen
 
 /* the exhibition: the dots and the body fill the screen; the map is a flat strip along the bottom; and every word is behind one red dot (top left): tap it for the camera's notice, her dreams and
    a few switches, tap again to put them away */
-body.exhibition { --barh: 0px; --mh: 0px; --mapH: min(15vh, 124px); }
-@media (min-width: 641px) { body.exhibition { --mapH: min(19vh, 150px); } }
-body.exhibition .gmap { position: fixed; z-index: 3; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: auto; height: var(--mapH); border: 1px solid var(--rule); opacity: 0.92; }
-body.exhibition .gmap.off { display: none; }
+body.garden { --mapH: min(15vh, 124px); }
+@media (min-width: 641px) { body.garden { --mapH: min(19vh, 150px); } }
+body.exhibition { --barh: 0px; --mh: 0px; }
+/* the map: a flat strip along the bottom, in both faces of the page (above the bar in the terminal); off when it is switched off */
+.gmap { position: fixed; z-index: 3; left: 12px; right: 12px; bottom: calc(var(--barh, 0px) + max(12px, env(safe-area-inset-bottom))); width: auto; height: var(--mapH); border: 1px solid var(--rule); background: #050606; opacity: 0.92; }
+.gmap.off { display: none; }
+body.terminal .gmap { bottom: calc(var(--barh, 56px) + 10px); }
+/* the faces of the page: what belongs to the terminal is not there in the exhibition, and the other way about */
+body.exhibition .gtop, body.exhibition .drawer, body.exhibition .gbar, body.exhibition .more { display: none !important; }
+body.terminal .enter { display: none; }
+body.terminal .gtop h1 { margin-left: 44px; }
+body.terminal .gdream { bottom: calc(var(--barh, 56px) + var(--mapH) + 24px); }
+body.exhibition .gmap.off + .gdream { bottom: 20px; }
+body.terminal.nomatrix .gmap.off + .gdream { bottom: calc(var(--barh, 56px) + 16px); }
+.gmap.off ~ .enter { bottom: 28px; }
 body.exhibition .yb-bar { display: none; }
 body.exhibition .gdream { left: 14px; right: 14px; bottom: calc(var(--mapH) + 30px); text-align: center; font-size: 0.9rem; }
 body.exhibition:not(.info-on) .gdream, body.exhibition:not(.info-on) .body3d .yb-cam { display: none; }
 body.garden.exhibition .body3d .yb-cam { top: calc(max(8px, env(safe-area-inset-top)) + 46px + var(--infoH, 160px) + 10px); left: 14px; right: auto; bottom: auto; transform: none; text-align: left; width: min(86vw, 340px); }
-.reddot { all: unset; position: fixed; z-index: 5; top: max(8px, env(safe-area-inset-top)); left: 8px; width: 44px; height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.reddot::after { content: ''; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid #c4121e; transition: background .3s, box-shadow .3s; }
-.reddot.cam-on::after { background: #e0121f; animation: dotpulse 2.4s ease-in-out infinite; }
-body.info-on .reddot::after { box-shadow: 0 0 0 5px rgba(224, 18, 31, .22); }
+body.garden .reddot { all: unset; position: fixed; z-index: 5; top: max(8px, env(safe-area-inset-top)); left: 8px; width: 44px; height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+body.garden .reddot::after { content: ''; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid #c4121e; transition: background .3s, box-shadow .3s; }
+body.garden .reddot.cam-on::after { background: #e0121f; animation: dotpulse 2.4s ease-in-out infinite; }
+body.garden.info-on .reddot::after { box-shadow: 0 0 0 5px rgba(224, 18, 31, .22); }
 @keyframes dotpulse { 50% { opacity: 0.45; } }
 .info { position: fixed; z-index: 5; top: calc(max(8px, env(safe-area-inset-top)) + 46px); left: 12px; width: min(86vw, 340px); padding: 4px 12px 10px; background: rgba(4, 8, 6, .9); border: 1px solid var(--rule); font: 0.7rem var(--mono); }
 .info[hidden] { display: none; }
 .info .row { display: flex; align-items: center; justify-content: space-between; min-height: 44px; border-bottom: 1px solid #12301f; letter-spacing: 0.14em; color: var(--cream); }
-.info button { all: unset; cursor: pointer; letter-spacing: 0.14em; color: var(--neon); min-height: 40px; display: flex; align-items: center; }
+body.garden .info button { all: unset; cursor: pointer; letter-spacing: 0.14em; color: var(--neon); min-height: 40px; display: flex; align-items: center; }
 .sw { position: relative; width: 44px; height: 24px; }
 .sw input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .sw i { position: absolute; inset: 0; border: 1px solid var(--rule); background: #08110d; transition: background .2s; }
 .sw i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--smoke); transition: transform .2s, background .2s; }
 .sw input:checked + i { background: #123222; }
 .sw input:checked + i::after { transform: translateX(20px); background: var(--neon); }
+body.exhibition:has(#enter:not([hidden])) .gdream { display: none; }   /* the caption waits until ENTER is gone */
