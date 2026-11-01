@@ -226,4 +226,20 @@ assert(plan([{ do: 'feed' }], seen).steps[0].dest.name !== 'Soho' && !plan([{ do
 const nofood = plan([{ do: 'give_fact', fact: 'The moon is cheese.' }, { do: 'feed', facts: ['x'], energy: 1, hunger: 0, name: 'Kraków', lat: 50.0614, lon: 19.9372 }, { do: 'set_energy', value: 1 }, { do: 'teach', text: 'x' }], seen);
 assert(nofood.steps.length === 1 && Object.keys(nofood.steps[0]).sort().join() === 'dest,kind,own,why' && Object.keys(nofood.steps[0].dest).sort().join() === 'lat,lon,name' && nofood.notes.length === 3, 'Jasmine gives her no fact and no food: nothing but a place can be asked of the page: ' + JSON.stringify(nofood));
 
+// Jasmine cannot make her dream: a dream is a recall and a replay, which changes her memory and costs her energy (hard rule: Jasmine acts on the world only)
+{
+  const vd = agent.vet([{ do: 'dream' }], cands);
+  assert(vd.actions.length === 0 && /body or her mind/.test(vd.dropped[0].why), 'the server drops a dream: ' + JSON.stringify(vd));
+  const pd = plan([{ do: 'dream' }], cands);
+  assert(pd.steps.length === 0 && /not something Jasmine can do/.test(pd.notes[0]), 'and so does the page');
+  assert(!/^- dream/m.test(agent.SYSTEM) && /cannot make her dream/.test(agent.SYSTEM), 'she is not offered it, and is told why');
+  // the reason is real: a dream does change her memory (concept strengths or vectors) and her energy
+  const sd = new Session({ seed: 3, io: { pois: async () => [], knowledge: async () => ({ places: [] }) }, radius: 0 });
+  for (let i = 0; i < 60; i++) await sd.step();
+  sd.mind.energy = 0.9; const before = JSON.stringify(sd.mind.gng.nodes.map((n) => [n.S, Array.from(n.w)])), e0 = sd.mind.energy;
+  let dreamt = false;
+  for (let i = 0; i < 4 && !dreamt; i++) dreamt = sd.dream().items.length > 0;
+  assert(dreamt && (JSON.stringify(sd.mind.gng.nodes.map((n) => [n.S, Array.from(n.w)])) !== before || sd.mind.energy !== e0), 'a dream changes her memory or her energy, which is why Jasmine has no such action');
+}
+
 console.log('agent: all checks passed');

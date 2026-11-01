@@ -29,7 +29,7 @@ export const foodWords = (c) => (c.basis === 'knowledge' ? 'chosen from Jasmine\
   : c.basis === 'estimate' ? `about ${c.facts_within_500m} facts still to be told within 500 m (estimated from ${c.articles_within_500m} Wikipedia articles there)`
   : `${c.facts_within_500m} facts still to be told within 500 m`);
 
-// actions -> { steps, notes }. step: { kind: 'move', dest: { lat, lon, name }, why } | { kind: 'light'|'rain'|'pace', value } | { kind: 'pause'|'resume'|'dream' }. cands: the places she was given.
+// actions -> { steps, notes }. step: { kind: 'move', dest: { lat, lon, name }, why } | { kind: 'light'|'rain'|'pace', value } | { kind: 'pause'|'resume' }. cands: the places she was given.
 export function plan(actions, cands) {
   const steps = [], notes = []; let placed = false;
   for (const a of Array.isArray(actions) ? actions : []) {
@@ -53,10 +53,10 @@ export function plan(actions, cands) {
     } else if (d === 'light' && LIGHTS.includes(String(a.value))) steps.push({ kind: 'light', value: String(a.value) });
     else if (d === 'rain' && typeof a.value === 'boolean') steps.push({ kind: 'rain', value: a.value });
     else if (d === 'pace' && Number.isFinite(Number(a.value)) && a.value !== null) steps.push({ kind: 'pace', value: Math.min(2.5, Math.max(0.5, Number(a.value))) });
-    else if (d === 'pause' || d === 'resume' || d === 'dream') steps.push({ kind: d });
+    else if (d === 'pause' || d === 'resume') steps.push({ kind: d });   // no dream: it would recall, replay and spend her energy (her mind, not the world)
     else notes.push('"' + d + '" is not something Jasmine can do');
   }
   return { steps, notes };
 }
 
-export const describe = (s) => (s.kind === 'move' ? `put her down at ${s.why}` : s.kind === 'light' ? `light: ${s.value}` : s.kind === 'rain' ? (s.value ? 'rain on' : 'rain off') : s.kind === 'pace' ? `pace ${s.value} m/s` : s.kind === 'pause' ? 'paused' : s.kind === 'resume' ? 'let her go on' : 'a dream');
+export const describe = (s) => (s.kind === 'move' ? `put her down at ${s.why}` : s.kind === 'light' ? `light: ${s.value}` : s.kind === 'rain' ? (s.value ? 'rain on' : 'rain off') : s.kind === 'pace' ? `pace ${s.value} m/s` : s.kind === 'pause' ? 'paused' : 'let her go on');

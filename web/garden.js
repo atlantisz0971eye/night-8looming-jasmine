@@ -556,7 +556,6 @@ function jasmineHost() {
       else if (s.kind === 'rain') { $('c-rain').checked = s.value; $('c-rain').dispatchEvent(new Event('change')); }
       else if (s.kind === 'pace') { $('s-pace').value = choose($('s-pace'), s.value); $('s-pace').dispatchEvent(new Event('change')); return ` (${$('s-pace').value} m/s)`; }
       else if (s.kind === 'pause' || s.kind === 'resume') { const playingNow = $('b-play').textContent.trim() === 'PAUSE'; if ((s.kind === 'resume') !== playingNow) $('b-play').click(); }
-      else if (s.kind === 'dream') await ctl({ dream: true });
       return '';
     },
   };

@@ -1,5 +1,5 @@
 // Jasmine, the one you talk to: the prompt, the reading of the answer and the checks on what she asks for. Pure apart from the geocoder.
-// Not a route (the file starts with "_"); api/jasmine.js uses it. Jasmine can change where Yasmine is and the world around her (light, rain, her pace, pause, a dream).
+// Not a route (the file starts with "_"); api/jasmine.js uses it. Jasmine can change where Yasmine is and the world around her (light, rain, her pace, pause).
 // She has no action for Yasmine's body or mind (energy, hunger, mood, memory, the dials of her learning): anything else she asks for is dropped here, and the page checks again.
 
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
@@ -19,8 +19,7 @@ You can also act on her world, and only on her world:
 - rain: "value" is true or false.
 - pace: "value" is her walking speed in metres per second, between 0.5 and 2.5.
 - pause, resume: stop her or let her go on.
-- dream: let her dream now.
-You cannot touch her body or her mind, though you can see them. Not her energy, her hunger, her mood, her memory, or any dial of her learning; there is no action for any of them. You give her no fact and no food: "feed" only chooses where she stands, and what she learns there she reads for herself. If you are asked to, say so plainly in one sentence, and offer what you can do (for example, putting her where there is food). "starve" does not set her hunger: it puts her where there is little to eat, and she may still find something. Never promise what will happen to her. Never say you have done something that is not in your actions: the actions are what is done, and the page tells the person if one failed.
+You cannot touch her body or her mind, though you can see them. Not her energy, her hunger, her mood, her memory, or any dial of her learning; there is no action for any of them. You cannot make her dream either: a dream is her own recalling and replay, which changes her memory and costs her energy, so it comes when her mind brings it. You give her no fact and no food: "feed" only chooses where she stands, and what she learns there she reads for herself. If you are asked to, say so plainly in one sentence, and offer what you can do (for example, putting her where there is food). "starve" does not set her hunger: it puts her where there is little to eat, and she may still find something. Never promise what will happen to her. Never say you have done something that is not in your actions: the actions are what is done, and the page tells the person if one failed.
 
 Act only when something was asked or clearly meant; a question, a remark or a greeting gets words and no actions. At most three actions, and never more than one of move, feed and starve. When you move her, say where, and what the numbers say about it. You may know the world: if you know a place to be thick with history and writing, or empty of it, you may choose it by name, and say it is your own knowledge, not a number.
 
@@ -70,7 +69,8 @@ const PLACE = new Set(['move', 'feed', 'starve']);
 
 // The checks. candidates: the places the page gave. Returns { actions, dropped } with actions in a fixed shape:
 //   { do: 'move', cand: id, own? } | { do: 'move', query: name, own? } | { do: 'feed' } | { do: 'feed', cand: id } | { do: 'feed', query: name } | { do: 'starve' } | { do: 'light', value } | { do: 'rain', value } | { do: 'pace', value }
-//   | { do: 'pause' } | { do: 'resume' } | { do: 'dream' }
+//   | { do: 'pause' } | { do: 'resume' }
+// There is no dream: a dream is a recall and a replay (web/learn.js dream()), which strengthens and rebuilds concepts and costs energy, so it is her mind's and not the world's.
 function vet(list, candidates = []) {
   const actions = [], dropped = []; let placed = false, paused = false;
   for (const a of Array.isArray(list) ? list : []) {
@@ -94,8 +94,7 @@ function vet(list, candidates = []) {
       const v = num(a.value); if (v === null) dropped.push({ do: d, why: 'not a number' }); else actions.push({ do: d, value: Math.min(2.5, Math.max(0.5, Math.round(v * 10) / 10)) });
     } else if (d === 'pause' || d === 'resume') {
       if (paused) { dropped.push({ do: d, why: 'pause and resume together' }); continue; } paused = true; actions.push({ do: d });
-    } else if (d === 'dream') actions.push({ do: d });
-    else dropped.push({ do: d || '?', why: 'not something Jasmine can do (she cannot touch her body or her mind)' });
+    } else dropped.push({ do: d || '?', why: 'not something Jasmine can do (she cannot touch her body or her mind)' });
   }
   return { actions, dropped };
 }
