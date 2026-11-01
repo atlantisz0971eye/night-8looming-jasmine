@@ -61,13 +61,21 @@ assert(near(orbitFrom([0, 0, -1], [0, 0, 0], 10, true).position, [0, 0, -10]) ==
   const mk = () => new BodyModel(); const many = Array.from({ length: 80 }, (_, i) => i + 1), view = mkView(many);
   const spread = (m) => { let lo = 1e9, hi = -1e9, w = 0, n = 0; for (const r of m.rooms.values()) { lo = Math.min(lo, m.ry[r.slot]); hi = Math.max(hi, m.ry[r.slot]); w = Math.max(w, Math.abs(m.rx[r.slot])); n++; } return { h: hi - lo, w }; };
   const tower = mk(); tower.update(view, 0.05); run(tower, view, 6);   // order 0 (the default): the building
-  const well = mk(); well.update(view, 0.05); well.setFigure({ order: 1, diffusion: 0, vigor: 1, speed: 1.4 }); run(well, view, 12);
+  const well = mk(); well.update(view, 0.05); well.setFigure({ order: 1, diffusion: 0, vigor: 1 }); run(well, view, 12);
   assert(spread(well).h > 10 && spread(well).h < 16.5 && spread(well).w < 8, 'well, the rooms stand as a figure of human height: ' + JSON.stringify(spread(well)));
   const ground = Math.min(...[...well.rooms.values()].map((r) => well.ry[r.slot] - well.rsize[r.slot])); assert(ground > -2, 'with its feet near the ground: ' + ground.toFixed(2));
   assert(spread(tower).w > 5.5, 'and the building is wide, as before: ' + JSON.stringify(spread(tower)));
-  // the figure walks: the rooms of the legs move to and fro
-  const a = [...well.rooms.values()].map((r) => well.rz[r.slot]); run(well, view, 0.6); const b = [...well.rooms.values()].map((r) => well.rz[r.slot]);
-  assert(Math.max(...a.map((v, i) => Math.abs(v - b[i]))) > 0.3, 'the figure walks');
+  // the arms follow a person: with an arm held up the rooms of that arm are higher than the head; alone they are not. A second person buds another pair; the eyes divide with the faces
+  const top = (m) => Math.max(...[...m.rooms.values()].map((r) => m.ry[r.slot]));
+  const raised = { cx: 0.5, arms: { L: { up: [0, 1, 0], fore: [0, 1, 0], ok: true }, R: { up: [0, -1, 0], fore: [0, -1, 0], ok: true } } };
+  const t0 = top(well); well.setAudience([raised], 1); run(well, view, 5);
+  assert(top(well) > t0 + 0.8, 'with an arm held up, her rooms reach above her head: ' + t0.toFixed(1) + ' -> ' + top(well).toFixed(1));
+  assert(well.aud.count() === 1 && well.eyes.live().length === 1, 'one person, one pair of arms, one eye');
+  well.setAudience([raised, { ...raised, cx: 0.8 }], 2); run(well, view, 6); assert(well.aud.count() === 2 && well.eyes.live().length === 2, 'two people: two pairs of arms, two eyes');
+  well.setAudience([], 0); run(well, view, 12); assert(well.aud.count() === 0 && well.eyes.live().length === 1 && top(well) < t0 + 0.8, 'and when they leave the arms rest and the eyes become one');
+  // she turns to face the people (the camera's side), and stands three-quarters on when alone
+  const fac = mk(); fac.update(view, 0.05); fac.setFigure({ order: 1 }); fac.viewYaw = 0.3; run(fac, view, 6); const alone = fac.yaw; fac.setAudience([raised], 1); run(fac, view, 6);
+  assert(Math.abs(alone - 0.95) < 0.05 && Math.abs(fac.yaw - 0.3) < 0.05, 'alone three-quarters on, with people she turns to the camera: ' + alone.toFixed(2) + ' -> ' + fac.yaw.toFixed(2));
   // a mood that changes is a slow morphing, never a jump
   const morph = mk(); morph.update(view, 0.05); run(morph, view, 4); let maxJump = 0; let last = [...morph.rooms.values()].map((r) => morph.rx[r.slot] + morph.ry[r.slot] + morph.rz[r.slot]);
   morph.setFigure({ order: 1, diffusion: 0.2, vigor: 1 });

@@ -15,6 +15,7 @@ export function tick(dt) {
   const s = { n: v.n, energy: l.energy, hunger: l.hunger, frus: l.frus ?? 0, buff: l.buff ?? 0, P: l.P, A: l.A, D: l.D, moodP: (l.mood || {}).P ?? 0, recalls: (v.stats && v.stats.recalls) ?? (last ? last.recalls : 0) };
   if (!Number.isFinite(s.energy)) return;
   store.state = s;
+  store.model.setAudience(store.cam.people, store.cam.faces);
   pFast += ((Number.isFinite(s.P) ? s.P : 0) - pFast) * (1 - Math.exp(-dt / 25));
   store.model.setFigure({ ...figureOf({ P: pFast, frus: s.frus, energy: s.energy, hunger: s.hunger }), speed: v.speed ?? (v.cfg && v.cfg.pace) ?? 1.4, ...(store.force || {}) });   // store.force: for trying the figure by hand
   const p = bodyParams(s), c = store.cam;

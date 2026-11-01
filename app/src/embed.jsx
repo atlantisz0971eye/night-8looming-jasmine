@@ -8,6 +8,7 @@ import BodyApp from './BodyApp.jsx';
 import { store } from './store.js';
 import { orientPoll } from './bridge.js';
 import { startCamera, startFake, stopCamera } from './camera/camera.js';
+import { startGyro, stopGyro, recentre, gyroSupported } from './gyro.js';
 import css from './style.css?inline';
 let styled = false;
 
@@ -20,7 +21,7 @@ export function mountBody(container, { getView, background = null, mediapipeBase
   const stopOrient = orientUrl ? orientPoll(orientUrl) : () => {};
   return {
     unmount() { stopOrient(); stopCamera(); root.unmount(); container.classList.remove('yasmine-body'); },
-    setOrbit(on) { store.orbit = on; }, startCamera, startFake, stopCamera, store,
+    setOrbit(on) { store.orbit = on; }, startCamera, startFake, stopCamera, startGyro, stopGyro, recentre, gyroSupported, store,
     setOrientation(o) { Object.assign(store.orient, o, { at: performance.now(), active: true }); },
   };
 }

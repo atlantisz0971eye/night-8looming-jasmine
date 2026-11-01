@@ -132,3 +132,12 @@ body.terminal input[type=checkbox] { width: 14px; height: 14px; margin: 0; accen
 .mhead label { flex-wrap: wrap; row-gap: 4px; }
 .gdream { z-index: 2; }
 .drawer .dbody, .told { scrollbar-width: thin; scrollbar-color: #1b6b45 #020403; }
+
+/* the one button of the exhibition, for a visitor or a phone: it asks for the camera and the gyroscope (a phone wants a tap for the second) */
+.enter { position: fixed; z-index: 4; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(92vw, 430px); text-align: center; }
+.enter[hidden] { display: none; }
+.enter button { font: 0.8rem var(--mono); letter-spacing: 0.3em; color: #020403; background: var(--neon); border: 0; border-radius: 0; box-shadow: none; text-shadow: none; transform: none; padding: 14px 34px; min-height: 48px; }
+.enter p { margin: 10px 0 0; font-size: 0.68rem; line-height: 1.4; color: var(--smoke); text-shadow: 0 0 4px #000; }
+body.exhibition .gdream { bottom: 120px; }
+@media (min-width: 641px) { body.exhibition .gdream { bottom: 18px; } }
+@media (max-width: 640px) { .enter { bottom: calc(22vh + 36px); } body.exhibition .gdream { bottom: calc(22vh + 30px); } }

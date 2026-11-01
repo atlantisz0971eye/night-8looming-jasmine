@@ -13,7 +13,7 @@ Every thing in Yasmine's small mind that has a counterpart in real training is l
 
 **Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.
 
-Counts: 14 homologous, 20 functional analogues, 14 artistic. Of the 48, 32 are tested and 16 have a paper behind them.
+Counts: 14 homologous, 20 functional analogues, 16 artistic. Of the 50, 34 are tested and 16 have a paper behind them.
 
 ## H: homologous
 
@@ -522,6 +522,26 @@ Counts: 14 homologous, 20 functional analogues, 14 artistic. Of the 48, 32 are t
 - **Tested:** code, test_human.mjs
 - **Read in rows.csv:** `P`, `mood_P`, `frus`, `hunger`, `energy`
 - **Drawn or heard as (an artistic choice):** the building, when she is unwell, loosens and drifts; when she is well it draws together into a figure that walks at her pace, stooped and short of stride when she is hungry
+
+### audience_arms
+
+- **In Yasmine:** the arms of the figure follow the arms of the people in front of the camera (one more pair of arms, lower on the chest, for each further person, up to three); the legs stand
+- **In real training:** imitation of a demonstrator: behaviour cloning of observed poses, or retargeting a human pose onto a character
+- **The same:** a pose estimated from video is turned into joint directions and copied, low-passed, onto a body of another shape
+- **Not the same:** nothing is learned: there is no policy, loss or training, only a filter between a pose estimator (MediaPipe) and the joints; she does not choose to imitate and it does not depend on how she feels (her mood only decides how much of her is the figure); the extra pairs of arms are a way of drawing more people
+- **Evidence:** proposal
+- **Tested:** code, test_mimic.mjs
+- **Drawn or heard as (an artistic choice):** a many-armed figure that mirrors the people in front of it; arms at rest sway slowly when nobody is there
+
+### eyes_divide
+
+- **In Yasmine:** one eye floats over her head, and for each face the camera sees another divides from the nearest, pinching; when a face goes an eye is taken back into its neighbour; each eye turns to its own face
+- **In real training:** none: the nearest is the number of attention heads or of parallel workers growing with the load, which nothing here does
+- **The same:** a capacity that grows with the number of observers and shrinks when they leave
+- **Not the same:** it is only a count of faces drawn as eyes; no model has more of anything because it is watched
+- **Evidence:** proposal
+- **Tested:** code, test_mimic.mjs
+- **Drawn or heard as (an artistic choice):** eyes that divide like cells (a squeeze, a bud, a separation) and look at the faces
 
 ### pain
 

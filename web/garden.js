@@ -446,7 +446,7 @@ function setup() {
     try {
       const { mountBody } = await import('./embed/body-embed.js');
       flesh = mountBody($('body3d'), { getView: () => V(), background: dots, mediapipeBase: './body-app/mediapipe', orientUrl: mode === 'remote' ? remote.base : null, orbitDom: dots });
-      document.body.classList.add('body-on'); window.fleshBody = flesh;
+      document.body.classList.add('body-on'); window.fleshBody = flesh; if (EXHIBITION) showEnter();
     } catch (e) { $('b-flesh').textContent = 'FLESH: N/A'; console.warn('the flesh could not start:', e.message); }
   }
   $('b-flesh').onclick = () => setFlesh(!flesh);
@@ -484,6 +484,17 @@ function drawers() {
   document.querySelectorAll('details').forEach((el, i) => { const k = 'sec_' + (el.querySelector('summary') || { textContent: i }).textContent.trim(); const v = store.get(k, null); if (v !== null) el.open = v === '1'; el.addEventListener('toggle', () => store.set(k, el.open ? '1' : '0')); });
   mark();
 }
+// The exhibition's one button: it asks for the gyroscope (a phone needs a tap for that) and the camera. ?camera=1 starts the camera without it (a machine that has been given leave once).
+function showEnter() {
+  const box = document.getElementById('enter'), btn = document.getElementById('b-enter'); if (!box || !btn || !window.fleshBody) return;
+  if (new URLSearchParams(location.search).get('camera') === '1') { window.fleshBody.startCamera(); return; }
+  box.hidden = false;
+  btn.onclick = async () => {
+    box.hidden = true; const f = window.fleshBody; if (!f) return;
+    if (matchMedia('(pointer: coarse)').matches && f.gyroSupported()) await f.startGyro();   // first, while the tap still counts
+    await f.startCamera();
+  };
+}
 // Nobody touches a button in the exhibition; a keyboard does what the footer does in the terminal: F flesh, M map, D dream now, P pause, R reset the camera
 function exhibitionKeys() {
   window.addEventListener('keydown', (e) => {
@@ -494,6 +505,9 @@ function exhibitionKeys() {
     else if (k === 'p') $('b-play').click();
     else if (k === 'r') { follow = true; cam.zoom = 1.2; }
     else if (k === 'h') document.body.classList.toggle('hush');
+    else if (k === 'c' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'camera') f.stopCamera(); else f.startCamera(); }
+    else if (k === 'v' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'fake') f.stopCamera(); else f.startFake(); }
+    else if (k === 'g' && window.fleshBody) { const f = window.fleshBody; if (f.store.orient.active) f.stopGyro(); else f.startGyro(); }
   });
 }
 setup();

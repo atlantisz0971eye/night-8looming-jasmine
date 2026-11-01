@@ -1,42 +1,55 @@
-// A human figure as a template for her body to grow towards: a small skeleton (pelvis, spine, neck, head, two arms, two legs) that walks, and a fixed set of
+// A human figure as a template for her body to grow towards: a small skeleton (pelvis, spine, neck, head, arms, two legs) whose arms follow the audience, and a fixed set of
 // points spread along its bones, in the order in which a body fills out (thin everywhere first, thicker as there are more). Pure (no drawing, no three.js).
-// What it is for: when she is well her rooms are drawn towards these points (a figure that walks, as she walks London); when she is not, they are not (web/bodymodel.js).
+// What it is for: when she is well her rooms are drawn towards these points (a figure that stands and whose arms follow the people in front of her); when she is not, they are not (web/bodymodel.js).
 // The figure is chosen, not found: web/mapping.js names it as artistic. The skeleton is the usual one of pose models (pelvis, spine, shoulders, elbows, wrists,
-// hips, knees, ankles) in a simple walk cycle of our own; nothing is taken from a library, so another source of a figure can replace this file.
+// hips, knees, ankles) with arm directions that come from the camera; nothing is taken from a library, so another source of a figure can replace this file.
 export const H = 15;   // the height of the figure, in the building's units (the tower is 16 high)
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 function hash(i) { let x = (Math.imul(i + 1, 2654435761) >>> 0); x ^= x >>> 15; x = Math.imul(x, 2246822519) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; }
 
-// The joints at a moment of the walk. phase: radians of the cycle; vigor 0..1 (how much stride and swing: little when she has no energy); slump 0..1 (the lean forward of the spine).
-export function skeleton(phase = 0, { vigor = 1, slump = 0 } = {}) {
-  const v = clamp(vigor, 0, 1), lean = 0.04 + 0.4 * clamp(slump, 0, 1), s = H;
-  const J = {};
-  const side = { L: -1, R: 1 };
-  const legAngle = {}, kneeFlex = {};
-  for (const k of ['L', 'R']) {
-    const ph = phase + (k === 'R' ? Math.PI : 0), a = (0.12 + 0.4 * v) * Math.sin(ph);
-    legAngle[k] = a; kneeFlex[k] = (0.1 + 0.8 * v) * (0.5 + 0.5 * Math.cos(ph + 0.9)) * (0.4 + 0.6 * (Math.sin(ph) > -0.3 ? 1 : 0.5));
-  }
+// The joints. The legs are a standing skeleton and do not move (a little stoop when she is hungry); the arms are what moves: up to three pairs (the usual one at the shoulders, and two
+// more budded lower on the chest, one for each further person in front of her), each pair either at rest (a slow sway, phase is the time in radians) or following a person: pairs is
+// [{ w, L: { up, fore, live }, R: { ... } }] from Audience.pairs() (web/mimic.js), where up and fore are unit directions of the upper arm and the forearm, w how much the pair has budded
+// (0 = it lies on the first pair) and live how much that arm follows a person rather than rests. vigor 0..1 is the size of the sway; slump 0..1 the lean forward of the spine.
+const ARM = { up: 0.17, fore: 0.15, hand: 0.05 };
+const PAIR_SHOULDER = [[0.115, -0.02, 0], [0.1, -0.09, -0.015], [0.09, -0.16, -0.03]];   // x, y below the top of the chest, z (in height fractions)
+export function skeleton(phase = 0, { vigor = 1, slump = 0, pairs = null } = {}) {
+  const v = clamp(vigor, 0, 1), sl = clamp(slump, 0, 1), lean = 0.04 + 0.4 * sl, s = H, J = {};
   J.pelvis = [0, 0.52 * s, 0];
   J.chest = [0, J.pelvis[1] + 0.2 * s * Math.cos(lean), 0.2 * s * Math.sin(lean)];
-  J.neck = [0, J.chest[1] + 0.09 * s * Math.cos(lean + 0.15 * slump), J.chest[2] + 0.09 * s * Math.sin(lean + 0.15 * slump)];
-  J.head = [0, J.neck[1] + 0.085 * s, J.neck[2] + 0.02 * s * (1 + slump)];
+  J.neck = [0, J.chest[1] + 0.09 * s * Math.cos(lean + 0.15 * sl), J.chest[2] + 0.09 * s * Math.sin(lean + 0.15 * sl)];
+  J.head = [0, J.neck[1] + 0.085 * s, J.neck[2] + 0.02 * s * (1 + sl)];
+  const arm = (shoulder, up, fore) => {
+    const e = [shoulder[0] + up[0] * ARM.up * s, shoulder[1] + up[1] * ARM.up * s, shoulder[2] + up[2] * ARM.up * s];
+    const w = [e[0] + fore[0] * ARM.fore * s, e[1] + fore[1] * ARM.fore * s, e[2] + fore[2] * ARM.fore * s];
+    return [e, w, [w[0] + fore[0] * ARM.hand * s, w[1] + fore[1] * ARM.hand * s, w[2] + fore[2] * ARM.hand * s]];
+  };
+  const un = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
   for (const k of ['L', 'R']) {
-    const x = side[k], ph = phase + (k === 'R' ? Math.PI : 0);
+    const x = k === 'L' ? -1 : 1, bend = 0.05 + 0.12 * sl;
     J['hip' + k] = [x * 0.055 * s, J.pelvis[1] - 0.01 * s, 0];
-    const a = legAngle[k], f = kneeFlex[k];
-    J['knee' + k] = [x * 0.055 * s, J['hip' + k][1] - 0.24 * s * Math.cos(a), 0.24 * s * Math.sin(a)];
-    const b = a - f;
-    J['ankle' + k] = [x * 0.055 * s, J['knee' + k][1] - 0.24 * s * Math.cos(b), J['knee' + k][2] + 0.24 * s * Math.sin(b)];
-    J['foot' + k] = [x * 0.055 * s, J['ankle' + k][1] - 0.02 * s, J['ankle' + k][2] + 0.06 * s * Math.cos(b * 0.5)];
-    J['shoulder' + k] = [x * 0.115 * s, J.chest[1] - 0.02 * s, J.chest[2]];
-    const sa = -(0.1 + 0.5 * v) * Math.sin(ph), ea = sa + (0.2 + 0.35 * v) * (0.6 + 0.4 * Math.sin(ph + 1.2));
-    J['elbow' + k] = [x * 0.16 * s, J['shoulder' + k][1] - 0.17 * s * Math.cos(sa), J['shoulder' + k][2] + 0.17 * s * Math.sin(sa)];
-    J['wrist' + k] = [x * 0.175 * s, J['elbow' + k][1] - 0.15 * s * Math.cos(ea), J['elbow' + k][2] + 0.15 * s * Math.sin(ea)];
-    J['hand' + k] = [x * 0.18 * s, J['wrist' + k][1] - 0.05 * s * Math.cos(ea), J['wrist' + k][2] + 0.05 * s * Math.sin(ea)];
+    J['knee' + k] = [x * 0.062 * s, J['hip' + k][1] - 0.24 * s * Math.cos(bend), 0.24 * s * Math.sin(bend)];
+    J['ankle' + k] = [x * 0.07 * s, J['knee' + k][1] - 0.24 * s * Math.cos(bend * 0.5), J['knee' + k][2] - 0.24 * s * Math.sin(bend * 0.5) * 0.5];
+    J['foot' + k] = [x * 0.075 * s, J['ankle' + k][1] - 0.02 * s, J['ankle' + k][2] + 0.06 * s];
+    // the first pair's arms, at rest or following; then the others, each lying on the first until it has budded
+    const rest = (side, i) => ({ up: un([side * 0.22, -1, 0.05 + 0.05 * v * Math.sin(phase + i + side)]), fore: un([side * 0.12, -1, 0.35 + 0.18 * v * Math.sin(phase * 1.3 + i * 2 + side)]) });
+    const dir = (pair, i) => {
+      const side = x, r = rest(side, i), p = pair && pair[k]; if (!p || !Array.isArray(p.up) || !Array.isArray(p.fore)) return r;
+      const lv = clamp(p.live ?? 0, 0, 1); return { up: un(r.up.map((c, j) => c + ((p.up[j] ?? c) - c) * lv)), fore: un(r.fore.map((c, j) => c + ((p.fore[j] ?? c) - c) * lv)) };
+    };
+    const first = [];
+    for (let i = 0; i < 3; i++) {
+      const pr = pairs && pairs[i], w = i === 0 ? 1 : clamp(Number.isFinite(pr && pr.w) ? pr.w : 0, 0, 1), sh = PAIR_SHOULDER[i];
+      const shoulder = [x * sh[0] * s, J.chest[1] + sh[1] * s, J.chest[2] + sh[2] * s], d = dir(pr, i), [e, wr, hd] = arm(shoulder, d.up, d.fore);
+      const sfx = i === 0 ? '' : String(i);
+      if (i === 0) first.push(shoulder, e, wr, hd);
+      const lerp = (a, b) => a.map((c, j) => b[j] + (c - b[j]) * w);   // w = 0: the first pair's joint; w = 1: its own
+      const [s0, e0, w0, h0] = first;
+      J['shoulder' + k + sfx] = i === 0 ? shoulder : lerp(shoulder, s0); J['elbow' + k + sfx] = i === 0 ? e : lerp(e, e0); J['wrist' + k + sfx] = i === 0 ? wr : lerp(wr, w0); J['hand' + k + sfx] = i === 0 ? hd : lerp(hd, h0);
+    }
   }
-  // the feet stay on the ground: the figure is lifted so that the lower of the two is at its sole
+  // the feet are on the ground
   const lift = -Math.min(J.footL[1], J.footR[1]);
   for (const key of Object.keys(J)) J[key][1] += lift;
   return J;
@@ -44,17 +57,17 @@ export function skeleton(phase = 0, { vigor = 1, slump = 0 } = {}) {
 
 // the zones of the body: [name, share of the points, bones as [from joint, to joint, radius at the start, radius at the end] (in fractions of the height)], core first
 export const ZONES = [
-  ['torso', 0.26, [['pelvis', 'chest', 0.08, 0.085]]],
-  ['head', 0.08, [['neck', 'head', 0.055, 0.065]]],
+  ['torso', 0.24, [['pelvis', 'chest', 0.08, 0.085]]],
+  ['head', 0.07, [['neck', 'head', 0.055, 0.065]]],
   ['neck', 0.02, [['chest', 'neck', 0.03, 0.028]]],
-  ['shoulders', 0.04, [['shoulderL', 'shoulderR', 0.03, 0.03]]],
-  ['hips', 0.04, [['hipL', 'hipR', 0.035, 0.035]]],
-  ['thighs', 0.16, [['hipL', 'kneeL', 0.045, 0.035], ['hipR', 'kneeR', 0.045, 0.035]]],
-  ['upper arms', 0.10, [['shoulderL', 'elbowL', 0.03, 0.025], ['shoulderR', 'elbowR', 0.03, 0.025]]],
-  ['shins', 0.12, [['kneeL', 'ankleL', 0.035, 0.025], ['kneeR', 'ankleR', 0.035, 0.025]]],
-  ['forearms', 0.08, [['elbowL', 'wristL', 0.025, 0.018], ['elbowR', 'wristR', 0.025, 0.018]]],
-  ['feet', 0.06, [['ankleL', 'footL', 0.025, 0.02], ['ankleR', 'footR', 0.025, 0.02]]],
-  ['hands', 0.04, [['wristL', 'handL', 0.02, 0.018], ['wristR', 'handR', 0.02, 0.018]]],
+  ['shoulders', 0.03, [['shoulderL', 'shoulderR', 0.03, 0.03]]],
+  ['hips', 0.03, [['hipL', 'hipR', 0.035, 0.035]]],
+  ['thighs', 0.13, [['hipL', 'kneeL', 0.045, 0.035], ['hipR', 'kneeR', 0.045, 0.035]]],
+  ['upper arms', 0.14, [['shoulderL', 'elbowL', 0.03, 0.025], ['shoulderR', 'elbowR', 0.03, 0.025], ['shoulderL1', 'elbowL1', 0.03, 0.025], ['shoulderR1', 'elbowR1', 0.03, 0.025], ['shoulderL2', 'elbowL2', 0.03, 0.025], ['shoulderR2', 'elbowR2', 0.03, 0.025]]],
+  ['shins', 0.10, [['kneeL', 'ankleL', 0.035, 0.025], ['kneeR', 'ankleR', 0.035, 0.025]]],
+  ['forearms', 0.12, [['elbowL', 'wristL', 0.025, 0.018], ['elbowR', 'wristR', 0.025, 0.018], ['elbowL1', 'wristL1', 0.025, 0.018], ['elbowR1', 'wristR1', 0.025, 0.018], ['elbowL2', 'wristL2', 0.025, 0.018], ['elbowR2', 'wristR2', 0.025, 0.018]]],
+  ['feet', 0.05, [['ankleL', 'footL', 0.025, 0.02], ['ankleR', 'footR', 0.025, 0.02]]],
+  ['hands', 0.07, [['wristL', 'handL', 0.02, 0.018], ['wristR', 'handR', 0.02, 0.018], ['wristL1', 'handL1', 0.02, 0.018], ['wristR1', 'handR1', 0.02, 0.018], ['wristL2', 'handL2', 0.02, 0.018], ['wristR2', 'handR2', 0.02, 0.018]]],
 ];
 
 // n points spread over the bones. Point k is the k-th to be taken up: they are sorted so that any first few are spread over the whole body (a thin figure), the rest thickening it,

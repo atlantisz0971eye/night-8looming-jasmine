@@ -13,12 +13,16 @@
 </head>
 <body class="garden exhibition">
 <!-- The exhibition: her dot-matrix mind behind, her body in front, the map she walks. Everything else is in terminal.html.
-     Keys: F flesh on/off · M map on/off · D dream now · P pause · R recentre the dots · H hide the caption.
-     ?mind=page runs her in this page instead of the background daemon; ?daemon=http://host:8766 names the daemon; ?flesh=0 leaves the body out. -->
+     Keys: F flesh on/off · M map on/off · D dream now · P pause · R recentre the dots · H hide the caption · C camera · V fake camera (the mouse; 1 2 3 people) · G gyroscope.
+     ?mind=page runs her in this page instead of the background daemon; ?daemon=http://host:8766 names the daemon; ?flesh=0 leaves the body out; ?camera=1 starts the camera at once. -->
 <canvas id="dots" aria-label="Yasmine's concepts and associations, drawn as a dot matrix"></canvas>
 <div id="body3d" class="body3d" aria-label="Her body, grown from the same graph"></div>
 <div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
 <p id="g-dream" class="gdream"></p>
+<div id="enter" class="enter" hidden>
+  <button type="button" id="b-enter">ENTER</button>
+  <p>She watches where faces are and where arms point, and a phone's turning moves the view. Numbers only: no picture is kept, and nothing leaves this device.</p>
+</div>
 <script type="module" src="garden.js"></script>
 </body>
 </html>
