@@ -20,7 +20,9 @@
 //   off: it is never called. The raw run is --llm off; the supervised run is --llm apply; same --seed and --knowledge for both.
 //
 // HTTP (CORS open, for the local page):  GET /state  GET /events (live stream)  GET /rows.csv  GET /graph.json
-//   POST /control {pause, rate, pace, light, rain, source, dream, restart}   POST /sense (an ESP window)
+//   POST /control {paused, rate, pace, light, rain, source, dream, restart, move: {lat, lon, name, reason}}   POST /sense (an ESP window)
+//   GET /places (the places Jasmine may choose among, with what her map of facts says about each)
+// move: Jasmine (the page's agent, api/jasmine.js) puts her down somewhere; each move is logged in moves.jsonl and marked on the curve. Nothing of her body or mind is touched.
 // With ANTS_ACCESS_CODE set, POST needs the header x-ants-code. Listening on 0.0.0.0 (so the ESP can reach it) without a
 // code is refused.
 import fs from 'node:fs';
@@ -55,6 +57,7 @@ const { Session, START } = await import('../web/session.js');
 const { toCSV } = await import('../web/affect.js');
 const sup = await import('../web/supervisor.js');
 const parent = await import('../web/parent.js');
+const places = await import('../web/places.js');
 const require = createRequire(import.meta.url);
 const knowledge = require('../api/knowledge.js');
 
@@ -223,6 +226,7 @@ const handle = async (req, res) => {
       res.write(`data: ${JSON.stringify({ ...session.snapshot(0), cfg })}\n\n`); lastSent = session.n; clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
     if (req.method === 'GET' && url.pathname === '/series') return send(res, 200, { stride: session.stride, cols: ['n', 'energy', 'strength', 'nodes', 'known', 'hunger', 'rumination', 'km_from_start', 'mood_P'], series: session.series, events: session.marks });
+    if (req.method === 'GET' && url.pathname === '/places') return send(res, 200, { here: session.walker.pos, near: places.nearestName(session.walker.pos), places: places.candidates(session.map || null, session.walker.pos) });
     if (req.method === 'GET' && url.pathname === '/reports') return send(res, 200, fs.existsSync(REPORTS) ? fs.readFileSync(REPORTS, 'utf8') : '', 'application/x-ndjson');
     if (req.method === 'GET' && url.pathname === '/rows.csv') return send(res, 200, fs.existsSync(ROWS) ? fs.readFileSync(ROWS, 'utf8') : '', 'text/csv');
     if (req.method === 'GET' && url.pathname === '/graph.json') {
@@ -243,10 +247,15 @@ const handle = async (req, res) => {
       if (typeof c.light === 'string' && ['auto', 'night', 'dawn', 'day', 'golden', 'dusk'].includes(c.light)) session.settings.light = c.light;
       if (typeof c.rain === 'boolean') session.settings.raining = c.rain;
       if (typeof c.source === 'string' && ['sim', 'esp', 'mixed'].includes(c.source)) session.settings.source = c.source;
+      let moved = null;
+      if (c.move && typeof c.move === 'object') {
+        moved = session.moveTo(c.move, { by: 'jasmine', reason: c.move.reason });
+        if (moved.ok) { fs.appendFileSync(path.join(DIR, 'moves.jsonl'), JSON.stringify({ ...moved, at: new Date().toISOString() }) + '\n'); console.log(`jasmine @${session.n}: put her down ${moved.queued ? '(after this window) ' : ''}at ${moved.place || (c.move.lat + ',' + c.move.lon)}`); }
+      }
       if (c.dream) session.dream();
       if (c.restart) { save(); fresh(Number.isFinite(c.seed) ? c.seed : session.seed + 1); lastSent = 0; }
       broadcast();
-      return send(res, 200, { ok: true, cfg, settings: session.settings });
+      return send(res, 200, { ok: true, cfg, settings: session.settings, move: moved });
     }
     send(res, 404, { error: 'not found' });
   } catch (e) { send(res, 400, { error: String(e.message || e) }); }

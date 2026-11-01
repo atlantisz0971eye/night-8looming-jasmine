@@ -63,6 +63,7 @@ export class Session {
     this.pending = null; this.lastDream = null; this.busy = false;
     this.cells = new Set(); this.lastFactN = 0; this.scoutedAt = -1000; this.healthFixes = 0; this.healthLog = []; this.lastScout = null;
     this.lastEcstasy = -1000; this.reports = []; this.paramLog = []; this.series = []; this.stride = 5; this.marks = [];
+    this.moves = []; this.pendingMove = null;
   }
 
   // ---- sensor windows from outside
@@ -172,6 +173,27 @@ export class Session {
       this.lastRescueAt = this.n - this.rescueCooldown + 60;   // asked again in 60 windows
     }
     this.rescues.push(rec); if (this.rescues.length > 400) this.rescues.shift();
+    return rec;
+  }
+
+  // ---- Jasmine puts her down somewhere (or anyone who is allowed to: a person, an agent). The world is moved, not her: nothing of her body or mind is touched, and what she
+  // finds there she finds by walking. Between two windows it is done at once; in the middle of one it waits for the window to end. Every move is recorded and marked on the curve.
+  // dest: { lat, lon, name }; opts: { by, reason }. Returns the record, or { ok: false, error }.
+  moveTo(dest, opts = {}) {
+    const num = (v) => (v === null || v === undefined || v === '' || typeof v === 'boolean' || Array.isArray(v) ? NaN : Number(v));   // null is not 0
+    const lat = num(dest && dest.lat), lon = num(dest && dest.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) return { ok: false, error: 'not a place on the map' };
+    const d = { lat, lon, name: String((dest && dest.name) || '').slice(0, 100) };
+    if (this.busy) { this.pendingMove = { dest: d, opts }; return { ok: true, queued: true, place: d.name }; }
+    return this.place(d, opts);
+  }
+  place(d, { by = 'jasmine', reason = '' } = {}) {
+    const from = { ...this.walker.pos };
+    this.walker.pos = { lat: d.lat, lon: d.lon }; this.walker.target = null; this.walker.home = { lat: d.lat, lon: d.lon };   // her home ground is where she is put down
+    this.trail.push({ lon: d.lon, lat: d.lat }); this.scoutedAt = this.n;
+    const rec = { ok: true, n: this.n, t: this.t, by, reason: String(reason).slice(0, 200), place: d.name, lat: d.lat, lon: d.lon, km: Math.round(distanceM(from.lat, from.lon, d.lat, d.lon) / 100) / 10 };
+    this.moves.push(rec); if (this.moves.length > 200) this.moves.shift();
+    this.mark(this.n + 1, 'jasmine');
     return rec;
   }
 
@@ -297,7 +319,7 @@ export class Session {
       if (this.n % Math.max(2, Math.round(5 / rush)) === 0) this.mind.recall(this.mind.recent[this.mind.recent.length - 1], { k: 1, random: this.rnd });
       if (this.n % Math.max(8, Math.round(20 / rush)) === 0) this.dream();
       return row;
-    } finally { this.busy = false; }
+    } finally { this.busy = false; if (this.pendingMove) { const p = this.pendingMove; this.pendingMove = null; this.place(p.dest, p.opts); } }
   }
 
   // what the curve marks (kept for the whole run, and saved)
@@ -342,7 +364,7 @@ export class Session {
         edges: [...g.edges.values()].map((e) => [e.a, e.b, e.age]),
       },
       rows, events: this.events.filter((e) => e.id > (sinceId || this.n - rowsLimit)), told: this.told.slice(0, 8), dream: this.lastDream, esp: this.espStatus(), note: this.note || '',
-      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
+      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), moves: this.moves.slice(-6), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
     };
   }
 
@@ -353,7 +375,7 @@ export class Session {
       walker: { pos: this.walker.pos, speed: this.pace, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
-      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving },
+      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, moves: this.moves, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving },
     };
   }
 
@@ -366,7 +388,7 @@ export class Session {
     s.rnd = rng(j.seed + j.n);
     const x = j.extra || {};
     if (x.params) Object.assign(s.mind.p, x.params);
-    s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || [];
+    s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || []; s.moves = x.moves || [];
     s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000; s.rescues = x.rescues || []; s.lastRescueAt = x.lastRescueAt ?? -1e9; s.starving = x.starving || 0;
     return s;
   }

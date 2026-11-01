@@ -13,7 +13,7 @@ Every thing in Yasmine's small mind that has a counterpart in real training is l
 
 **Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.
 
-Counts: 14 homologous, 20 functional analogues, 15 artistic. Of the 49, 33 are tested and 16 have a paper behind them.
+Counts: 14 homologous, 21 functional analogues, 15 artistic. Of the 50, 34 are tested and 16 have a paper behind them.
 
 ## H: homologous
 
@@ -378,6 +378,17 @@ Counts: 14 homologous, 20 functional analogues, 15 artistic. Of the 49, 33 are t
 - **Evidence:** proposal
 - **Tested:** no
 - **Drawn or heard as (an artistic choice):** captions, sparingly
+
+### jasmine_operator
+
+- **In Yasmine:** Jasmine (a language model, DeepSeek) hears a person and puts Yasmine down in another place, sets the light, the rain and her pace, or pauses her; asked to feed her it picks the place where her map of facts has the most left to learn, asked to starve her the place where it has least
+- **In real training:** an operator (a person, or an agent standing in for one) changing which data the learner sees without touching its weights: curriculum and data mixing (richer or poorer data), a deliberate distribution shift, pausing or changing the pace of a run
+- **The same:** the learner's data stream is changed from outside, and what the learner makes of the new data is its own: moving her to a place with nothing to learn leaves her hungry exactly as a data-poor stage leaves a model with no progress
+- **Not the same:** nothing is trained on the operator's words and the operator is not optimising anything; the model may only choose from a short list (and the code, not the model, decides which place is the richest or the poorest); there is no action for her energy, hunger, mood, memory or the dials of her learning, so the energy economy stays hers; a move is a jump the real learner never makes (a data loader does not teleport)
+- **Evidence:** textbook
+- **Tested:** code, test_agent.mjs
+- **Read in rows.csv:** `place`, `dist_home_m`, `energy`, `hunger`
+- **Drawn or heard as (an artistic choice):** a blue ◇ on the curve where she was put down, the map jumping to the new place, and Jasmine's answer in words at the foot of the screen and in a voice
 
 ## A: artistic
 

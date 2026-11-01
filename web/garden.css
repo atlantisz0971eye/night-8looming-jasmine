@@ -161,3 +161,18 @@ body.garden .info button { all: unset; cursor: pointer; letter-spacing: 0.14em; 
 .sw input:checked + i { background: #123222; }
 .sw input:checked + i::after { transform: translateX(20px); background: var(--neon); }
 body.exhibition:has(#enter:not([hidden])) .gdream { display: none; }   /* the caption waits until ENTER is gone */
+
+/* Jasmine, the one you talk to: a block in the red dot's panel, and what she says on the screen */
+.info .jas { margin-top: 2px; }
+.info .jbtns { display: flex; gap: 10px; align-items: center; }
+.info .jas select, .info .jas input[type=text], .info .jas input[type=password] { font: inherit; color: var(--cream); background: #08110d; border: 1px solid var(--rule); border-radius: 0; padding: 8px; min-height: 36px; letter-spacing: 0.06em; }
+.info .jas select { padding: 6px 4px; }
+.info .jtype input { flex: 1; min-width: 0; margin-right: 10px; }
+.info #jas-code-row input { flex: 1; }
+body.garden .info #jas-talk.on { color: #020403; background: var(--neon); padding: 0 8px; }
+body.garden .info #jas-talk:disabled, body.garden .info #jas-send:disabled { opacity: .4; }
+.info .jnote { margin: 8px 0 0; white-space: pre-wrap; font: inherit; line-height: 1.45; color: var(--smoke); max-height: 9em; overflow: auto; }
+.info .jfine { margin: 8px 0 0; font-size: 0.62rem; line-height: 1.4; color: #5d665f; letter-spacing: 0.02em; }
+.jsay { position: fixed; z-index: 4; left: 50%; bottom: calc(var(--mapH, 120px) + 26px); transform: translateX(-50%); width: min(88vw, 640px); text-align: center; font: 0.9rem/1.5 var(--mono); color: var(--cream); text-shadow: 0 0 6px #000, 0 0 14px #000; opacity: 0; transition: opacity .6s; pointer-events: none; }
+.jsay.on { opacity: 1; }
+.gmap.off ~ .jsay { bottom: 40px; }

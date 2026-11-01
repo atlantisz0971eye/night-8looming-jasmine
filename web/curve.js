@@ -19,7 +19,7 @@ export const ALSO = {
 export const THRESH = { hungry: 0.6, looks: 0.36 }; // energy below which hunger starts, and below which she goes looking
 
 const LEFT = 36, TOP = 8, BOTTOM = 18, RIGHT = 8;
-export const MARKS = { scout: [RED, '▶', 'sets out to find food'], tuned: [CREAM, '◆', 'the supervisor changed a dial'], health: ['#ffd23d', '!', 'a number was out of range and was repaired'], ecstasy: ['#ffe08a', '✦', 'food she did not expect, while starving'], rescue: ['#ffffff', '★', 'the parent put her down where there is food'] };
+export const MARKS = { scout: [RED, '▶', 'sets out to find food'], tuned: [CREAM, '◆', 'the supervisor changed a dial'], health: ['#ffd23d', '!', 'a number was out of range and was repaired'], ecstasy: ['#ffe08a', '✦', 'food she did not expect, while starving'], rescue: ['#ffffff', '★', 'the parent put her down where there is food'], jasmine: ['#7fd8ff', '◇', 'Jasmine put her down somewhere'] };
 
 // 10 s per window: a label for a time on the axis
 export function timeLabel(n) {

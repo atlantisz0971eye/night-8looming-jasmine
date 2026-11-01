@@ -14,6 +14,9 @@ import { faceParams, drawFace, FACE_W, FACE_H } from './face.js';
 import { drawCurve, pointAt, describePoint, timeLabel } from './curve.js';
 import { DIALS } from './supervisor.js';
 import { distanceM } from './heat.js';
+import { initJasmine } from './jasmine_ui.js';
+import { stateOf } from './agent.js';
+import { candidates as placeCands, nearestName } from './places.js';
 
 // The terminal page has every control; the exhibition page has almost none. A control that is not on the page is a detached stand-in (with the value the terminal would start with), so the one script serves both.
 const EXHIBITION = document.body.classList.contains('exhibition');   // the mode the page opened in; the page can be switched (setUI)
@@ -44,6 +47,9 @@ function applyLocalSettings() { local.settings.light = $('s-light').value; local
 
 const remote = { es: null, base: '', status: 'off', view: null, lastRowId: 0, dreamN: 0 };
 function daemonBase() { return new URLSearchParams(location.search).get('daemon') || store.get('daemon', 'http://127.0.0.1:8766'); }
+
+// Jasmine put her down somewhere: the marker does not glide there (a flight across the world in a second), it is simply there
+function forgetGlide(p) { glide = { from: null, to: null, at: 0 }; mps = 0; if (p && map) { map.setTrail(local.trail.map((q) => [q.lon, q.lat])); map.setMe(p); setGlide(p); map.map.jumpTo({ center: [p.lon, p.lat] }); } }
 
 // one shape for both, so the drawing does not care where the mind is
 function V() {
@@ -356,11 +362,11 @@ function matrixPointer(ev, click) {
 // every control goes to whichever mind is in charge
 async function ctl(patch) {
   if (mode === 'remote') {
-    try { await fetch(remote.base + '/control', { method: 'POST', headers: { 'content-type': 'application/json', ...(store.get('code', '') ? { 'x-ants-code': store.get('code', '') } : {}) }, body: JSON.stringify(patch) }); } catch (e) { $('g-note').textContent = 'control failed: ' + e.message; }
-    return;
+    try { const r = await fetch(remote.base + '/control', { method: 'POST', headers: { 'content-type': 'application/json', ...(store.get('code', '') ? { 'x-ants-code': store.get('code', '') } : {}) }, body: JSON.stringify(patch) }); if (patch.move) forgetGlide(); return await r.json().catch(() => null); } catch (e) { $('g-note').textContent = 'control failed: ' + e.message; if (patch.move) throw e; return null; }
   }
   if (patch.rate != null) { rate = patch.rate; schedule(); }
-  if (patch.pace != null) local.walker.speed = patch.pace;
+  if (patch.pace != null) { local.walker.speed = patch.pace; local.pace = patch.pace; }
+  if (patch.move) { const r = local.moveTo(patch.move, { by: 'jasmine', reason: patch.move.reason }); if (!r.ok) throw new Error(r.error); forgetGlide(local.trail[local.trail.length - 1]); }
   if (patch.paused != null) playing = !patch.paused;
   if (patch.dream) { const d = local.dream(); onDream(d); renderPanel(); }
   if (patch.restart) { newLocal(seed + 1); if (map) map.setTrail([]); }
@@ -458,11 +464,39 @@ function setup() {
   if (wantMind !== 'page' && wantMind !== 'background') { // both pages show the one that runs in the background, when there is one (so that they agree); else each runs its own in the page
     fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
   } else startFlesh();
+  jas = initJasmine(jasmineHost());
   drawers(); exhibitionKeys(); exhibitionDot(); setUI(document.body.classList.contains('terminal') ? 'terminal' : 'exhibition', true);
   schedule();
   requestAnimationFrame(frame);
   window.garden = { mapInfo() { if (!map || !glide.to) return null; const c = map.map.getCanvas(), q = map.map.project([glide.to.lon, glide.to.lat]); return { zoom: +map.map.getZoom().toFixed(2), x: Math.round(q.x), y: Math.round(q.y), w: c.clientWidth, h: c.clientHeight, mps: Math.round(mps) }; }, glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
 }
+// Jasmine's hands (web/jasmine_ui.js, web/agent.js): the places and numbers she is given, and the one thing that carries out a step.
+// Nothing here reaches Yasmine's body or mind: a step moves her, or sets the light, the rain, her pace, pauses her, or has her dream.
+let jas = null;
+const START_AT = { lat: 51.5102, lon: -0.2446 };
+const hereNow = () => (mode === 'local' && local ? local.walker.pos : V().pos) || START_AT;
+function jasmineHost() {
+  const choose = (sel, v) => { const o = [...sel.options].map((x) => Number(x.value)).filter(Number.isFinite); return String(o.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), o[0])); };
+  return {
+    code: () => store.get('code', ''), setCode: (v) => store.set('code', v),
+    done: () => { if (window.matchMedia('(max-width: 760px)').matches) setTimeout(() => { if (!document.getElementById('info').hidden) document.getElementById('dot').click(); }, 3500); },   // on a phone the panel gets out of the way, so that the move is seen
+    cands: async () => {
+      if (mode === 'remote') { try { const r = await fetch(remote.base + '/places', { signal: AbortSignal.timeout(4000) }); if (r.ok) return (await r.json()).places; } catch { /* the daemon is out of reach: no map of facts */ } return placeCands(null, hereNow()); }
+      return placeCands(local && local.map ? local.map : null, hereNow());
+    },
+    state: () => { const v = V(), near = nearestName(hereNow()); return stateOf(v, { near: near ? `${near.name}, ${near.km} km away` : '', windows_starving: mode === 'local' && local ? local.starving : null, paused: $('b-play').textContent.trim() !== 'PAUSE' }); },
+    apply: async (s) => {
+      if (s.kind === 'move') { const r = await ctl({ move: { ...s.dest, reason: s.why } }); if (r && r.move && r.move.ok === false) throw new Error(r.move.error); return ''; }
+      if (s.kind === 'light') { $('s-light').value = s.value; $('s-light').dispatchEvent(new Event('change')); }
+      else if (s.kind === 'rain') { $('c-rain').checked = s.value; $('c-rain').dispatchEvent(new Event('change')); }
+      else if (s.kind === 'pace') { $('s-pace').value = choose($('s-pace'), s.value); $('s-pace').dispatchEvent(new Event('change')); return ` (${$('s-pace').value} m/s)`; }
+      else if (s.kind === 'pause' || s.kind === 'resume') { const playingNow = $('b-play').textContent.trim() === 'PAUSE'; if ((s.kind === 'resume') !== playingNow) $('b-play').click(); }
+      else if (s.kind === 'dream') await ctl({ dream: true });
+      return '';
+    },
+  };
+}
+
 // The terminal's drawers: MIND (left), MAP (right), CURVE and MATRIX (bottom), and the MORE sheet of dials. Each is pulled out by its tab on the edge or its button in the bar.
 // On a phone only one is out at a time, and all start in; on a desk the first two start out and what was left out or in is remembered.
 function drawers() {
@@ -542,6 +576,7 @@ function exhibitionKeys() {
     else if (k === 'p') $('b-play').click();
     else if (k === 'r') { follow = true; cam.zoom = 1.2; }
     else if (k === 'h') document.getElementById('dot').click();
+    else if (k === 'j' && jas) { if (document.getElementById('info').hidden) document.getElementById('dot').click(); jas.toggleListen(); }
     else if (k === 'c' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'camera') f.stopCamera(); else f.startCamera(); }
     else if (k === 'v' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'fake') f.stopCamera(); else f.startFake(); }
     else if (k === 'g' && window.fleshBody) { const f = window.fleshBody; if (f.store.orient.active) f.stopGyro(); else f.startGyro(); }
