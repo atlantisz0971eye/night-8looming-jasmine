@@ -15,8 +15,9 @@ module.exports = async (req, res, deps = {}) => {
   if (hit && Date.now() - hit.at < TTL_MS) return json(res, 200, hit.value, { 'cache-control': 'public, s-maxage=86400' });
   try {
     const value = { lat: rl, lon: ro, radius: radius + 700, ...(await wiki.around(rl, ro, radius + 700, langs, deps.fetch)), credit: 'Wikipedia contributors (CC BY-SA 4.0)' };
-    cache.set(key, { at: Date.now(), value }); if (cache.size > 300) cache.delete(cache.keys().next().value);
-    json(res, 200, value, { 'cache-control': 'public, s-maxage=86400' });
+    const whole = !value.failed || !value.failed.length;   // an edition that did not answer leaves the list short: that is not kept (here or in the CDN) for a day
+    if (whole) { cache.set(key, { at: Date.now(), value }); if (cache.size > 300) cache.delete(cache.keys().next().value); }
+    json(res, 200, value, { 'cache-control': whole ? 'public, s-maxage=86400' : 'no-store' });
   } catch (e) { json(res, 502, { error: 'around failed: ' + (e && e.message) }); }
 };
 module.exports.clearCache = () => cache.clear();

@@ -58,7 +58,7 @@ const prf = await wiki.probe(48.85, 2.35, 500, ['fr'], stub); assert.strictEqual
 assert.strictEqual((await wiki.probe(1, 1, 500, ['xx'], stub)).count, null, 'no edition answers: no count');
 
 // ---- the endpoints
-const call = (h, req) => new Promise((resolve) => { const res = { statusCode: 0, setHeader() {}, end(b) { resolve({ status: this.statusCode, body: JSON.parse(b) }); } }; h(req, res, { fetch: stub }); });
+const call = (h, req) => new Promise((resolve) => { const res = { statusCode: 0, headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { resolve({ status: this.statusCode, body: JSON.parse(b), headers: this.headers }); } }; h(req, res, { fetch: stub }); });
 probe.clearCache(); around.clearCache();
 const p1 = await call(probe, { method: 'POST', body: { points: [{ id: 'tokyo', lat: 35.7148, lon: 139.7967 }, { id: 'bad', lat: 'x', lon: 1 }, { id: 'nul', lat: null, lon: null }], radius: 500 } });
 assert.strictEqual(p1.status, 200); assert.strictEqual(p1.body.results[0].count, 3); assert.strictEqual(p1.body.results[0].id, 'tokyo'); assert(p1.body.results[1].error && p1.body.results[2].error, 'not a place: refused, not read as 0,0');
@@ -70,6 +70,17 @@ assert.strictEqual(a1.status, 200); assert.deepStrictEqual(a1.body.langs, ['ja',
 assert.strictEqual(a1.body.items.length, 3, 'two Japanese and one English: the one temple is counted once (the same Wikidata item), the primary school is left out as it is not told to her either: ' + a1.body.items.map((i) => i.name));
 assert(!a1.body.items.some((i) => /小学校/.test(i.name)) && a1.body.items.filter((i) => i.name === 'Sensō-ji' || i.name === '浅草寺').length === 1, 'filtered and merged');
 assert.strictEqual((await call(around, { method: 'GET', url: '/api/around?lat=&lon=' })).status, 400); assert.strictEqual((await call(around, { method: 'GET', url: '/api/around' })).status, 400);
+
+// a short answer (an edition did not reply) is never kept for a day
+{
+  probe.clearCache(); around.clearCache();
+  const part = await call(around, { method: 'GET', url: '/api/around?lat=35.7148&lon=139.7967&radius=3000&langs=xx,en' });
+  assert(part.body.failed.includes('xx') && part.headers['cache-control'] === 'no-store', 'around: partial, not cached: ' + part.headers['cache-control']);
+  const full = await call(around, { method: 'GET', url: '/api/around?lat=35.7148&lon=139.7967&radius=3000&langs=ja,en' });
+  assert(full.body.failed.length === 0 && /s-maxage=86400/.test(full.headers['cache-control']), 'around: whole, cached');
+  const pp = await call(probe, { method: 'POST', body: { points: [{ id: 'x', lat: 1, lon: 1 }], radius: 500, langs: 'xx,en' } });
+  assert(pp.headers['cache-control'] === 'no-store' && pp.body.results[0].failed.includes('xx'), 'probe: partial, not cached');
+}
 
 // ---- reading a place in another language, and the filter
 const near = await knowledge.articlesNear(35.7148, 139.7967, 300, ['ja', 'en'], stub);

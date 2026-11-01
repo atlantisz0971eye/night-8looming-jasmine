@@ -27,7 +27,7 @@ module.exports = async (req, res, deps = {}) => {
   } catch { return json(res, 400, { error: 'bad json' }); }
   radius = Math.min(2000, Math.max(100, Math.round(radius)));
   if (!points.length) return json(res, 400, { error: 'points required' });
-  try { json(res, 200, { radius, results: await Promise.all(points.map((p) => one(p, radius, langs, fetcher))), credit: 'Wikipedia contributors (CC BY-SA 4.0)' }, { 'cache-control': 'public, s-maxage=86400' }); }
+  try { const results = await Promise.all(points.map((p) => one(p, radius, langs, fetcher))), whole = results.every((r) => !r.failed || !r.failed.length); json(res, 200, { radius, results, credit: 'Wikipedia contributors (CC BY-SA 4.0)' }, { 'cache-control': whole ? 'public, s-maxage=86400' : 'no-store' }); }
   catch (e) { json(res, 502, { error: 'probe failed: ' + (e && e.message) }); }
 };
 module.exports.clearCache = () => cache.clear();
