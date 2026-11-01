@@ -18,7 +18,8 @@ export const START = { lat: 51.5102, lon: -0.2446 }; // between Acton and White 
 const round = (x, n = 3) => Math.round(x * 10 ** n) / 10 ** n;
 const FRESH_MS = 30000;
 export const EVENTS_MAX = 30000;
-export const GIVE_UP_RETRY_MS = 3600000;   // events (concepts born, facts told, dreams, marks) kept with the rows
+export const GIVE_UP_RETRY_MS = 3600000;
+export const DREAM_ASK_GAP = 60;   // windows (ten minutes of her time) between two dreams the audience asked for through Jasmine: a room that keeps calling for one cannot make her dream on and on   // events (concepts born, facts told, dreams, marks) kept with the rows
 
 // A sensor window checked and cleaned: unknown keys dropped, values clipped to 0..1, nothing trusted.
 export function validateSense(body) {
@@ -65,7 +66,7 @@ export class Session {
     this.pending = null; this.lastDream = null; this.busy = false;
     this.cells = new Set(); this.lastFactN = 0; this.scoutedAt = -1000; this.healthFixes = 0; this.healthLog = []; this.lastScout = null;
     this.lastEcstasy = -1000; this.reports = []; this.paramLog = []; this.series = []; this.stride = 5; this.marks = [];
-    this.moves = []; this.pendingMove = null; this.dreamLog = [];
+    this.moves = []; this.pendingMove = null; this.dreamLog = []; this.askedDreams = []; this.lastAskedDream = -1e9; this.pendingDream = null;
   }
 
   // ---- sensor windows from outside
@@ -225,6 +226,24 @@ export class Session {
     return rec;
   }
 
+  // ---- a dream the audience asked for, through Jasmine. A dream is her own recall and replay (it changes her memory a little and costs energy), so it is never Jasmine's idea:
+  // the person asked in words (because: those words, checked by api/_agent.js and web/agent.js), and at most one in DREAM_ASK_GAP windows. Recorded, and marked on the curve (☾).
+  dreamReadyIn() { return Math.max(0, DREAM_ASK_GAP - (this.n - this.lastAskedDream)); }
+  askDream({ by = 'audience, via Jasmine', because = '' } = {}) {
+    const wait = this.dreamReadyIn();
+    if (wait > 0) return { ok: false, error: `too soon: she can be asked to dream again in ${wait} windows` };
+    if (this.busy) { this.pendingDream = { by, because }; this.lastAskedDream = this.n; return { ok: true, queued: true }; }
+    return this.dreamAsked({ by, because });
+  }
+  dreamAsked({ by, because }) {
+    const d = this.dream();
+    if (!d.items.length) return { ok: false, error: d.tired ? 'she is too tired to dream' : 'she has nothing to dream of yet' };   // nothing was done: the gap is not spent
+    this.lastAskedDream = this.n; this.mark(this.n, 'dream_asked');
+    const rec = { n: this.n, t: this.t, by: String(by).slice(0, 60), because: String(because).slice(0, 200), caption: d.caption };
+    this.askedDreams.push(rec); if (this.askedDreams.length > 200) this.askedDreams.shift();
+    return { ok: true, ...rec };
+  }
+
   async scout() {
     this.scoutedAt = this.n;
     const from = { ...this.walker.pos }, home = this.walker.home, w = this.walker;
@@ -351,7 +370,11 @@ export class Session {
       if (this.n % Math.max(2, Math.round(5 / rush)) === 0) this.mind.recall(this.mind.recent[this.mind.recent.length - 1], { k: 1, random: this.rnd });
       if (this.n % Math.max(8, Math.round(20 / rush)) === 0) this.dream();
       return row;
-    } finally { this.busy = false; if (this.pendingMove) { const p = this.pendingMove; this.pendingMove = null; this.place(p.dest, p.opts); } }
+    } finally {
+      this.busy = false;
+      if (this.pendingMove) { const p = this.pendingMove; this.pendingMove = null; this.place(p.dest, p.opts); }
+      if (this.pendingDream) { const p = this.pendingDream; this.pendingDream = null; this.lastAskedDream = -1e9; this.dreamAsked(p); }
+    }
   }
 
   // what the curve marks (kept for the whole run, and saved)
@@ -397,7 +420,7 @@ export class Session {
         edges: [...g.edges.values()].map((e) => [e.a, e.b, e.age]),
       },
       rows, events: this.events.filter((e) => e.id > (sinceId || this.n - rowsLimit)), told: this.told.slice(0, 8), dream: this.lastDream, esp: this.espStatus(), note: this.note || '',
-      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), moves: this.moves.slice(-6), dreams: this.dreamLog.slice(-4), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
+      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), moves: this.moves.slice(-6), dreams: this.dreamLog.slice(-4), askedDreams: this.askedDreams.slice(-6), dreamReadyIn: this.dreamReadyIn(), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
     };
   }
 
@@ -408,7 +431,7 @@ export class Session {
       walker: { pos: this.walker.pos, speed: this.pace, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
-      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, moves: this.moves, dreamLog: this.dreamLog, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving },
+      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, moves: this.moves, dreamLog: this.dreamLog, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving, askedDreams: this.askedDreams, lastAskedDream: this.lastAskedDream },
     };
   }
 
@@ -422,7 +445,7 @@ export class Session {
     const x = j.extra || {};
     if (x.params) Object.assign(s.mind.p, x.params);
     s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || []; s.moves = x.moves || []; s.dreamLog = x.dreamLog || [];
-    s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000; s.rescues = x.rescues || []; s.lastRescueAt = x.lastRescueAt ?? -1e9; s.starving = x.starving || 0;
+    s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000; s.rescues = x.rescues || []; s.lastRescueAt = x.lastRescueAt ?? -1e9; s.starving = x.starving || 0; s.askedDreams = x.askedDreams || []; s.lastAskedDream = x.lastAskedDream ?? -1e9;
     return s;
   }
 }

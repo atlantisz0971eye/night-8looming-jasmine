@@ -3,7 +3,7 @@
 // What a step may be is decided in web/agent.js, and nothing here can touch Yasmine's body or mind.
 // The microphone is on only while TALK says LISTENING, or while OPEN MIC is on (and then MIC OPEN is written at the top of the screen whatever else is shown). The browser's own speech service
 // hears the sound (Chrome and Safari send it to their makers' servers); only the words are sent on, to Jasmine's model (DeepSeek), with what she knows of Yasmine.
-import { askJasmine, plan, describe } from './agent.js';
+import { askJasmine, plan, describe, DREAM_WORDS } from './agent.js';
 import { pickVoice, Voice } from './voice.js';
 
 const CJK = /[㐀-鿿぀-ヿ가-힯]/;
@@ -65,7 +65,7 @@ export function initJasmine(host) {
         else log('bad', r.error || 'Jasmine did not answer.');
         return;
       }
-      const { steps, notes } = plan(r.actions, cands), did = [], failed = [];
+      const { steps, notes } = plan(r.actions, cands, { utterance }), did = [], failed = [];
       for (const s of steps) {
         try {
           // a place she chose out of her own knowledge is looked at before Yasmine is put there: not somewhere she has been, and not a place where Wikipedia has almost nothing (host.check)
@@ -81,7 +81,9 @@ export function initJasmine(host) {
       }
       // what she says is true of what happened: if she asked for something and none of it was done (or one thing failed), her own words are not spoken, the failure is
       const wanted = r.actions.length + r.dropped.length > 0, why = [...failed, ...(wanted && !steps.length ? [...notes, ...r.dropped.map((d) => d.why || String(d))] : [])];
-      const said = why.length ? (CJK.test(utterance) ? '没有做成：' : 'Not done: ') + why.join(CJK.test(utterance) ? '；' : '; ') : r.say;
+      // a dream that was had is always said aloud, so that what the room hears matches what happened: her own words if they say so, else a plain line
+      const dreamt = did.some((d) => d.startsWith('a dream')), zh = CJK.test(utterance);
+      const said = (why.length ? (zh ? '没有做成：' : 'Not done: ') + why.join(zh ? '；' : '; ') : r.say) + (dreamt && !DREAM_WORDS.test(r.say) ? (zh ? ' 她要做梦了。' : ' She is going to dream now.') : '');
       setNote('');
       for (const d of did) log('did', '→ ' + d);
       for (const n of failed) log('bad', '✗ ' + n);

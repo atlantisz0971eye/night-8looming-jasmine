@@ -27,7 +27,7 @@ module.exports = async (req, res, deps = {}) => {
   const round = async (rejected) => {
     const reply = agent.parseReply(await callDeepSeek(agent.SYSTEM, agent.userMessage({ utterance, state: body.state, candidates, history: body.history, twin: body.twin, visited, rejected }), fetcher));
     if (!reply.ok) throw Object.assign(new Error(reply.error), { form: true });
-    const vetted = agent.vet(reply.actions, candidates), resolved = await agent.resolve(vetted.actions, fetcher);
+    const vetted = agent.vet(reply.actions, candidates, { utterance }), resolved = await agent.resolve(vetted.actions, fetcher);
     return { say: reply.say, actions: resolved.actions, dropped: [...vetted.dropped, ...resolved.dropped], hits: agent.visitedHits(resolved.actions, candidates, visited) };
   };
   let r;

@@ -1,5 +1,5 @@
 // Jasmine, the one you talk to: the prompt, the reading of the answer and the checks on what she asks for. Pure apart from the geocoder.
-// Not a route (the file starts with "_"); api/jasmine.js uses it. Jasmine can change where Yasmine is and the world around her (light, rain, her pace, pause).
+// Not a route (the file starts with "_"); api/jasmine.js uses it. Jasmine can change where Yasmine is and the world around her (light, rain, pause), and, only when a person asks for it in words, let her dream.
 // She has no action for Yasmine's body or mind (energy, hunger, mood, memory, the dials of her learning): anything else she asks for is dropped here, and the page checks again.
 
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
@@ -17,9 +17,9 @@ You can also act on her world, and only on her world:
 - starve: put her where there is little or nothing to be told, so that she goes hungry a while. (The code picks the place, from the numbers.)
 - light: "value" is one of auto, night, dawn, day, golden, dusk.
 - rain: "value" is true or false.
-- pace: "value" is her walking speed in metres per second, between 0.5 and 2.5.
 - pause, resume: stop her or let her go on.
-You cannot touch her body or her mind, though you can see them. Not her energy, her hunger, her mood, her memory, or any dial of her learning; there is no action for any of them. You cannot make her dream either: a dream is her own recalling and replay, which changes her memory and costs her energy, so it comes when her mind brings it. You give her no fact and no food: "feed" only chooses where she stands, and what she learns there she reads for herself. If you are asked to, say so plainly in one sentence, and offer what you can do (for example, putting her where there is food). "starve" does not set her hunger: it puts her where there is little to eat, and she may still find something. Never promise what will happen to her. Never say you have done something that is not in your actions: the actions are what is done, and the page tells the person if one failed.
+- dream: only when the person has asked, in what they said, for her to dream (or to sleep and dream). Never because you think it would be good: a dream is her own recalling and replay, which changes her memory a little and costs her energy. Give "because": the person's own words that ask for it, copied exactly from "utterance". She can be asked at most once in a while: "dream_ready_in_windows" in "now" is 0 when she can. When you ask for it, say in one short sentence that she is going to dream now; if she cannot yet, say so and ask for nothing.
+You cannot touch her body or her mind, though you can see them. Not her energy, her hunger, her mood, her memory, her pace, or any dial of her learning; there is no action for any of them. You give her no fact and no food: "feed" only chooses where she stands, and what she learns there she reads for herself. If you are asked to, say so plainly in one sentence, and offer what you can do (for example, putting her where there is food). "starve" does not set her hunger: it puts her where there is little to eat, and she may still find something. Never promise what will happen to her. Never say you have done something that is not in your actions: the actions are what is done, and the page tells the person if one failed.
 
 Act only when something was asked or clearly meant; a question, a remark or a greeting gets words and no actions. At most three actions, and never more than one of move, feed and starve. When you move her, say where, and what the numbers say about it. You may know the world: if you know a place to be thick with history and writing, or empty of it, you may choose it by name, and say it is your own knowledge, not a number.
 
@@ -31,13 +31,13 @@ Output ONLY JSON, no prose, no code fence: {"say":"...","actions":[{"do":"move",
 function userMessage({ utterance, state, candidates, history, twin, visited, rejected }) {
   const places = (Array.isArray(candidates) ? candidates : []).slice(0, 60).map((c) => ({ id: clean(c.id, 40), name: clean(c.name, 60), kind: clean(c.kind, 12), km: num(c.km), visited: Boolean(c.visited), food: clean(c.food, 8), facts_within_500m: num(c.facts_within_500m), articles_within_500m: num(c.articles_within_500m), basis: clean(c.basis, 10) }));
   const s = state && typeof state === 'object' ? state : {};
-  const now = { energy: num(s.energy), hunger: num(s.hunger), pleasure: num(s.pleasure), arousal: num(s.arousal), windows_starving: num(s.windows_starving), facts_learned: num(s.known), at: clean(s.place, 80), near: clean(s.near, 60), light: clean(s.light, 10), raining: Boolean(s.raining), pace_m_s: num(s.pace), paused: Boolean(s.paused) };
+  const now = { energy: num(s.energy), hunger: num(s.hunger), pleasure: num(s.pleasure), arousal: num(s.arousal), windows_starving: num(s.windows_starving), facts_learned: num(s.known), at: clean(s.place, 80), near: clean(s.near, 60), light: clean(s.light, 10), raining: Boolean(s.raining), pace_m_s: num(s.pace), paused: Boolean(s.paused), dream_ready_in_windows: num(s.dream_ready_in_windows) };
   const talk = (Array.isArray(history) ? history : []).slice(-8).map((h) => ({ person: clean(h && h.you, 200), you: clean(h && h.say, 300) }));
   // her twin's packet (web/twin.js), cut down to known sizes: every string cleaned and short, every list short, the whole under about 6000 characters
   const yasmine = twin && typeof twin === 'object' ? tidy(twin, 0) : { now };
   if (JSON.stringify(yasmine).length > 6000) for (const k of ['strongest_concepts', 'things_that_happened', 'dreams', 'told_lately']) { if (JSON.stringify(yasmine).length <= 6000) break; delete yasmine[k]; }
   const been = cleanVisited(visited).slice(-30).map((v) => ({ name: clean(v.name, 60), lat: v.lat, lon: v.lon, why: clean(v.why, 40) }));
-  const out = { utterance: clean(utterance, 300), yasmine, places, visited: been, recent_talk: talk };
+  const out = { utterance: clean(utterance, 300), now, yasmine, places, visited: been, recent_talk: talk };
   if (Array.isArray(rejected) && rejected.length) out.rejected = rejected.slice(0, 3).map((r) => ({ place: clean(r.name, 80), why: clean(r.why, 120) }));
   return JSON.stringify(out);
 }
@@ -64,14 +64,24 @@ function parseReply(text) {
 }
 
 const LIGHTS = ['auto', 'night', 'dawn', 'day', 'golden', 'dusk'];
+// Words that ask for a dream or for sleep, in the languages she is spoken to in most. Kept the same as DREAM_WORDS in web/agent.js (scripts/test_agent.mjs checks that both agree).
+const DREAM_WORDS = /dream|sleep|nap\b|rêv|songe|dorm|sueñ|soñ|sogn|sonh|traum|träum|schlaf|droom|slaap|сон|сни|сны|спать|усн|حلم|نوم|rüya|uyu|梦|夢|睡|眠|꿈|잠|ゆめ|ねむ/i;
+const flat = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// the person asked for a dream: `because` is in what they said (a few characters at least) and is about dreaming or sleep
+function asksForDream(because, utterance) {
+  const b = flat(because), u = flat(utterance);
+  return b.length >= 2 && u.includes(b) && DREAM_WORDS.test(b);
+}
 const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const PLACE = new Set(['move', 'feed', 'starve']);
 
 // The checks. candidates: the places the page gave. Returns { actions, dropped } with actions in a fixed shape:
 //   { do: 'move', cand: id, own? } | { do: 'move', query: name, own? } | { do: 'feed' } | { do: 'feed', cand: id } | { do: 'feed', query: name } | { do: 'starve' } | { do: 'light', value } | { do: 'rain', value } | { do: 'pace', value }
-//   | { do: 'pause' } | { do: 'resume' }
-// There is no dream: a dream is a recall and a replay (web/learn.js dream()), which strengthens and rebuilds concepts and costs energy, so it is her mind's and not the world's.
-function vet(list, candidates = []) {
+//   | { do: 'pause' } | { do: 'resume' } | { do: 'dream', because }
+// A dream is a recall and a replay (web/learn.js dream()), which strengthens and rebuilds concepts and costs energy: it acts on her mind, so it is never Jasmine's idea. It passes only
+// when `because` is the person's own words, found in the utterance, and they ask for a dream (asksForDream). The page checks the same (web/agent.js), and the mind keeps the gap.
+// There is no pace: how fast she walks is her body's (hunger and frustration hurry her).
+function vet(list, candidates = [], { utterance = '' } = {}) {
   const actions = [], dropped = []; let placed = false, paused = false;
   for (const a of Array.isArray(list) ? list : []) {
     if (actions.length >= 3) { dropped.push({ do: clean(a && a.do, 20), why: 'more than three actions' }); continue; }
@@ -90,8 +100,9 @@ function vet(list, candidates = []) {
     } else if (d === 'rain') {
       const v = a.value === true || /^(true|on|yes)$/i.test(String(a.value)) ? true : a.value === false || /^(false|off|no)$/i.test(String(a.value)) ? false : null;
       if (v === null) dropped.push({ do: d, why: 'not true or false' }); else actions.push({ do: d, value: v });
-    } else if (d === 'pace') {
-      const v = num(a.value); if (v === null) dropped.push({ do: d, why: 'not a number' }); else actions.push({ do: d, value: Math.min(2.5, Math.max(0.5, Math.round(v * 10) / 10)) });
+    } else if (d === 'dream') {
+      if (asksForDream(a.because, utterance)) actions.push({ do: d, because: clean(a.because, 200) });
+      else dropped.push({ do: d, why: 'a dream only when the person asks for one in their own words, and they did not' });
     } else if (d === 'pause' || d === 'resume') {
       if (paused) { dropped.push({ do: d, why: 'pause and resume together' }); continue; } paused = true; actions.push({ do: d });
     } else dropped.push({ do: d || '?', why: 'not something Jasmine can do (she cannot touch her body or her mind)' });
@@ -138,4 +149,4 @@ function visitedHits(actions, candidates = [], visited = []) {
   return hits;
 }
 
-module.exports = { SYSTEM, userMessage, parseReply, vet, geocode, resolve, clean, cleanVisited, visitedHits };
+module.exports = { DREAM_WORDS, asksForDream, SYSTEM, userMessage, parseReply, vet, geocode, resolve, clean, cleanVisited, visitedHits };

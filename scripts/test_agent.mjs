@@ -4,8 +4,8 @@ import assert from 'assert';
 import { createRequire } from 'module';
 import { GAZETTEER, candidates, nearestName, pickFeed, pickStarve, findCandidate, foodLabel, FACTS_PER_ARTICLE, visitedPoints, visitedAt, VISITED_M, VISITED_EATEN } from '../web/places.js';
 import { FoodMap } from '../web/food.js';
-import { plan, describe, stateOf, askJasmine } from '../web/agent.js';
-import { Session } from '../web/session.js';
+import { plan, describe, stateOf, askJasmine, asksForDream, DREAM_WORDS } from '../web/agent.js';
+import { Session, DREAM_ASK_GAP } from '../web/session.js';
 import { twinContext, toneFor } from '../web/twin.js';
 import { FEATURES } from '../web/affect.js';
 
@@ -62,9 +62,10 @@ assert(v.actions[0].cand === 'camden', 'a place in the list is named by its id')
 assert(v.dropped.some((d) => /only one of move/.test(d.why)) && v.dropped.some((d) => /more than three/.test(d.why)), 'what was dropped says why');
 const v2 = agent.vet([{ do: 'set_energy', value: 1 }, { do: 'hunger', value: 0 }, { do: 'mood', value: 'happy' }, { do: 'set_param', name: 'buff', value: 1 }, { do: 'restart' }, { do: 'eat' }, { do: 'light', value: 'purple' }, { do: 'rain', value: 'maybe' }, { do: 'pace', value: 'fast' }], cands);
 assert(v2.actions.length === 0 && v2.dropped.length === 9, 'there is no action for her body or her mind, or for anything else off the list');
-assert(v2.dropped.filter((d) => /body or her mind/.test(d.why)).length === 6, 'and that is said');
+assert(v2.dropped.filter((d) => /body or her mind/.test(d.why)).length === 7, 'and that is said (her pace is her body\'s too)');
 assert.deepStrictEqual(agent.vet([{ do: 'move', place: 'Lisbon' }], cands).actions, [{ do: 'move', query: 'Lisbon' }], 'a place not in the list is a query for the geocoder');
-assert.deepStrictEqual(agent.vet([{ do: 'pace', value: 40 }, { do: 'pace', value: 0.1 }, { do: 'rain', value: false }], []).actions, [{ do: 'pace', value: 2.5 }, { do: 'pace', value: 0.5 }, { do: 'rain', value: false }], 'values are brought into range');
+assert.deepStrictEqual(agent.vet([{ do: 'pace', value: 1.2 }, { do: 'rain', value: false }], []).actions, [{ do: 'rain', value: false }], 'there is no pace: how fast she walks is her body\'s');
+assert(!/- pace:/.test(agent.SYSTEM), 'and she is not offered it');
 assert.deepStrictEqual(agent.vet([{ do: 'rain', value: 'ON' }], []).actions, [{ do: 'rain', value: true }]);
 assert(agent.vet([{ do: 'pause' }, { do: 'resume' }], []).actions.length === 1, 'not pause and resume together');
 assert(agent.vet(null, []).actions.length === 0 && agent.vet([null, 3, 'x', {}], []).actions.length === 0, 'rubbish is no action');
@@ -89,7 +90,7 @@ assert(plan([{ do: 'feed' }], candidates(null, HERE)).steps.length === 0 && plan
 assert.deepStrictEqual(plan([{ do: 'move', name: 'Lisbon', lat: 38.72, lon: -9.14 }], []).steps[0].dest, { lat: 38.72, lon: -9.14, name: 'Lisbon' }, 'a place the geocoder found');
 assert(plan([{ do: 'move', name: 'x', lat: 95, lon: 0 }], []).steps.length === 0 && plan([{ do: 'move', name: 'x', lat: null, lon: null }], []).steps.length === 0 && plan([{ do: 'move', cand: 'nowhere' }], cands).steps.length === 0, 'not on the map, not a step');
 assert(plan([{ do: 'move', cand: 'soho' }, { do: 'feed' }], cands).steps.length === 1, 'one place at a time');
-assert(plan([{ do: 'pace', value: 9 }], []).steps[0].value === 2.5 && describe(p1.steps[0]).includes('Camden Town'));
+assert(plan([{ do: 'pace', value: 9 }], []).steps.length === 0 && describe(p1.steps[0]).includes('Camden Town'), 'the page has no pace either');
 assert(stateOf({ last: { energy: 0.12345, hunger: 0.5, mood: { P: -0.2, A: 0.1 }, known: 40 }, placeName: 'Acton', settings: { light: 'night', raining: true }, speed: 1.4 }).energy === 0.123);
 
 // ---- moving her: the world is moved, not her
@@ -226,20 +227,43 @@ assert(plan([{ do: 'feed' }], seen).steps[0].dest.name !== 'Soho' && !plan([{ do
 const nofood = plan([{ do: 'give_fact', fact: 'The moon is cheese.' }, { do: 'feed', facts: ['x'], energy: 1, hunger: 0, name: 'Kraków', lat: 50.0614, lon: 19.9372 }, { do: 'set_energy', value: 1 }, { do: 'teach', text: 'x' }], seen);
 assert(nofood.steps.length === 1 && Object.keys(nofood.steps[0]).sort().join() === 'dest,kind,own,why' && Object.keys(nofood.steps[0].dest).sort().join() === 'lat,lon,name' && nofood.notes.length === 3, 'Jasmine gives her no fact and no food: nothing but a place can be asked of the page: ' + JSON.stringify(nofood));
 
-// Jasmine cannot make her dream: a dream is a recall and a replay, which changes her memory and costs her energy (hard rule: Jasmine acts on the world only)
+// A dream only when a person asks for one in their own words: never Jasmine's idea. A dream is a recall and a replay, which changes her memory and costs energy.
 {
-  const vd = agent.vet([{ do: 'dream' }], cands);
-  assert(vd.actions.length === 0 && /body or her mind/.test(vd.dropped[0].why), 'the server drops a dream: ' + JSON.stringify(vd));
-  const pd = plan([{ do: 'dream' }], cands);
-  assert(pd.steps.length === 0 && /not something Jasmine can do/.test(pd.notes[0]), 'and so does the page');
-  assert(!/^- dream/m.test(agent.SYSTEM) && /cannot make her dream/.test(agent.SYSTEM), 'she is not offered it, and is told why');
-  // the reason is real: a dream does change her memory (concept strengths or vectors) and her energy
+  const ask = 'Jasmine, could you let her dream for a while?';
+  const ok = agent.vet([{ do: 'dream', because: 'let her dream' }], cands, { utterance: ask });
+  assert.deepStrictEqual(ok.actions, [{ do: 'dream', because: 'let her dream' }], 'asked in words, with the words: kept');
+  for (const [because, utterance, why] of [
+    [undefined, ask, 'no words given'], ['let her dream', 'How is she today?', 'words the person did not say'], ['could you', ask, 'words that are not about a dream'],
+    ['let her dream', '', 'nothing was said'], ['dream', 'Take her to Camden.', 'Jasmine\'s own idea'],
+  ]) assert(agent.vet([{ do: 'dream', because }], cands, { utterance }).actions.length === 0, 'dropped: ' + why);
+  assert(/own words/.test(agent.vet([{ do: 'dream' }], cands, { utterance: ask }).dropped[0].why), 'and why is said');
+  assert(agent.vet([{ do: 'dream', because: '让她做个梦' }], cands, { utterance: '让她做个梦吧' }).actions.length === 1 && agent.vet([{ do: 'dream', because: 'träumen' }], cands, { utterance: 'Lass sie träumen' }).actions.length === 1, 'in other languages too');
+  // the page checks again, the same way
+  const cases = [['let her dream', ask], ['hello', 'hello there'], ['让她睡一会儿', '你能让她睡一会儿吗'], ['dream', 'go to Paris'], ['', ask], ['sueña', 'que sueña un poco']];
+  for (const [b, u] of cases) assert.strictEqual(asksForDream(b, u), agent.asksForDream(b, u), 'page and server agree: ' + b);
+  assert.strictEqual(String(DREAM_WORDS), String(agent.DREAM_WORDS), 'with the same words');
+  const pd = plan([{ do: 'dream', because: 'let her dream' }], cands, { utterance: ask });
+  assert(pd.steps.length === 1 && pd.steps[0].kind === 'dream' && /asked for/.test(describe(pd.steps[0])), 'the page makes it a step');
+  assert(plan([{ do: 'dream', because: 'let her dream' }], cands, { utterance: 'what is she thinking?' }).steps.length === 0, 'but not when the person did not ask');
+  assert(/- dream: only when the person has asked/.test(agent.SYSTEM) && /going to dream now/.test(agent.SYSTEM), 'she is told when, and to say so');
+  assert(JSON.parse(agent.userMessage({ utterance: ask, state: { dream_ready_in_windows: 12 }, twin: { now: {} } })).now.dream_ready_in_windows === 12, 'and whether she can yet, even with the twin\'s packet');
+
+  // the mind keeps the gap, records it and marks it; and the reason for the rule is real: a dream changes her memory or her energy
   const sd = new Session({ seed: 3, io: { pois: async () => [], knowledge: async () => ({ places: [] }) }, radius: 0 });
   for (let i = 0; i < 60; i++) await sd.step();
-  sd.mind.energy = 0.9; const before = JSON.stringify(sd.mind.gng.nodes.map((n) => [n.S, Array.from(n.w)])), e0 = sd.mind.energy;
-  let dreamt = false;
-  for (let i = 0; i < 4 && !dreamt; i++) dreamt = sd.dream().items.length > 0;
-  assert(dreamt && (JSON.stringify(sd.mind.gng.nodes.map((n) => [n.S, Array.from(n.w)])) !== before || sd.mind.energy !== e0), 'a dream changes her memory or her energy, which is why Jasmine has no such action');
+  sd.mind.energy = 0.9; sd.lastAskedDream = -1e9;
+  const before = JSON.stringify(sd.mind.gng.nodes.map((n) => [n.S, Array.from(n.w)])), e0 = sd.mind.energy;
+  const r1 = sd.askDream({ because: 'let her dream' });
+  assert(r1.ok && r1.by === 'audience, via Jasmine' && r1.because === 'let her dream' && sd.marks.some((m) => m.type === 'dream_asked' && m.id === sd.n), 'done, recorded and marked: ' + JSON.stringify(r1));
+  assert(JSON.stringify(sd.mind.gng.nodes.map((n) => [n.S, Array.from(n.w)])) !== before || sd.mind.energy !== e0, 'a dream changes her memory or her energy');
+  const r2 = sd.askDream({ because: 'again' });
+  assert(!r2.ok && /too soon/.test(r2.error) && sd.snapshot(0).dreamReadyIn === DREAM_ASK_GAP, 'a second one at once is refused: ' + r2.error);
+  for (let i = 0; i < DREAM_ASK_GAP; i++) await sd.step();
+  sd.mind.energy = 0.9; assert(sd.snapshot(0).dreamReadyIn === 0 && sd.askDream({ because: 'dream' }).ok, 'after the gap she can be asked again');
+  const back = Session.fromJSON(JSON.parse(JSON.stringify(sd.toJSON())), sd.io, {});
+  assert(back.askedDreams.length === 2 && back.dreamReadyIn() === DREAM_ASK_GAP, 'the record and the gap are saved with her');
+  sd.mind.energy = 0; sd.lastAskedDream = -1e9; const tired = sd.askDream({ because: 'dream' });
+  if (!tired.ok) assert(sd.dreamReadyIn() === 0, 'a dream that could not be had does not spend the gap');
 }
 
 console.log('agent: all checks passed');

@@ -63,7 +63,7 @@ function V() {
     nodes: g.nodes, edges: [...g.edges.values()], maxAge: g.o.maxAge, winner: local.winner, rows: local.rows, events: local.events, last: local.last, stats: local.mind.stats(),
     told: local.told, clock: local.clock, simClock: local.simClock, env: local.env, placeName: local.placeName, esp: null, settings: local.settings, n: local.n, note: local.note || '',
     label: (id) => local.labelOf(id), pos: local.trail[local.trail.length - 1], cfg: null, speed: local.walker.speed,
-    series: local.series, seriesEvents: local.marks, reports: local.reports, params: Object.fromEntries(Object.keys(DIALS).map((k) => [k, local.mind.p[k]])), travelling: Boolean(local.walker.target && local.walker.target.far), scout: local.lastScout,
+    series: local.series, seriesEvents: local.marks, reports: local.reports, params: Object.fromEntries(Object.keys(DIALS).map((k) => [k, local.mind.p[k]])), travelling: Boolean(local.walker.target && local.walker.target.far), scout: local.lastScout, dreamReadyIn: local.dreamReadyIn(),
   };
 }
 function emptyView() { return { nodes: [], edges: [], maxAge: 40, winner: null, rows: [], events: [], last: { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } }, stats: {}, told: [], clock: '', simClock: '', env: '', placeName: '', esp: null, settings: {}, n: 0, note: '', label: () => '', pos: null, cfg: null, series: [], seriesEvents: [], reports: [], params: {}, travelling: false, scout: null }; }
@@ -94,7 +94,7 @@ function onRemote(m) {
   const keys = remote.evKeys || (remote.evKeys = new Set(v.events.map((e) => e.id + e.type)));
   for (const e of m.events || []) if (!keys.has(e.id + e.type)) { keys.add(e.id + e.type); v.events.push(e); }
   if (v.events.length > 30000) { v.events = v.events.slice(-24000); remote.evKeys = new Set(v.events.map((e) => e.id + e.type)); }
-  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, simClock: m.simClock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout });
+  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, simClock: m.simClock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout, dreamReadyIn: m.dreamReadyIn });
   v.label = (id) => { const n = v.nodes.find((q) => q.id === id); return n ? n.label : 'something I have not named'; };
   if (m.dream && m.dream.n !== remote.dreamN) { remote.dreamN = m.dream.n; onDream(m.dream); }
   onNewRows(fresh);
@@ -381,10 +381,11 @@ async function ctl(patch) {
   if (patch.pace != null) { local.walker.speed = patch.pace; local.pace = patch.pace; }
   let moved; if (patch.move) { moved = local.moveTo(patch.move, { by: 'jasmine', reason: patch.move.reason }); if (!moved.ok) throw new Error(moved.error); if (!moved.queued) forgetGlide(local.trail[local.trail.length - 1]); }
   if (patch.paused != null) playing = !patch.paused;
-  if (patch.dream) { const d = local.dream(); onDream(d); renderPanel(); }
+  let dreamt; if (patch.dream && typeof patch.dream === 'object') { dreamt = local.askDream({ by: 'audience, via Jasmine', because: patch.dream.because }); if (dreamt.ok && local.lastDream) onDream(local.lastDream); renderPanel(); }
+  else if (patch.dream) { const d = local.dream(); onDream(d); renderPanel(); }
   if (patch.restart) { newLocal(seed + 1); if (map) map.setTrail([]); }
   applyLocalSettings();
-  return { move: moved };
+  return { move: moved, dream: dreamt };
 }
 function syncControls(m) {
   if (mode !== 'remote' || !m.cfg) return;
@@ -562,8 +563,13 @@ function jasmineHost() {
       }
       if (s.kind === 'light') { $('s-light').value = s.value; $('s-light').dispatchEvent(new Event('change')); }
       else if (s.kind === 'rain') { $('c-rain').checked = s.value; $('c-rain').dispatchEvent(new Event('change')); }
-      else if (s.kind === 'pace') { $('s-pace').value = choose($('s-pace'), s.value); $('s-pace').dispatchEvent(new Event('change')); return ` (${$('s-pace').value} m/s)`; }
       else if (s.kind === 'pause' || s.kind === 'resume') { const playingNow = $('b-play').textContent.trim() === 'PAUSE'; if ((s.kind === 'resume') !== playingNow) $('b-play').click(); }
+      else if (s.kind === 'dream') {
+        // a dream a person asked for: the mind keeps the gap between two, records it and marks it (☾); a mind that does not know this (an older daemon) does not answer for it, and nothing is claimed
+        const r = await ctl({ dream: { because: s.because } }), d = r && r.dream;
+        if (!d) throw new Error(mode === 'remote' ? 'the background mind did not take the dream (it is an older version: start mind_daemon.mjs again)' : 'the dream was not had');
+        if (!d.ok) throw new Error(d.error || 'the dream was refused');
+      }
       return '';
     },
   };

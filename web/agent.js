@@ -6,12 +6,16 @@
 import { findCandidate, pickFeed, pickStarve } from './places.js';
 
 const LIGHTS = ['auto', 'night', 'dawn', 'day', 'golden', 'dusk'];
+// A dream is her own recall and replay (it changes her memory and costs energy): a step only when the person asked for it in their own words. The same check as api/_agent.js (asksForDream).
+export const DREAM_WORDS = /dream|sleep|nap\b|rêv|songe|dorm|sueñ|soñ|sogn|sonh|traum|träum|schlaf|droom|slaap|сон|сни|сны|спать|усн|حلم|نوم|rüya|uyu|梦|夢|睡|眠|꿈|잠|ゆめ|ねむ/i;
+const flat = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export function asksForDream(because, utterance) { const b = flat(because), u = flat(utterance); return b.length >= 2 && u.includes(b) && DREAM_WORDS.test(b); }
 const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null);
 
 // the numbers she is told of how Yasmine is (a view as the page draws it: V() in garden.js)
 export function stateOf(v, extra = {}) {
   const l = (v && v.last) || {}, m = l.mood || {};
-  return { energy: r3(l.energy), hunger: r3(l.hunger), pleasure: r3(m.P), arousal: r3(m.A), known: l.known ?? null, place: v && v.placeName || '', light: v && v.settings && v.settings.light || '', raining: Boolean(v && v.settings && (v.settings.raining ?? false)), pace: v && v.speed != null ? r3(v.speed) : null, ...extra };
+  return { energy: r3(l.energy), hunger: r3(l.hunger), pleasure: r3(m.P), arousal: r3(m.A), known: l.known ?? null, place: v && v.placeName || '', light: v && v.settings && v.settings.light || '', raining: Boolean(v && v.settings && (v.settings.raining ?? false)), pace: v && v.speed != null ? r3(v.speed) : null, dream_ready_in_windows: v && Number.isFinite(v.dreamReadyIn) ? v.dreamReadyIn : null, ...extra };
 }
 
 export async function askJasmine({ utterance, state, cands, history = [], twin = null, visited = [], code = '', fetcher = (typeof fetch === 'function' ? fetch : null), url = '/api/jasmine' }) {
@@ -29,8 +33,9 @@ export const foodWords = (c) => (c.basis === 'knowledge' ? 'chosen from Jasmine\
   : c.basis === 'estimate' ? `about ${c.facts_within_500m} facts still to be told within 500 m (estimated from ${c.articles_within_500m} Wikipedia articles there)`
   : `${c.facts_within_500m} facts still to be told within 500 m`);
 
-// actions -> { steps, notes }. step: { kind: 'move', dest: { lat, lon, name }, why } | { kind: 'light'|'rain'|'pace', value } | { kind: 'pause'|'resume' }. cands: the places she was given.
-export function plan(actions, cands) {
+// actions -> { steps, notes }. step: { kind: 'move', dest: { lat, lon, name }, why } | { kind: 'light'|'rain', value } | { kind: 'pause'|'resume' } | { kind: 'dream', because }.
+// cands: the places she was given; utterance: what the person said (a dream needs their own words for it). There is no pace: how fast she walks is her body's.
+export function plan(actions, cands, { utterance = '' } = {}) {
   const steps = [], notes = []; let placed = false;
   for (const a of Array.isArray(actions) ? actions : []) {
     if (steps.length >= 3) { notes.push('more than three actions'); break; }
@@ -52,11 +57,11 @@ export function plan(actions, cands) {
       steps.push({ kind: 'move', dest: { lat: c.lat, lon: c.lon, name: c.name }, why: `${c.name}${d === 'move' ? '' : ' (' + d + ')'}, ${foodWords(c)}`, ...(own ? { own: true } : {}) }); placed = true;
     } else if (d === 'light' && LIGHTS.includes(String(a.value))) steps.push({ kind: 'light', value: String(a.value) });
     else if (d === 'rain' && typeof a.value === 'boolean') steps.push({ kind: 'rain', value: a.value });
-    else if (d === 'pace' && Number.isFinite(Number(a.value)) && a.value !== null) steps.push({ kind: 'pace', value: Math.min(2.5, Math.max(0.5, Number(a.value))) });
-    else if (d === 'pause' || d === 'resume') steps.push({ kind: d });   // no dream: it would recall, replay and spend her energy (her mind, not the world)
+    else if (d === 'pause' || d === 'resume') steps.push({ kind: d });
+    else if (d === 'dream') { if (asksForDream(a.because, utterance)) steps.push({ kind: 'dream', because: String(a.because).slice(0, 200) }); else notes.push('a dream only when the person asks for one in their own words'); }
     else notes.push('"' + d + '" is not something Jasmine can do');
   }
   return { steps, notes };
 }
 
-export const describe = (s) => (s.kind === 'move' ? `put her down at ${s.why}` : s.kind === 'light' ? `light: ${s.value}` : s.kind === 'rain' ? (s.value ? 'rain on' : 'rain off') : s.kind === 'pace' ? `pace ${s.value} m/s` : s.kind === 'pause' ? 'paused' : 'let her go on');
+export const describe = (s) => (s.kind === 'move' ? `put her down at ${s.why}` : s.kind === 'light' ? `light: ${s.value}` : s.kind === 'rain' ? (s.value ? 'rain on' : 'rain off') : s.kind === 'pause' ? 'paused' : s.kind === 'dream' ? `a dream, asked for (“${s.because}”)` : 'let her go on');
