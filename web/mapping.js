@@ -9,7 +9,8 @@
 //   X  no counterpart: it exists only in Yasmine, or (listed under GAPS) only in real training.
 // Evidence: 'literature' = a paper found for it (by search, abstract level only, the paper still to be read; see refs),
 //   'textbook' = standard machine learning, not looked up here, 'proposal' = ours, with nothing behind it yet.
-// tested: 'toy' = checked on a toy SGD run in test_mapping, 'code' = by a unit test of her mind, null = not checked.
+// tested: 'toy' = checked on a toy SGD run in test_mapping, 'log' = on a real training log (data/real, test_trainlog), 'code' = by a unit test of her mind, joined with + when more than one; null = not checked.
+// log: what the real training log showed, for the rows tested on it.
 // columns: the columns of her rows (rows.csv) where it can be read.
 // visual: where the thing is drawn or heard in the artwork (always an artistic choice; the real counterpart does not depend on it).
 
@@ -23,7 +24,7 @@ export const MAPPING = [
   { id: 'stream', yasmine: 'the input x: 10 simulated sensory features and a 32-number vector of the facts she has been told about the place', columns: ['luminance_mean', 'loudness_rel', 'told'], real: 'a training example: features and a text embedding', type: 'F',
     same: 'a vector per step, partly from a signal and partly from text', differs: 'the senses are simulated from the map; the text vector is a hash of words, not a learned embedding', evidence: 'proposal', tested: null, visual: null },
   { id: 'drift', yasmine: 'her route: the places change as she walks, and with them the statistics of x', columns: ['place', 'dist_home_m'], real: 'a non-stationary data stream (concept drift, distribution shift)', type: 'H',
-    same: 'the input distribution changes during learning', differs: 'the changes are geographical and she partly chooses them (hunger sends her)', evidence: 'textbook', tested: 'toy', visual: 'the place name appearing and changing' },
+    same: 'the input distribution changes during learning', differs: 'the changes are geographical and she partly chooses them (hunger sends her)', evidence: 'textbook', tested: 'toy+log', visual: 'the place name appearing and changing' },
 
   // ---- the learner
   { id: 'pred_loss', yasmine: 'predErr: how far the normalised-LMS predictor was from the next sensory features (web/learn.js Predictor)', columns: ['pred_err'], real: 'a self-supervised next-step prediction loss (next token, next frame), squared error', type: 'H',
@@ -41,13 +42,16 @@ export const MAPPING = [
 
   // ---- the loss as feeling (the old appraisal)
   { id: 'progress', yasmine: 'progress: (slow average of err - fast average) / slow average; pleasure P_old = tanh(3 x progress)', columns: ['progress', 'P_old'], real: 'the slope of the smoothed training loss (two moving averages, as on a training dashboard)', type: 'H',
-    same: 'the sign and size of how fast the loss is falling', differs: 'two exponential averages (5 and 33 steps), a tanh; the feeling is a reading of the loss, not a part of training', evidence: 'literature', refs: ['Schmidhuber 2010 (fun = learning progress)', 'Joffily & Coricelli 2013 (valence = minus the rate of change of free energy)', 'Oudeyer & Kaplan 2007'], tested: 'toy', visual: 'the slow brightening of the picture while she is learning' },
+    same: 'the sign and size of how fast the loss is falling', differs: 'two exponential averages (5 and 33 steps), a tanh; the feeling is a reading of the loss, not a part of training', evidence: 'literature', refs: ['Schmidhuber 2010 (fun = learning progress)', 'Joffily & Coricelli 2013 (valence = minus the rate of change of free energy)', 'Oudeyer & Kaplan 2007'], tested: 'toy+log', visual: 'the slow brightening of the picture while she is learning', log: 'On a real network (a 64-64-10 MLP on noisy digits, scripts/real_training/train_mlp.py) the loss jumps when new digits arrive at step 2000: old pleasure -1.0 and arousal 0.84; it falls fast while it learns the new digits, and is near 0 on the plateaus.' },
   { id: 'loss_spike', yasmine: 'arousal A_old: the z-score of err against its running mean and variance', columns: ['A_old'], real: 'a loss-spike or anomaly detector on the training curve', type: 'H',
-    same: 'how unusual this step\'s loss is against its recent history', differs: 'tanh of half the z-score', evidence: 'textbook', tested: 'toy', visual: 'a flash on the frame' },
+    same: 'how unusual this step\'s loss is against its recent history', differs: 'tanh of half the z-score', evidence: 'textbook', tested: 'toy+log', visual: 'a flash on the frame', log: 'On the real network the old arousal correlates with the gradient norm at 0.42: a spike in the loss comes with a spike in the gradient, but the two are not the same thing.' },
   { id: 'confidence', yasmine: 'dominance D_old: how far the fast average of err is below its long mean', columns: ['D_old'], real: 'whether the current loss is under its running average (a crude confidence)', type: 'F',
     same: 'the sign says whether she is doing better than usual', differs: 'dominance is a name from affect theory; training has no such quantity', evidence: 'proposal', tested: null, visual: null },
+  { id: 'train_vs_val', yasmine: 'her feelings are read from the loss she is given; given the training loss they cannot see overfitting', columns: [], real: 'the training loss against the validation loss: overfitting is the gap between them', type: 'F',
+    same: 'the same laws run on either loss; the validation loss gives the unease that the training loss hides', differs: 'Yasmine has no held-out data: this row exists only when her laws are run on a real log (web/trainlog.js)', evidence: 'proposal', tested: 'log',
+    log: 'Steps 500-1900 of the real log: the training loss falls to 0.01 while the validation loss doubles (3.97 to 7.66); the pleasure read from the training loss is +0.19, read from the validation loss -0.04. A feeling taken from the training loss alone is blind to overfitting.', visual: null },
   { id: 'plateau', yasmine: 'progress near 0 for a long time', columns: ['progress'], real: 'a loss plateau', type: 'H',
-    same: 'no further improvement', differs: 'boredom is our word for it (Schmidhuber: once mastered it stops being rewarding)', evidence: 'literature', refs: ['Schmidhuber 2010'], tested: 'toy', visual: 'the picture settling to grey' },
+    same: 'no further improvement', differs: 'boredom is our word for it (Schmidhuber: once mastered it stops being rewarding)', evidence: 'literature', refs: ['Schmidhuber 2010'], tested: 'toy+log', visual: 'the picture settling to grey' },
 
   // ---- memory
   { id: 'habituation', yasmine: 'hab = 1 / (1 + habit x heat): what she meets again and again teaches less', columns: [], real: 'a learning rate that shrinks with repeated exposure of the same unit (as in AdaGrad)', type: 'F',
@@ -67,19 +71,19 @@ export const MAPPING = [
 
   // ---- the economy, the search, the people
   { id: 'energy', yasmine: 'energy: facts she is told bring it, living and recalling spend it', columns: ['energy'], real: 'none in supervised training. The nearest thing is the supply of fresh data against what the model consumes (a finite corpus, repeated epochs)', type: 'A',
-    same: 'a balance of new information against use', differs: 'training has no such balance; it is Yasmine\'s own law, chosen so that information is her food', evidence: 'proposal', tested: null, visual: 'the brightness of the light' },
+    same: 'a balance of new information against use', differs: 'training has no such balance; it is Yasmine\'s own law, chosen so that information is her food', evidence: 'proposal', tested: 'log', visual: 'the brightness of the light' },
   { id: 'hunger', yasmine: 'hunger = 1 - energy / 0.6', columns: ['hunger'], real: 'a data stream that has run dry: nothing new in the corpus, the model repeats what it has seen', type: 'A',
-    same: 'no new information is arriving', differs: 'a real model does not suffer from it; it overfits or stalls', evidence: 'proposal', tested: null, visual: 'the edges of the picture darkening and closing in' },
+    same: 'no new information is arriving', differs: 'a real model does not suffer from it; it overfits or stalls', evidence: 'proposal', tested: 'log', visual: 'the edges of the picture darkening and closing in', log: 'On the real log hunger is 0 while the first examples are fresh, rises to 1 within about 300 steps of going round the same ones, and drops when the new digits arrive; the model itself was not suffering: it was overfitting.' },
   { id: 'homeostasis', yasmine: 'need (hunger and frustration) as a deviation from a set point; reward = the change in need', columns: ['reward'], real: 'homeostatic reinforcement learning: reward as reduction of the distance from a physiological set point; a shaping reward that is a difference of potentials', type: 'H',
     same: 'R = scale x (Phi\' - Phi), Phi = -(need); sums to the change in need over any stretch', differs: 'nothing reads it: no policy is learned from it', evidence: 'literature', refs: ['Keramati & Gutkin 2014', 'Ng, Harada & Russell 1999'], tested: 'code', visual: null },
   { id: 'expectation', yasmine: 'expect: whether she expects to be fed this window; fed or not; the 2 x 2 table of feelings', columns: ['expect_told', 'rpe', 'P'], real: 'a reward prediction error: the value estimate against the reward received', type: 'F',
-    same: 'surprise at the outcome, signed; an unexpected reward is the strongest positive', differs: 'the expectation is the map\'s (or her last window), not a learned value function; the numbers of the table are set by hand, not fitted', evidence: 'literature', refs: ['Mellers et al. 1997', 'Rutledge et al. 2014'], tested: 'code', visual: 'a bloom when food comes unexpected; a recoil when it fails' },
+    same: 'surprise at the outcome, signed; an unexpected reward is the strongest positive', differs: 'the expectation is the map\'s (or her last window), not a learned value function; the numbers of the table are set by hand, not fitted', evidence: 'literature', refs: ['Mellers et al. 1997', 'Rutledge et al. 2014'], tested: 'code+log', visual: 'a bloom when food comes unexpected; a recoil when it fails' },
   { id: 'mood', yasmine: 'mood: a slow average (100 windows) of the pleasure, arousal and dominance', columns: ['mood_P', 'mood_P_old'], real: 'a running average of recent prediction errors', type: 'H',
     same: 'an exponential moving average of the error signal', differs: 'its job in training is nil here; in a person it biases learning (Eldar et al.)', evidence: 'literature', refs: ['Eldar, Rutledge, Dolan & Niv 2016'], tested: 'code', visual: 'the colour temperature, drifting slowly' },
   { id: 'frustration', yasmine: 'frustration: grows each window hungry and not fed (and when expected food is not found), eased by being fed', columns: ['frus'], real: 'a patience counter: epochs without improvement (early stopping, reduce-on-plateau)', type: 'F',
-    same: 'a counter that grows while nothing improves and resets on improvement', differs: 'it also hurts, wakes her and makes her hurry; a patience counter only triggers a rule', evidence: 'literature', refs: ['Amsel (frustration theory)'], tested: 'code', visual: 'static and tension in the picture, growing with the length of the search' },
+    same: 'a counter that grows while nothing improves and resets on improvement', differs: 'it also hurts, wakes her and makes her hurry; a patience counter only triggers a rule', evidence: 'literature', refs: ['Amsel (frustration theory)'], tested: 'code+log', visual: 'static and tension in the picture, growing with the length of the search', log: "Against the real log's validation patience counter (steps since the validation loss last improved, over 300) her frustration correlates at 0.61: the same job, moderately, and both saturate at 1." },
   { id: 'buff', yasmine: 'ecstasy: unexpected food while hungry gives a buff that fades; for a while she learns and recalls more', columns: ['buff'], real: 'a temporary rise of the learning rate after a surprising success', type: 'F',
-    same: 'plasticity is raised for a while by a positive surprise', differs: 'Joffily and Coricelli have negative valence raising the learning rate: the sign is the other way', evidence: 'proposal', tested: 'code', visual: 'a flare that lingers and fades' },
+    same: 'plasticity is raised for a while by a positive surprise', differs: 'Joffily and Coricelli have negative valence raising the learning rate: the sign is the other way', evidence: 'proposal', tested: 'code+log', visual: 'a flare that lingers and fades', log: 'On the real log it fires once, at step 2000, when new data arrive unannounced after 1500 steps of the same examples (buff 1.0).' },
   { id: 'scouting', yasmine: 'hungry, with no new fact for a while, she heads for the richest place within her sense, and hurries', columns: ['mode', 'dist_home_m'], real: 'exploration: choosing where to get data next (curiosity, a data sampler, a curriculum)', type: 'F',
     same: 'when nothing new is learned, go where there may be more', differs: 'a hand-written rule, not a learned policy', evidence: 'literature', refs: ['Oudeyer & Kaplan 2007', 'Charnov 1976 (leave a patch when the rate falls to the average)'], tested: 'code', visual: 'the camera leaving: the walk speeds up, the trail lengthens' },
   { id: 'sampler', yasmine: 'the food map and her sense (how far she can tell where facts are left)', columns: ['food_here', 'food_near'], real: 'how much of the dataset the sampler can see', type: 'F',
@@ -110,7 +114,7 @@ export const TEST_FILE = {
   importance: 'test_learn.mjs', recall_temperature: 'test_learn.mjs', replay: 'test_learn.mjs', priority: 'test_learn.mjs', homeostasis: 'test_learn.mjs', expectation: 'test_learn.mjs',
   mood: 'test_learn.mjs', frustration: 'test_learn.mjs', buff: 'test_learn.mjs', scouting: 'test_food.mjs', sampler: 'test_food.mjs', tuner: 'test_supervisor.mjs', overseer: 'test_parent.mjs', guard: 'test_learn.mjs',
 };
-for (const m of MAPPING) if (m.tested === 'code') m.testFile = TEST_FILE[m.id];
+for (const m of MAPPING) if (m.tested && m.tested.includes('code')) m.testFile = TEST_FILE[m.id];
 
 // What real training has that Yasmine has nothing like. Listed so that the artwork does not borrow them without saying.
 export const GAPS = [
@@ -118,7 +122,7 @@ export const GAPS = [
   'parameter count, scale, compute: a few hundred prototypes and one linear predictor',
   'the optimizer (momentum, Adam state) and the learning-rate schedule',
   'batch size and epochs: one input per step, never twice',
-  'a validation or test set, the generalisation gap, overfitting: nothing is held out, so nothing here can overfit in the sense the term has',
+  'a validation or test set, the generalisation gap, overfitting: nothing is held out in Yasmine, so nothing there can overfit in the sense the term has (on a real log her laws can be run on the validation loss: see train_vs_val)',
   'the loss landscape, local minima, saddle points, instability of training at a high learning rate',
   'distributed or mixed-precision training',
   'evaluation on benchmarks',

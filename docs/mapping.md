@@ -11,9 +11,9 @@ Every thing in Yasmine's small mind that has a counterpart in real training is l
 - **A, artistic.** A correspondence we chose, for expression. No mechanism is claimed. It comes with the picture or sound it is drawn as.
 - **X, no counterpart.** No counterpart (see the gaps at the end).
 
-**Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (checked on a toy SGD run), `code` (a unit test of her mind, named) or none.
+**Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.
 
-Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are tested and 16 have a paper behind them.
+Counts: 13 homologous, 20 functional analogues, 5 artistic. Of the 38, 27 are tested and 16 have a paper behind them.
 
 ## H: homologous
 
@@ -35,7 +35,7 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** the input distribution changes during learning
 - **Not the same:** the changes are geographical and she partly chooses them (hunger sends her)
 - **Evidence:** textbook
-- **Tested:** toy
+- **Tested:** a toy SGD run; a real training log
 - **Read in rows.csv:** `place`, `dist_home_m`
 - **Drawn or heard as (an artistic choice):** the place name appearing and changing
 
@@ -85,7 +85,8 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** the sign and size of how fast the loss is falling
 - **Not the same:** two exponential averages (5 and 33 steps), a tanh; the feeling is a reading of the loss, not a part of training
 - **Evidence:** literature (Schmidhuber 2010 (fun = learning progress); Joffily & Coricelli 2013 (valence = minus the rate of change of free energy); Oudeyer & Kaplan 2007)
-- **Tested:** toy
+- **Tested:** a toy SGD run; a real training log
+- **On the real training log:** On a real network (a 64-64-10 MLP on noisy digits, scripts/real_training/train_mlp.py) the loss jumps when new digits arrive at step 2000: old pleasure -1.0 and arousal 0.84; it falls fast while it learns the new digits, and is near 0 on the plateaus.
 - **Read in rows.csv:** `progress`, `P_old`
 - **Drawn or heard as (an artistic choice):** the slow brightening of the picture while she is learning
 
@@ -96,7 +97,8 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** how unusual this step's loss is against its recent history
 - **Not the same:** tanh of half the z-score
 - **Evidence:** textbook
-- **Tested:** toy
+- **Tested:** a toy SGD run; a real training log
+- **On the real training log:** On the real network the old arousal correlates with the gradient norm at 0.42: a spike in the loss comes with a spike in the gradient, but the two are not the same thing.
 - **Read in rows.csv:** `A_old`
 - **Drawn or heard as (an artistic choice):** a flash on the frame
 
@@ -107,7 +109,7 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** no further improvement
 - **Not the same:** boredom is our word for it (Schmidhuber: once mastered it stops being rewarding)
 - **Evidence:** literature (Schmidhuber 2010)
-- **Tested:** toy
+- **Tested:** a toy SGD run; a real training log
 - **Read in rows.csv:** `progress`
 - **Drawn or heard as (an artistic choice):** the picture settling to grey
 
@@ -198,6 +200,16 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **Tested:** no
 - **Read in rows.csv:** `D_old`
 
+### train_vs_val
+
+- **In Yasmine:** her feelings are read from the loss she is given; given the training loss they cannot see overfitting
+- **In real training:** the training loss against the validation loss: overfitting is the gap between them
+- **The same:** the same laws run on either loss; the validation loss gives the unease that the training loss hides
+- **Not the same:** Yasmine has no held-out data: this row exists only when her laws are run on a real log (web/trainlog.js)
+- **Evidence:** proposal
+- **Tested:** a real training log
+- **On the real training log:** Steps 500-1900 of the real log: the training loss falls to 0.01 while the validation loss doubles (3.97 to 7.66); the pleasure read from the training loss is +0.19, read from the validation loss -0.04. A feeling taken from the training loss alone is blind to overfitting.
+
 ### habituation
 
 - **In Yasmine:** hab = 1 / (1 + habit x heat): what she meets again and again teaches less
@@ -266,7 +278,7 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** surprise at the outcome, signed; an unexpected reward is the strongest positive
 - **Not the same:** the expectation is the map's (or her last window), not a learned value function; the numbers of the table are set by hand, not fitted
 - **Evidence:** literature (Mellers et al. 1997; Rutledge et al. 2014)
-- **Tested:** code, test_learn.mjs
+- **Tested:** code, test_learn.mjs; a real training log
 - **Read in rows.csv:** `expect_told`, `rpe`, `P`
 - **Drawn or heard as (an artistic choice):** a bloom when food comes unexpected; a recoil when it fails
 
@@ -277,7 +289,8 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** a counter that grows while nothing improves and resets on improvement
 - **Not the same:** it also hurts, wakes her and makes her hurry; a patience counter only triggers a rule
 - **Evidence:** literature (Amsel (frustration theory))
-- **Tested:** code, test_learn.mjs
+- **Tested:** code, test_learn.mjs; a real training log
+- **On the real training log:** Against the real log's validation patience counter (steps since the validation loss last improved, over 300) her frustration correlates at 0.61: the same job, moderately, and both saturate at 1.
 - **Read in rows.csv:** `frus`
 - **Drawn or heard as (an artistic choice):** static and tension in the picture, growing with the length of the search
 
@@ -288,7 +301,8 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** plasticity is raised for a while by a positive surprise
 - **Not the same:** Joffily and Coricelli have negative valence raising the learning rate: the sign is the other way
 - **Evidence:** proposal
-- **Tested:** code, test_learn.mjs
+- **Tested:** code, test_learn.mjs; a real training log
+- **On the real training log:** On the real log it fires once, at step 2000, when new data arrive unannounced after 1500 steps of the same examples (buff 1.0).
 - **Read in rows.csv:** `buff`
 - **Drawn or heard as (an artistic choice):** a flare that lingers and fades
 
@@ -363,7 +377,7 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** a balance of new information against use
 - **Not the same:** training has no such balance; it is Yasmine's own law, chosen so that information is her food
 - **Evidence:** proposal
-- **Tested:** no
+- **Tested:** a real training log
 - **Read in rows.csv:** `energy`
 - **Drawn or heard as (an artistic choice):** the brightness of the light
 
@@ -374,7 +388,8 @@ Counts: 13 homologous, 19 functional analogues, 5 artistic. Of the 37, 24 are te
 - **The same:** no new information is arriving
 - **Not the same:** a real model does not suffer from it; it overfits or stalls
 - **Evidence:** proposal
-- **Tested:** no
+- **Tested:** a real training log
+- **On the real training log:** On the real log hunger is 0 while the first examples are fresh, rises to 1 within about 300 steps of going round the same ones, and drops when the new digits arrive; the model itself was not suffering: it was overfitting.
 - **Read in rows.csv:** `hunger`
 - **Drawn or heard as (an artistic choice):** the edges of the picture darkening and closing in
 
@@ -419,7 +434,7 @@ Listed so that the artwork does not borrow them without saying.
 - parameter count, scale, compute: a few hundred prototypes and one linear predictor
 - the optimizer (momentum, Adam state) and the learning-rate schedule
 - batch size and epochs: one input per step, never twice
-- a validation or test set, the generalisation gap, overfitting: nothing is held out, so nothing here can overfit in the sense the term has
+- a validation or test set, the generalisation gap, overfitting: nothing is held out in Yasmine, so nothing there can overfit in the sense the term has (on a real log her laws can be run on the validation loss: see train_vs_val)
 - the loss landscape, local minima, saddle points, instability of training at a high learning rate
 - distributed or mixed-precision training
 - evaluation on benchmarks

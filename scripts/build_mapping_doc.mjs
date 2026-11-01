@@ -16,13 +16,14 @@ export function render() {
     'Every thing in Yasmine\'s small mind that has a counterpart in real training is listed with **the kind of correspondence**, so that none is assumed:', '',
     ...Object.entries(TYPES).map(([k, v]) => `- **${k}, ${v}.** ${{ H: 'The same operation or arithmetic, only smaller or simpler. Can be checked by running both.', F: 'It does the same job in the learning, by another mechanism. What is the same and what is not is written down.', A: 'A correspondence we chose, for expression. No mechanism is claimed. It comes with the picture or sound it is drawn as.', X: 'No counterpart (see the gaps at the end).' }[k]}`),
     '',
-    '**Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (checked on a toy SGD run), `code` (a unit test of her mind, named) or none.', '',
+    '**Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.', '',
     `Counts: ${count('H')} homologous, ${count('F')} functional analogues, ${count('A')} artistic. Of the ${MAPPING.length}, ${MAPPING.filter((m) => m.tested).length} are tested and ${MAPPING.filter((m) => m.evidence === 'literature').length} have a paper behind them.`, '');
   for (const t of ['H', 'F', 'A']) {
     out.push(`## ${t}: ${TYPES[t]}`, '');
     for (const m of MAPPING.filter((x) => x.type === t)) {
       out.push(`### ${m.id}`, '', `- **In Yasmine:** ${m.yasmine}`, `- **In real training:** ${m.real}`, `- **The same:** ${m.same}`, `- **Not the same:** ${m.differs}`,
-        `- **Evidence:** ${m.evidence}${m.refs ? ' (' + m.refs.join('; ') + ')' : ''}`, `- **Tested:** ${m.tested ? (m.tested === 'code' ? 'code, ' + m.testFile : m.tested) : 'no'}`,
+        `- **Evidence:** ${m.evidence}${m.refs ? ' (' + m.refs.join('; ') + ')' : ''}`, `- **Tested:** ${m.tested ? m.tested.split('+').map((t) => (t === 'code' ? 'code, ' + m.testFile : t === 'log' ? 'a real training log' : 'a toy SGD run')).join('; ') : 'no'}`,
+        ...(m.log ? [`- **On the real training log:** ${m.log}`] : []),
         ...(m.columns.length ? [`- **Read in rows.csv:** ${m.columns.map((c) => '`' + c + '`').join(', ')}`] : []), ...(m.visual ? [`- **Drawn or heard as (an artistic choice):** ${m.visual}`] : []), '');
     }
   }

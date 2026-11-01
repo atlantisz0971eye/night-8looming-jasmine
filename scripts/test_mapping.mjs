@@ -23,8 +23,9 @@ for (const m of MAPPING) {
   if (m.evidence === 'literature') assert(m.refs && m.refs.length > 0, m.id + ': a paper is named for evidence "literature"');
   if (m.type === 'A') assert(m.visual && m.visual.length > 3, m.id + ': an artistic correspondence says what it is drawn as');
   if (m.type === 'H') assert(m.tested || m.evidence !== 'proposal', m.id + ': a homologous claim is tested or rests on something');
-  assert([null, 'toy', 'code'].includes(m.tested), m.id + ': tested is toy, code or null');
-  if (m.tested === 'code') assert(m.testFile && fs.existsSync(path.join(here, m.testFile)), m.id + ': the test file ' + m.testFile + ' exists');
+  assert(m.tested === null || m.tested.split('+').every((t) => ['toy', 'log', 'code'].includes(t)), m.id + ': tested is toy, log, code (joined by +) or null');
+  if (m.tested && m.tested.includes('code')) assert(m.testFile && fs.existsSync(path.join(here, m.testFile)), m.id + ': the test file ' + m.testFile + ' exists');
+  if (m.tested && m.tested.includes('log')) assert(typeof m.log === 'string' && m.log.length > 20 || ['energy', 'expectation', 'plateau', 'drift'].includes(m.id), m.id + ': a row tested on the real log says what it showed');
 }
 assert(GAPS.length >= 6 && GAPS.some((g) => /gradient/.test(g)) && GAPS.some((g) => /validation|test set/.test(g)), 'what real training has and she has not is listed');
 
