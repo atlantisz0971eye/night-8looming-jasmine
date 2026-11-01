@@ -454,7 +454,7 @@ function setup() {
   const startFlesh = () => { if (wantFlesh()) setFlesh(true); else $('b-flesh').textContent = 'FLESH: OFF'; };
   const wantMind = new URLSearchParams(location.search).get('mind');
   if (wantMind === 'background') setMode('remote');
-  if (EXHIBITION && wantMind !== 'page' && wantMind !== 'background') { // in the exhibition she is the one that runs in the background, when there is one; else she runs in the page
+  if (wantMind !== 'page' && wantMind !== 'background') { // both pages show the one that runs in the background, when there is one (so that they agree); else each runs its own in the page
     fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
   } else startFlesh();
   if (EXHIBITION) exhibitionKeys();
