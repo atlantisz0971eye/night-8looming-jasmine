@@ -17,6 +17,8 @@ import { DIALS, summarize, dialsNow } from './supervisor.js';
 export const START = { lat: 51.5102, lon: -0.2446 }; // between Acton and White City
 const round = (x, n = 3) => Math.round(x * 10 ** n) / 10 ** n;
 const FRESH_MS = 30000;
+export const EVENTS_MAX = 30000;
+export const GIVE_UP_RETRY_MS = 3600000;   // events (concepts born, facts told, dreams, marks) kept with the rows
 
 // A sensor window checked and cleaned: unknown keys dropped, values clipped to 0..1, nothing trusted.
 export function validateSense(body) {
@@ -54,7 +56,7 @@ export class Session {
     this.rescueOn = rescue; this.rescueAfter = rescueAfter; this.rescueCooldown = rescueCooldown; this.rescueMax = rescueMax; this.starving = 0; this.lastRescueAt = -1e9; this.rescues = []; this.now = now; this.utc = utc; this.seed = seed; this.hour0 = hour0;
     this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
     this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
-    this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map();
+    this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map(); this.kgaveUp = new Map();
     this.kfetching = new Set(); this.kcells = new Set(); this.articles = new Map(); this.told = []; this.labels = new Map();
     this.trail = [{ lon: START.lon, lat: START.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.simClock = ''; this.env = '';
     this.last = { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } };
@@ -93,8 +95,11 @@ export class Session {
   // backoff, and is asked again; only after three failures is it given up.
   cellKey(pos) { return Math.round(pos.lat * 400) + ',' + Math.round(pos.lon * 400); }
 
+  // A cell given up after three failures is asked again after GIVE_UP_RETRY_MS: an hour without a network must not leave the ground she walked then without facts for good.
   async ensureKnowledge(pos) {
     const key = this.cellKey(pos), now = this.now();
+    const gave = this.kgaveUp.get(key);
+    if (gave !== undefined && now - gave > GIVE_UP_RETRY_MS) { this.kgaveUp.delete(key); this.kfails.delete(key); this.kcells.delete(key); }
     if (this.kcells.has(key) || this.kfetching.has(key) || this.kfetching.size >= 2) return;
     if (now < this.kBackoffUntil || now - this.kLastAt < this.knowledgeMinMs) return;
     this.kfetching.add(key); this.kLastAt = now;
@@ -104,7 +109,7 @@ export class Session {
       this.kcells.add(key); this.note = '';
     } catch (e) {
       const fails = (this.kfails.get(key) || 0) + 1; this.kfails.set(key, fails);
-      if (fails >= 3) this.kcells.add(key);
+      if (fails >= 3) { this.kcells.add(key); this.kgaveUp.set(key, this.now()); if (this.kgaveUp.size > 2000) this.kgaveUp.delete(this.kgaveUp.keys().next().value); }
       this.kBackoffUntil = this.now() + (e.retryAfter ? Math.min(600000, e.retryAfter * 1000) : Math.min(300000, 15000 * 2 ** fails));
       this.note = `facts: ${e.message}; asking again in ${Math.round((this.kBackoffUntil - this.now()) / 1000)} s`;
     } finally { this.kfetching.delete(key); }
@@ -331,6 +336,8 @@ export class Session {
         ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
+      // what happened is kept as long as the rows it belongs to: left to grow, a run of a few days (in the page or in the daemon) held hundreds of thousands and filtered them all on every window
+      if (this.n % 500 === 0 && this.events.length > EVENTS_MAX) this.events = this.events.filter((e) => e.id > this.n - 20000).slice(-EVENTS_MAX);
       this.sample(row);
       this.trail.push({ lon: pos.lon, lat: pos.lat }); if (this.trail.length > 400) this.trail.shift();
       const h = this.simHours();

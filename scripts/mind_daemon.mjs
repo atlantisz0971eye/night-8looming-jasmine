@@ -151,12 +151,19 @@ setTimeout(() => warmProbes(), 30000);
 
 // ---- the loop
 let timer = null, lastSent = 0; const clients = new Set();
+// A viewer that stops reading (a phone asleep with the stream still open) would have every snapshot buffered here for it, for days: past a few megabytes it is let go, and its page reconnects when it wakes
+const CLIENT_BUFFER_MAX = 4 * 1024 * 1024;
 function broadcast() {
   if (!clients.size) return;
   const snap = JSON.stringify({ ...session.snapshot(lastSent), cfg });
   lastSent = session.n;
-  for (const c of clients) c.write(`data: ${snap}\n\n`);
+  for (const c of clients) {
+    if (c.destroyed || c.writableLength > CLIENT_BUFFER_MAX) { clients.delete(c); try { c.destroy(); } catch { /* gone */ } continue; }
+    c.write(`data: ${snap}\n\n`);
+  }
 }
+// a comment line every 25 s keeps the stream open through proxies and lets a dead connection be found while she is paused
+setInterval(() => { for (const c of clients) { if (c.destroyed) clients.delete(c); else c.write(': ping\n\n'); } }, 25000);
 // ---- the supervisor (see web/supervisor.js). The mind waits while the model is asked, so a change lands at exactly the same
 // window however long the answer took.
 let evaluating = false;
@@ -219,6 +226,10 @@ function schedule() { clearInterval(timer); timer = setInterval(tick, 1000 / cfg
 schedule();
 process.on('SIGINT', () => { save(); console.log('\nsaved at window ' + session.n); process.exit(0); });
 process.on('SIGTERM', () => { save(); process.exit(0); });
+// Left alone for days: a stray rejected promise is logged and she goes on; an exception nothing caught leaves the process in a state nobody knows, so she is saved and it ends (exit 1),
+// for whatever keeps it running (launchd, a shell loop: see README) to start it again from the saved state
+process.on('unhandledRejection', (e) => console.error(new Date().toISOString(), 'unhandled rejection (going on):', (e && e.stack) || e));
+process.on('uncaughtException', (e) => { console.error(new Date().toISOString(), 'uncaught exception, saving and stopping:', (e && e.stack) || e); try { save(); } catch (x) { console.error('could not save: ' + x.message); } process.exit(1); });
 setInterval(() => { if (!cfg.paused) save(); }, 60000);
 
 // ---- http
@@ -226,6 +237,11 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { ...cors, 'content-type': type }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
 const readBody = (req) => new Promise((resolve, reject) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 20000) { reject(new Error('too large')); req.destroy(); } }); req.on('end', () => resolve(b)); });
 const allowed = (req) => !CODE || req.headers['x-ants-code'] === CODE;
+const sendFile = (res, file, type) => {
+  if (!fs.existsSync(file)) return send(res, 200, '', type);
+  res.writeHead(200, { ...cors, 'content-type': type });
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+};
 
 // a phone's orientation, relayed to the body page: the phone page (GET /phone, served from here so that it is one address) POSTs it, the body page GETs it.
 // A phone only gives a page its sensors in a secure context, so the phone page needs HTTPS: give --https-key and --https-cert (see docs/phone_gyro.md).
@@ -264,8 +280,9 @@ const handle = async (req, res) => {
       if (url.searchParams.get('lat') === null || url.searchParams.get('lon') === null || !Number.isFinite(lat) || !Number.isFinite(lon)) return send(res, 400, { error: 'lat and lon required' });
       return send(res, 200, places.visitedAt({ lat, lon }, places.visitedPoints(session.moves, session.walker.pos), (p, r) => session.eatenNear(p, r)));
     }
-    if (req.method === 'GET' && url.pathname === '/reports') return send(res, 200, fs.existsSync(REPORTS) ? fs.readFileSync(REPORTS, 'utf8') : '', 'application/x-ndjson');
-    if (req.method === 'GET' && url.pathname === '/rows.csv') return send(res, 200, fs.existsSync(ROWS) ? fs.readFileSync(ROWS, 'utf8') : '', 'text/csv');
+    // these files grow by tens of megabytes a day: streamed from the disk, never read whole into memory
+    if (req.method === 'GET' && url.pathname === '/reports') return sendFile(res, REPORTS, 'application/x-ndjson');
+    if (req.method === 'GET' && url.pathname === '/rows.csv') return sendFile(res, ROWS, 'text/csv');
     if (req.method === 'GET' && url.pathname === '/graph.json') {
       const g = session.mind.gng;
       return send(res, 200, { nodes: g.nodes.map((n) => ({ id: n.id, label: session.labelOf(n.id), hits: n.hits, S: n.S, born: n.born, tone: n.tone, pos: n.pos, w: Array.from(n.w) })), edges: [...g.edges.values()], knowledge: session.mind.knowledge.items.map((i) => ({ id: i.id, place: i.place, text: i.text, t: i.t })) });

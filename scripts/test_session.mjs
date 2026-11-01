@@ -1,6 +1,6 @@
 // Offline test of web/session.js with a fake io (no network). Run: node scripts/test_session.mjs
 import assert from 'assert';
-import { Session, validateSense, START } from '../web/session.js';
+import { Session, validateSense, START, EVENTS_MAX, GIVE_UP_RETRY_MS } from '../web/session.js';
 import { FEATURES } from '../web/affect.js';
 
 const pois = [
@@ -88,5 +88,26 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
   clock2 += 40000; assert(await w.step() !== null && w.n === 1, 'and goes on once it has answered');
   // the tether is saved with the session
   assert(Session.fromJSON(JSON.parse(JSON.stringify(s.toJSON())), io).walker.radius === 6000);
+  // what happened is kept as long as the rows: a run of days must not hold every event it ever had
+  {
+    const b = new Session({ seed: 9, io, radius: 0 });
+    for (let i = 0; i < 5; i++) await b.step();
+    b.events = Array.from({ length: 45000 }, (_, i) => ({ id: i, type: 'told' })); b.n = 21499;
+    await b.step();
+    assert(b.n === 21500 && b.events.length <= EVENTS_MAX + 5 && b.events.every((e) => e.id > b.n - 20000), 'events are trimmed to what the rows keep: ' + b.events.length);
+  }
+
+  // the network is down for a while: a cell given up after three failures is asked again an hour later, not left without facts for good
+  {
+    let ck = 9_000_000, up = false, n = 0;
+    const net = { pois: async () => pois, knowledge: async () => { n++; if (!up) throw new Error('offline'); return { places: [{ name: 'The Rocket', lat: 51.5110, lon: -0.2446, facts: ['The Rocket is a sentence long enough to be counted as a fact here.'] }] }; } };
+    const g = new Session({ seed: 12, io: net, now: () => ck, knowledgeMinMs: 1000 });
+    for (let i = 0; i < 3; i++) { await g.ensureKnowledge(START); ck += 400000; }
+    assert(n === 3 && g.kcells.size === 1 && g.articles.size === 0, 'three failures: the cell is given up for now');
+    up = true; await g.ensureKnowledge(START); assert(n === 3, 'not asked again at once');
+    ck += GIVE_UP_RETRY_MS; await g.ensureKnowledge(START);
+    assert(n === 4 && g.articles.size === 1 && g.kcells.size === 1, 'an hour later it is asked again, and the facts come');
+  }
+
   console.log('session: all checks passed');
 })().catch((err) => { console.error(err); process.exit(1); });
