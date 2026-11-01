@@ -133,7 +133,7 @@ async function handler(req, res) {
     const places = await articlesNear(rl, ro, radius, langs);
     const value = { lat: rl, lon: ro, radius, langs, skipped: places.skipped || [], places: [...places], credit: 'Wikipedia contributors (CC BY-SA 4.0)' };
     const whole = !value.skipped.length;   // an edition that did not answer leaves the facts short: not kept for a day
-    if (whole) cache.set(key, { at: Date.now(), value });
+    if (whole) { cache.set(key, { at: Date.now(), value }); if (cache.size > 500) cache.delete(cache.keys().next().value); }   // a warm instance must not keep every point it was ever asked about
     json(res, 200, value, { 'cache-control': whole ? 'public, s-maxage=86400' : 'no-store' });
   } catch (e) {
     json(res, 502, { error: 'knowledge failed: ' + (e && e.message) });

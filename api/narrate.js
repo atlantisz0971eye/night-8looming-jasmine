@@ -137,12 +137,14 @@ function buildUserMessage(ctx = {}) {
   data.world = cleanWorld(ctx.world);
   data.grumbles = cleanGrumbles(ctx.grumbles);
   const recent = (ctx.recent || []).slice(-8).map((t) => clean(t, 200));
+  // "<" is written as \u003c (still the same JSON): a place or a fact that contains "</context>" cannot close the data block and speak as if from outside it
+  const tight = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
   return [
     '<context>',
-    JSON.stringify(data),
+    tight(data),
     '</context>',
-    `What you have just said, in order: ${JSON.stringify(recent)}`,
-    `The thread you were in: ${JSON.stringify(clean(ctx.thread || '', 200))}`,
+    `What you have just said, in order: ${tight(recent)}`,
+    `The thread you were in: ${tight(clean(ctx.thread || '', 200))}`,
     recent.length ? 'Carry on from the last sentence.' : 'This is the very beginning. Start talking as if you were already mid-thought.',
   ].join('\n');
 }
@@ -216,7 +218,7 @@ async function callGemini(system, user) {
 // DeepSeek speaks the OpenAI chat format. json_object mode needs the word "json" in the prompt, which SYSTEM has.
 async function callDeepSeek(system, user) {
   const r = await timedFetch(
-    'https://api.deepseek.com/chat/completions',
+    (process.env.DEEPSEEK_BASE || 'https://api.deepseek.com') + '/chat/completions',   // DEEPSEEK_BASE: a stand-in on a local port, for testing, as in api/jasmine.js
     {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
