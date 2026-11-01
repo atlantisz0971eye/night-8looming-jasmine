@@ -7,6 +7,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAIlYAAESsAAACABAAZGF0YQAAAAA=';
 const rand = (a, b) => a + Math.random() * (b - a);
 const REMOTE_WAIT_MS = 6000;
+// What is said must end: a network voice that does not answer is given up (20 s), a clip that never reports its end is let go (45 s), and a phrase the phone's voice never reports the end of is cut off.
+const timeoutSignal = (ms) => { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) return AbortSignal.timeout(ms); const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 const LOCAL = { rate: 0.9, pitch: 0.82, volume: 1 };
 
 const PREFERRED = [/premium/i, /enhanced/i, /^daniel/i, /^alex/i, /^oliver/i, /^arthur/i, /^reed/i, /^rocko/i, /^grandpa/i];
@@ -30,6 +32,9 @@ export class Voice {
     this.onWarn = () => {};
     this.lastWarn = 0;
     this.pausedUntil = 0; // the real voice is out of credits or refused: leave it alone until then
+    this.phraseBudgetMs = (part) => 4000 + part.length * 160; // the tests change this
+    this.clipBudgetMs = 45000;
+    this.stalled = 0; // how many phrases and clips were cut off
   }
 
   setRemote(on) {
@@ -55,7 +60,8 @@ export class Voice {
     return fetch('/api/speak', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
-      body: JSON.stringify({ text, previous, next, voice: 'jasmine' }),   // the map page's voice is Jasmine's (her own voice when ELEVENLABS_JASMINE_VOICE_ID is set, else the narrator's)
+      body: JSON.stringify({ text, previous, next, voice: 'jasmine' }),
+      signal: timeoutSignal(20000),   // the map page's voice is Jasmine's (her own voice when ELEVENLABS_JASMINE_VOICE_ID is set, else the narrator's)
     })
       .then((r) => {
         if (r.ok) return r.blob();
@@ -96,7 +102,9 @@ export class Voice {
       const a = this.el || new Audio();
       this.el = a;
       a.src = url;
+      const guard = setTimeout(() => { this.stalled++; done(); }, this.clipBudgetMs);
       const done = () => {
+        clearTimeout(guard);
         URL.revokeObjectURL(url);
         resolve();
       };
@@ -119,7 +127,9 @@ export class Voice {
       const part = phrase.trim();
       if (!part) continue;
       const trailing = part.slice(-1);
-      await new Promise((resolve) => {
+      await new Promise((rawResolve) => {
+        const guard = setTimeout(() => { this.stalled++; try { speechSynthesis.cancel(); } catch { /* none */ } rawResolve(); }, this.phraseBudgetMs(part));
+        const resolve = () => { clearTimeout(guard); rawResolve(); };
         const u = new SpeechSynthesisUtterance(part);
         if (this.voice) {
           u.voice = this.voice;

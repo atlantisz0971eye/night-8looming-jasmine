@@ -712,7 +712,9 @@ function setupSheet() {
 
 // ---- start ----
 
-window.ants = { state, engine, voice, blues }; // a handle for debugging from the browser console
+window.ants = { state, engine, voice, blues, // a handle for debugging from the browser console
+  // when she goes quiet: ants.diag() says what the talking loop, the voice and the sound are doing
+  diag: () => ({ engine: engine.status(), voiceRemote: voice.remote, voiceStalled: voice.stalled, speaking: speechSynthesis.speaking, pending: speechSynthesis.pending, paused: speechSynthesis.paused, audioContext: blues.T ? blues.T.getContext().state : 'not started', blues: blues.playing, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null, log: document.getElementById('log').textContent.slice(0, 700) }) };
 
 async function main() {
   setupMap();
@@ -825,9 +827,11 @@ async function main() {
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && blues.ensure());
   // leaving the page (to Yasmine, or anywhere): the voice, the blues and the position watch stop, so that nothing goes on behind it; a page that comes back from the browser's cache starts again clean
   window.addEventListener('pagehide', () => {
-    try { engine.stop(); blues.stop(); } catch { /* not running */ }
+    try { engine.stop(); } catch { /* not running */ }
+    try { blues.dispose(); } catch { /* not running */ }
     try { speechSynthesis.cancel(); } catch { /* none */ }
     if (state.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(state.watchId);
+    try { state.map.map.remove(); } catch { /* none */ }   // the map's graphics are let go with the page, not kept in the browser's memory with it
   });
   window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
   setInterval(() => frameBoth(), 1500);

@@ -238,7 +238,9 @@ function paintFace(now) {
 }
 
 let last = performance.now(), frameN = 0;
+let dead = false;   // the page has been left: nothing is drawn any more
 function frame(now) {
+  if (dead) return;
   requestAnimationFrame(frame);
   if (now - last < 33) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -675,10 +677,16 @@ function bodyControls() {
 // Leaving the page (to the map page, or anywhere): her body, the camera, the gyroscope, the microphone, her voice and the link to a background mind all stop, so that nothing goes on behind it
 // (a phone keeps a page it has left in memory, and a Yasmine that is still running there is what brought one down). A page that comes back from that memory is loaded again.
 function leaving() {
+  // her graphics are let go with the page: the body's and the map's WebGL contexts are given up at once (a canvas taken out of the page keeps its context, and the memory of it, until it is collected), and the big canvases are made small
+  const loseGL = (c) => { try { const gl = c.getContext('webgl2') || c.getContext('webgl'); const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch { /* none */ } };
   const stopAll = () => {
+    dead = true;
+    document.querySelectorAll('#body3d canvas, .maplibregl-canvas').forEach(loseGL);
     try { const f = window.fleshBody; if (f) { f.stopGyro(); f.unmount(); window.fleshBody = null; } } catch { /* not running */ }
+    try { if (map) map.map.remove(); } catch { /* none */ }
     try { if (jas) jas.stop(); } catch { /* none */ }
     clearInterval(timer); disconnect();
+    for (const c of [dots, low, bg, fcv, mcanvas, ccanvas]) { try { if (c) { c.width = 0; c.height = 0; } } catch { /* none */ } }
   };
   window.addEventListener('pagehide', stopAll);
   window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
