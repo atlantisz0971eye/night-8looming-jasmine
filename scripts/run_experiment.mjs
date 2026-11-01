@@ -20,9 +20,6 @@ const WINDOWS = Number(arg('windows', 27000)), RATE = Number(arg('rate', 1.6)), 
 const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 const OUT = path.resolve(String(arg('out', path.join(root, 'data', 'runs', stamp))));
 const MODEL = arg('llm-model', null);
-// every run lives the same days: her clock starts at this date and moves ten seconds a window, so the light she senses does not depend on when or how fast it was run
-// (--clock real: the real time, as in the gallery, which makes runs started at different hours differ)
-const CLOCK = String(arg('clock', '2026-03-20T17:30:00Z'));
 
 if (!process.env.DEEPSEEK_API_KEY && !process.env.DEEPSEEK_BASE) { console.error('Set the key first, in this terminal:  export DEEPSEEK_API_KEY=...   (it is read from the environment, never printed)'); process.exit(1); }
 if (!fs.existsSync(path.join(here, 'vendor', 'node_modules'))) { console.error('Run first:  npm ci --prefix scripts/vendor --ignore-scripts'); process.exit(1); }
@@ -40,7 +37,7 @@ const stamp_ = () => new Date().toLocaleTimeString();
 console.log(`${stamp_()}  three minds, ${WINDOWS} windows each (${(WINDOWS / 8640).toFixed(1)} days of her time) at ${RATE} windows a second; files in ${path.relative(root, OUT)}/`);
 for (const r of runs) {
   const dir = path.join(OUT, r.name), log = fs.openSync(path.join(OUT, r.name + '.log'), 'a');
-  const args = [path.join(here, 'mind_daemon.mjs'), '--fresh', '--seed', r.seed, '--rate', RATE, '--llm', r.llm, '--max-windows', WINDOWS, '--dir', dir, '--port', r.port, ...(CLOCK === 'real' ? [] : ['--clock', CLOCK])];
+  const args = [path.join(here, 'mind_daemon.mjs'), '--fresh', '--seed', r.seed, '--rate', RATE, '--llm', r.llm, '--max-windows', WINDOWS, '--dir', dir, '--port', r.port];
   if (MODEL) args.push('--llm-model', MODEL);
   for (const k of ['sense', 'urgency', 'laws', 'parent']) if (arg(k, null) !== null) args.push('--' + k, arg(k, null));   // her sense of where food is, and hurrying (the daemon's defaults otherwise)
   const c = spawn(process.execPath, args, { stdio: ['ignore', log, log], env: process.env });

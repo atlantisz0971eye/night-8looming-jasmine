@@ -34,14 +34,11 @@ export const KINDS = {
 export const NO_KEY = ['s0_first', 's0_laws', 's0_rule', 's3_first', 's3_laws', 's3_rule'];
 export const ALL = [...NO_KEY, 's0_llm', 's0_tune', 's3_tune'];
 
-// Every run lives the same days, whenever it is run and however fast: her clock starts at CLOCK and moves ten seconds a window (the light she senses comes from it).
-// 'real' gives the real time, as in the gallery: then conditions run at different hours see different light, and a run at --rate 400 sees one hour for three days of hers.
-export const CLOCK = '2026-03-20T17:30:00Z';
-export function daemonArgs(cond, seed, { windows, rate, dir, port, model = null, clock = CLOCK }) {
+export function daemonArgs(cond, seed, { windows, rate, dir, port, model = null }) {
   const [setting, kind] = cond.split('_'), s = SETTINGS[setting], k = KINDS[kind];
   if (!s || !k) throw new Error('unknown condition ' + cond);
   return [path.join(here, 'mind_daemon.mjs'), '--fresh', '--seed', String(seed), '--rate', String(rate), '--max-windows', String(windows), '--dir', dir, '--port', String(port),
-    ...(k.args.includes('--llm') ? [] : ['--llm', 'off']), ...s, ...k.args, ...(model && k.key ? ['--llm-model', model] : []), ...(clock === 'real' ? [] : ['--clock', clock])];   // the daemon reads the first --llm it finds: never two
+    ...(k.args.includes('--llm') ? [] : ['--llm', 'off']), ...s, ...k.args, ...(model && k.key ? ['--llm-model', model] : [])];   // the daemon reads the first --llm it finds: never two
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -68,7 +65,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (fs.existsSync(path.join(dir, 'done.json'))) { skipped++; continue; }
       fs.mkdirSync(cdir, { recursive: true });
       const log = fs.openSync(path.join(cdir, 'seed' + j.seed + '.log'), 'w');
-      const c = spawn(process.execPath, daemonArgs(j.cond, j.seed, { windows: WINDOWS, rate: RATE, dir, port: 8800 + slot, model: arg('llm-model', null), clock: arg('clock', CLOCK) }), { stdio: ['ignore', log, log], env: process.env });
+      const c = spawn(process.execPath, daemonArgs(j.cond, j.seed, { windows: WINDOWS, rate: RATE, dir, port: 8800 + slot, model: arg('llm-model', null) }), { stdio: ['ignore', log, log], env: process.env });
       live.add(c);
       const code = await new Promise((res) => c.on('exit', res)); live.delete(c);
       if (code === 0) { fs.writeFileSync(path.join(dir, 'done.json'), JSON.stringify({ finished: new Date().toISOString(), windows: WINDOWS })); done++; } else failed++;
