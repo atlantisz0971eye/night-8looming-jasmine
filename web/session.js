@@ -120,16 +120,35 @@ export class Session {
     return this.mind.state.hunger > 0.4;
   }
 
-  // the food map is built once, from the list of articles the io knows about (when it has one), less what she has been told already
+  // The food map is built once, from the list of articles the io knows about (when it has one), less what she has been told already. Where that list does not reach (a place she has been put down in, or has
+  // walked to), the io may be asked what lies round her (io.foodAround: articles with coordinates, in the languages of the place): they join the map, each expected to have EST_FACTS facts, until she reads it.
   async initFood() {
-    if (this.food !== undefined) return;
+    if (this.food !== undefined) { await this.senseAround(); return; }
     this.food = null;
-    if ((!this.senseM && !this.rescueOn) || typeof this.io.foodIndex !== 'function') return;
-    try {
-      const f = new FoodMap(await this.io.foodIndex(), new Map([...this.articles].map(([k, a]) => [k, a.idx || 0])));
-      if (f.items.length) { this.map = f; this.food = this.senseM ? f : null; }   // the map is the world's; what she can tell of it is `food`
-    } catch (e) { this.note = 'food map unavailable: ' + e.message; }
+    if (!this.senseM && !this.rescueOn) return;
+    let rows = [];
+    if (typeof this.io.foodIndex === 'function') { try { rows = await this.io.foodIndex(); } catch (e) { this.note = 'food map unavailable: ' + e.message; } }
+    if (rows.length || typeof this.io.foodAround === 'function') {
+      const f = new FoodMap(rows, new Map([...this.articles].map(([k, a]) => [k, a.idx || 0])));
+      this.map = f; this.food = this.senseM ? f : null;   // the map is the world's; what she can tell of it is `food`
+    }
+    await this.senseAround();
   }
+  async senseAround() {
+    if (!this.map || typeof this.io.foodAround !== 'function' || this.busyAround) return;
+    const pos = this.walker.pos, r = Math.max(1500, this.senseM || 3000);
+    if (this.aroundAt && distanceM(pos.lat, pos.lon, this.aroundAt.lat, this.aroundAt.lon) < r * 0.4) return;   // looked here lately
+    this.aroundAt = { ...pos };
+    if (this.map.knows(pos, r * 0.3)) return;                                                                  // the map knows this ground: an article within 900 m
+    this.busyAround = true;
+    try {
+      const rows = await this.io.foodAround(pos, r);
+      this.map.addItems(rows, new Map([...this.articles].map(([k, a]) => [k, a.idx || 0])));
+    } catch (e) { this.note = 'could not ask what lies round her: ' + e.message; this.aroundAt = null; }
+    finally { this.busyAround = false; }
+  }
+  // the facts she has been told within r metres of a point (from articles she has read): what a count of the articles there must be reduced by
+  eatenNear(pos, r = 500) { let n = 0; for (const a of this.articles.values()) if (a.idx > 0 && distanceM(pos.lat, pos.lon, a.lat, a.lon) <= r) n += a.idx; return n; }
 
   // ---- the parent. Starving with nothing to eat for a while, she may be put down where there is food.
   needsRescue() { return this.rescueOn && Boolean(this.map) && this.starving >= this.rescueAfter && this.n - this.lastRescueAt >= this.rescueCooldown && this.moved() < this.rescueMax; }
@@ -279,7 +298,7 @@ export class Session {
       // what she is told: the next fact of the article she is standing at, one a window
       const art = this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // a place she has eaten dry does not hide a fresh one beside it
       let place = { clear: true }, label = ctx.name || 'street';
-      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.map) this.map.eat(art.name); }
+      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.map) this.map.eat(art.name, art); }
       const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t, { ...(this.food ? { expect: foodHere > 0 ? 1 : 0 } : {}), ambient: z.luminance_mean });   // with no map of food she expects what she was just given
       if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
       for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';

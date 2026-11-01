@@ -17,7 +17,7 @@ import { distanceM } from './heat.js';
 import { initJasmine } from './jasmine_ui.js';
 import { stateOf } from './agent.js';
 import { twinContext } from './twin.js';
-import { candidates as placeCands, nearestName } from './places.js';
+import { candidates as placeCands, nearestName, GAZETTEER } from './places.js';
 
 // The terminal page has every control; the exhibition page has almost none. A control that is not on the page is a detached stand-in (with the value the terminal would start with), so the one script serves both.
 const EXHIBITION = document.body.classList.contains('exhibition');   // the mode the page opened in; the page can be switched (setUI)
@@ -39,6 +39,8 @@ const ghosts = [], pulses = [];
 let foodRows = null;   // where there are facts still to be told (web/data/food_index.json), so that the mind in this page can feel where there is food, as the background mind does
 const io = {
   foodIndex: async () => { if (!foodRows) { const r = await fetch('data/food_index.json'); if (!r.ok) throw new Error('food index ' + r.status); foodRows = (await r.json()).map(([name, lat, lon, n]) => ({ name, lat, lon, n })); } return foodRows; },
+  // where there is something to learn round a point, in any country (api/around.js): for the places her list of articles does not reach
+  foodAround: async (pos, r = 3000) => { const x = await fetch(`/api/around?lat=${pos.lat.toFixed(4)}&lon=${pos.lon.toFixed(4)}&radius=${Math.round(r)}`); if (!x.ok) throw new Error('around ' + x.status); return (await x.json()).items || []; },
   pois: (pos, r = 400) => poisAround(pos.lon, pos.lat, r),
   knowledge: async (pos) => { const r = await fetch(`/api/knowledge?lat=${pos.lat.toFixed(4)}&lon=${pos.lon.toFixed(4)}&radius=300`); if (!r.ok) throw new Error('knowledge ' + r.status); return r.json(); },
 };
@@ -469,11 +471,36 @@ function setup() {
     fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
   } else startFlesh();
   jas = initJasmine(jasmineHost());
+  setTimeout(() => warmProbes(), 2500);
   drawers(); exhibitionKeys(); exhibitionDot(); setUI(document.body.classList.contains('terminal') ? 'terminal' : 'exhibition', true);
   schedule();
   requestAnimationFrame(frame);
   window.garden = { mapInfo() { if (!map || !glide.to) return null; const c = map.map.getCanvas(), q = map.map.project([glide.to.lon, glide.to.lat]); return { zoom: +map.map.getZoom().toFixed(2), x: Math.round(q.x), y: Math.round(q.y), w: c.clientWidth, h: c.clientHeight, mps: Math.round(mps) }; }, glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
 }
+// How much there is to learn at each place Jasmine may choose (api/probe.js: Wikipedia articles within 500 m, in the editions of the place's languages and English). Asked once a day for each place, kept in this
+// browser, and filled in quietly after the page has started; a question put before that waits a few seconds for what is missing.
+const PROBES_KEY = 'probes_v1', PROBE_TTL = 24 * 3600000;
+let probes = (() => { try { return JSON.parse(store.get(PROBES_KEY, '{}')) || {}; } catch { return {}; } })(), probing = null;
+const probeFresh = (id) => probes[id] && Date.now() - probes[id].at < PROBE_TTL;
+function warmProbes() {
+  if (probing) return probing;
+  const todo = GAZETTEER.filter((p) => !probeFresh(p.id));
+  if (!todo.length) return Promise.resolve();
+  probing = (async () => {
+    for (let i = 0; i < todo.length; i += 6) {
+      const chunk = todo.slice(i, i + 6);
+      try {
+        const r = await fetch('/api/probe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ radius: 500, points: chunk.map((p) => ({ id: p.id, lat: p.lat, lon: p.lon })) }) });
+        if (r.ok) for (const x of (await r.json()).results) if (x && x.id && Number.isFinite(x.count)) probes[x.id] = { count: x.count, counts: x.counts, langs: x.langs, at: Date.now() };
+      } catch { /* the next question tries again */ }
+      store.set(PROBES_KEY, JSON.stringify(probes));
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  })().finally(() => { probing = null; });
+  return probing;
+}
+async function probesNow() { if (GAZETTEER.some((p) => !probeFresh(p.id))) await Promise.race([warmProbes(), new Promise((r) => setTimeout(r, 12000))]); return probes; }
+
 // Jasmine's hands (web/jasmine_ui.js, web/agent.js): the places and numbers she is given, and the one thing that carries out a step.
 // Nothing here reaches Yasmine's body or mind: a step moves her, or sets the light, the rain, her pace, pauses her, or has her dream.
 let jas = null;
@@ -485,8 +512,8 @@ function jasmineHost() {
     code: () => store.get('code', ''), setCode: (v) => store.set('code', v),
     done: () => { if (window.matchMedia('(max-width: 760px)').matches) setTimeout(() => { if (!document.getElementById('info').hidden) document.getElementById('dot').click(); }, 3500); },   // on a phone the panel gets out of the way, so that the move is seen
     cands: async () => {
-      if (mode === 'remote') { try { const r = await fetch(remote.base + '/places', { signal: AbortSignal.timeout(4000) }); if (r.ok) return (await r.json()).places; } catch { /* the daemon is out of reach: no map of facts */ } return placeCands(null, hereNow()); }
-      return placeCands(local && local.map ? local.map : null, hereNow());
+      if (mode === 'remote') { try { const r = await fetch(remote.base + '/places', { signal: AbortSignal.timeout(6000) }); if (r.ok) return (await r.json()).places; } catch { /* the daemon is out of reach */ } return placeCands(null, hereNow(), [], { probes: await probesNow() }); }
+      return placeCands(local && local.map ? local.map : null, hereNow(), [], { probes: await probesNow(), eatenNear: (p) => (local ? local.eatenNear(p, 500) : 0) });
     },
     // everything Jasmine, her twin, is told of Yasmine (web/twin.js); the background mind builds the same from its own session (GET /twin)
     twin: async () => {

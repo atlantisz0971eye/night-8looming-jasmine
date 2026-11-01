@@ -26,18 +26,40 @@ export function rng(seed) {
 }
 
 // ---------- text -> vector, with no model: hashed words and letter triples, so similar texts land near each other ----------
+// Latin letters go the way they always went (so that every English number is the same as in the runs that were made). Any other script adds its own features:
+// scripts written without spaces (Han, kana, Thai, Khmer, Lao, Myanmar) and Korean by letter pairs, the rest (Cyrillic, Greek, Arabic, Hebrew, Devanagari...) by word and letter triples.
+// There is no model and no word list, so nothing here knows a language; a text in one script lands near texts that share its letters, and not near a text in another (no cross-lingual alignment).
 function fnv(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 export function normText(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+const NONLATIN = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
+const BIGRAM_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Khmer}\p{Script=Lao}\p{Script=Myanmar}]/u;
+// the runs of letters that are not Latin, lower-cased and composed: [] for any text in Latin letters
+export function otherScript(text) {
+  const out = []; for (const w of String(text).normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []) if (NONLATIN.test(w)) out.push(w);
+  return out;
+}
+// what two facts must differ in to be two facts (the first 160 letters), whatever the script
+export function dedupeKey(text) { const k = normText(text), o = otherScript(text); return (o.length ? k + '~' + o.join(' ') : k).slice(0, 160); }
 export function hashVector(text, dim = 32) {
   const v = new Float64Array(dim), t = normText(text);
-  if (!t) return v;
-  for (const w of t.split(' ')) {
+  for (const w of t ? t.split(' ') : []) {
     if (w.length < 3) continue;
     v[fnv('w' + w) % dim] += 1;
     for (let i = 0; i + 3 <= w.length; i++) v[fnv('t' + w.slice(i, i + 3)) % dim] += 0.35;
   }
+  for (const w of otherScript(text)) {
+    const chars = Array.from(w);
+    if (BIGRAM_SCRIPT.test(w)) {
+      if (chars.length === 1) v[fnv('u' + w) % dim] += 0.5;
+      for (let i = 0; i + 2 <= chars.length; i++) v[fnv('b' + chars[i] + chars[i + 1]) % dim] += 1;
+    } else if (chars.length >= 2) {
+      v[fnv('w' + w) % dim] += 1;
+      for (let i = 0; i + 3 <= chars.length; i++) v[fnv('t' + chars[i] + chars[i + 1] + chars[i + 2]) % dim] += 0.35;
+    }
+  }
   let n = 0; for (let i = 0; i < dim; i++) n += v[i] * v[i];
-  n = Math.sqrt(n) || 1; for (let i = 0; i < dim; i++) v[i] /= n;
+  if (!n) return v;
+  n = Math.sqrt(n); for (let i = 0; i < dim; i++) v[i] /= n;
   return v;
 }
 
@@ -192,7 +214,7 @@ export class Knowledge {
   add(place, facts, t = 0, source = 'told') {
     let gain = 0; const fresh = [];
     for (const f of facts || []) {
-      const key = normText(f).slice(0, 160); if (key.length < 12 || this.seen.has(key)) continue;
+      const key = dedupeKey(f); if (key.length < 12 || this.seen.has(key)) continue;
       this.seen.add(key);
       const item = { id: this.items.length + 1, place, text: f, t, source, vec: hashVector(f) };
       this.items.push(item); fresh.push(item);
@@ -458,7 +480,7 @@ export class Mind {
     const fin = (v, d) => (Number.isFinite(v) ? v : d);
     g.nodes = j.gng.nodes.map((n) => ({ ...n, w: Float64Array.from(n.w), v: n.v || { x: 0, y: 0 }, S: clamp(fin(n.S, 0.5), 0, 1), reinf: Math.max(0, Math.min(50, fin(n.reinf, 0))), heat: Math.max(0, Math.min(50, fin(n.heat, 0))), tag: clamp(fin(n.tag, 0), 0, 2), lastHit: j.count }));
     g.edges = new Map(j.gng.edges.map((e) => [GNG.key(e.a, e.b), e]));
-    for (const it of j.knowledge) { m.knowledge.seen.add(normText(it.text).slice(0, 160)); const item = { ...it, vec: hashVector(it.text) }; m.knowledge.items.push(item); if (!m.knowledge.byPlace.has(it.place)) m.knowledge.byPlace.set(it.place, []); m.knowledge.byPlace.get(it.place).push(item); }
+    for (const it of j.knowledge) { m.knowledge.seen.add(dedupeKey(it.text)); const item = { ...it, vec: hashVector(it.text) }; m.knowledge.items.push(item); if (!m.knowledge.byPlace.has(it.place)) m.knowledge.byPlace.set(it.place, []); m.knowledge.byPlace.get(it.place).push(item); }
     Object.assign(m.dynamics, j.dynamics);
     return m;
   }

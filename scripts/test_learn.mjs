@@ -1,6 +1,6 @@
 // Offline test of web/learn.js. Run: node scripts/test_learn.mjs
 import assert from 'assert';
-import { rng, hashVector, normText, Predictor, GNG, Knowledge, Dynamics, Mind as Adapting } from '../web/learn.js';
+import { rng, hashVector, normText, dedupeKey, otherScript, Predictor, GNG, Knowledge, Dynamics, Mind as Adapting } from '../web/learn.js';
 // the five laws before adaptation (hedonic) are tested without it; the adaptation has its own checks at the end
 class NewMind extends Adapting { constructor(o = {}) { super({ ...o, params: { hedonic: 0, ...(o.params || {}) } }); } }
 // the checks up to the one on what hunger does are of the first mind (learning progress as feeling, no hunger effects on recall): the new laws are switched off for them
@@ -16,6 +16,28 @@ assert(Math.abs(Math.sqrt(dot(v1, v1)) - 1) < 1e-9, 'unit length');
 assert(dot(v1, v2) > dot(v1, v3) + 0.2, 'similar texts are nearer: ' + dot(v1, v2).toFixed(2) + ' vs ' + dot(v1, v3).toFixed(2));
 assert.deepStrictEqual(Array.from(hashVector('same')), Array.from(hashVector('same')), 'deterministic');
 assert(hashVector('').every((x) => x === 0) && normText('  Café  Rocket! ') === 'cafe rocket');
+// the encoder is script-independent, and for Latin letters it is exactly what it was (every English number of the earlier runs stands)
+{
+  const fnv = (x) => { let h = 2166136261; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const oldHash = (text, dim = 32) => { const v = new Float64Array(dim), t = normText(text); if (!t) return v; for (const w of t.split(' ')) { if (w.length < 3) continue; v[fnv('w' + w) % dim] += 1; for (let i = 0; i + 3 <= w.length; i++) v[fnv('t' + w.slice(i, i + 3)) % dim] += 0.35; } let n = 0; for (let i = 0; i < dim; i++) n += v[i] * v[i]; n = Math.sqrt(n) || 1; for (let i = 0; i < dim; i++) v[i] /= n; return v; };
+  for (const t of ['A Grade II listed Victorian public house on Acton High Street', 'Café Rocket: crème brûlée, naïve façade, Zürich — Ångström', '', '  ', '12 34 5', 'Tokyo (東京) is the capital']) {
+    const o = oldHash(t.replace(/[^\u0000-\u024f\s\p{P}\p{N}\p{S}]/gu, ' ')), nw = hashVector(t.replace(/[^\u0000-\u024f\s\p{P}\p{N}\p{S}]/gu, ' '));
+    assert.deepStrictEqual(Array.from(nw), Array.from(o), 'Latin text is encoded as before: ' + t);
+  }
+  assert.deepStrictEqual(otherScript('A Grade II listed Victorian pub, Café, Zürich'), [], 'no other script in Latin text');
+  const norm = (v) => Math.abs(Array.from(v).reduce((s, x) => s + x * x, 0) - 1) < 1e-9;
+  const jp = hashVector('東京は日本の首都である。人口は約1400万人で、世界最大級の都市圏を形成している。'), jp2 = hashVector('東京は日本の首都であり、世界最大級の都市圏である。'), jp3 = hashVector('大阪は関西地方の中心都市で、食文化で知られている。');
+  const cos = (a, b) => Array.from(a).reduce((s, x, i) => s + x * b[i], 0);
+  assert(norm(jp) && norm(jp2), 'Japanese is encoded (it used to be all zeros)');
+  assert(cos(jp, jp2) > cos(jp, jp3), 'two sentences about the same city are nearer than one about another: ' + cos(jp, jp2).toFixed(2) + ' vs ' + cos(jp, jp3).toFixed(2));
+  for (const t of ['Москва — столица России и крупнейший город страны.', 'Η Αθήνα είναι η πρωτεύουσα της Ελλάδας και η μεγαλύτερη πόλη της.', 'القاهرة هي عاصمة مصر وأكبر مدنها.', '서울은 대한민국의 수도이자 최대 도시이다.', 'दिल्ली भारत की राजधानी है और एक बड़ा शहर है।', 'กรุงเทพมหานครเป็นเมืองหลวงของประเทศไทย', 'ירושלים היא עיר הבירה של ישראל']) assert(norm(hashVector(t)), 'encoded: ' + t);
+  { const ru = hashVector('Москва — столица России и крупнейший город страны.'), ru2 = hashVector('Москва является столицей России и крупнейшим городом страны.'), ru3 = hashVector('Санкт-Петербург основан Петром Первым на берегу Невы.'), en = hashVector('Moscow is the capital of Russia and the largest city of the country.');
+    assert(cos(ru, ru2) > cos(ru, ru3) && cos(ru, ru2) > cos(ru, en) + 0.2, 'within a script, a rewording is near; across scripts the same fact is no nearer than an unrelated one (no cross-lingual alignment): ' + [cos(ru, ru2), cos(ru, ru3), cos(ru, en)].map((x) => x.toFixed(2))); }
+  assert(Array.from(hashVector('Tokyo 東京 is the capital of Japan')).some((x) => x > 0) && !Array.from(hashVector('Tokyo is the capital of Japan')).every((x, i) => x === hashVector('Tokyo 東京 is the capital of Japan')[i]), 'a mixed text carries both');
+  assert(dedupeKey('東京は日本の首都である。') !== dedupeKey('大阪は関西地方の中心都市である。') && dedupeKey('東京は日本の首都である。') === dedupeKey('東京は日本の首都である。') && dedupeKey('Café Rocket!') === 'cafe rocket' && dedupeKey('東京は日本の首都である。').length >= 12, 'facts in another script are told apart (they used to all read as the same empty fact)');
+  const kn = new Knowledge(); kn.add('place', ['東京は日本の首都である。人口は約1400万人である。', '大阪は関西地方の中心都市で、食文化で知られている。'], 1, 'wikipedia');
+  assert(kn.items.length === 2, 'both Japanese facts are kept: ' + kn.items.length);
+}
 
 // ---- predictor learns a drifting signal
 const r = rng(3); const A = [[0.9, 0.1], [-0.1, 0.9]];

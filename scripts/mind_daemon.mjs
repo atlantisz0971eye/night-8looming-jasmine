@@ -63,6 +63,7 @@ const places = await import('../web/places.js');
 const twin = await import('../web/twin.js');
 const require = createRequire(import.meta.url);
 const knowledge = require('../api/knowledge.js');
+const wiki = require('../api/_wiki.js');
 
 // Facts. If a crawled file exists (node scripts/build_knowledge_cache.mjs) she is told from it and Wikipedia is never asked;
 // otherwise it is asked gently, each spot once, and the answers are kept for a day.
@@ -75,6 +76,8 @@ const kcache = new Map(); let lastLive = 0;
 const io = {
   // the list of articles and how many facts each has, for her sense of where food is
   foodIndex: async () => (klist || []).map((a) => ({ name: a.name, lat: a.lat, lon: a.lon, n: (a.facts || []).length })),
+  // where there is something to learn round a point, in the languages of the place: for ground her crawled list does not cover (Jasmine puts her down in Paris, in Cairo)
+  foodAround: async (pos, r = 3000) => (await wiki.around(pos.lat, pos.lon, r + 700)).items,
   pois: (pos, r = 400) => poisAround(pos.lon, pos.lat, r),
   knowledge: async (pos) => {
     // Inside the crawled area she is told from the file. Put down somewhere the file does not reach (Jasmine moves her to Paris, to Edinburgh), there is nothing in it for her,
@@ -86,7 +89,8 @@ const io = {
     }
     const k = Math.round(pos.lat * 1000) + ',' + Math.round(pos.lon * 1000), hit = kcache.get(k);
     if (hit && Date.now() - hit.at < 86400000) return hit.value;
-    const value = { places: await knowledge.articlesNear(Math.round(pos.lat * 1000) / 1000, Math.round(pos.lon * 1000) / 1000, 300) };
+    const rl = Math.round(pos.lat * 1000) / 1000, ro = Math.round(pos.lon * 1000) / 1000;
+    const value = { places: await knowledge.articlesNear(rl, ro, 300, await wiki.languagesFor(rl, ro)) };   // in the languages of the place, and English
     kcache.set(k, { at: Date.now(), value }); if (kcache.size > 400) kcache.delete(kcache.keys().next().value);
     return value;
   },
@@ -130,6 +134,20 @@ function appendRow(row) {
   if (!header || !fs.existsSync(ROWS)) { header = csv[0]; if (!fs.existsSync(ROWS)) fs.writeFileSync(ROWS, header + '\n'); }
   fs.appendFileSync(ROWS, csv[1] + '\n');
 }
+
+// How much there is to learn at each place Jasmine may choose (the same probe as the page's: Wikipedia articles within 500 m, in the editions of the place's languages and English), once a day each
+const probes = {}; let probing = null;
+const probeFresh = (id) => probes[id] && Date.now() - probes[id].at < 24 * 3600000;
+function warmProbes() {
+  if (probing) return probing;
+  const todo = places.GAZETTEER.filter((p) => !probeFresh(p.id));
+  if (!todo.length) return Promise.resolve();
+  probing = (async () => {
+    for (const p of todo) { try { const r = await wiki.probe(p.lat, p.lon, 500); if (r.count !== null && !r.failed.length) probes[p.id] = { count: r.count, counts: r.counts, langs: r.langs, at: Date.now() }; } catch { /* the next question tries again */ } await new Promise((x) => setTimeout(x, 400)); }
+  })().finally(() => { probing = null; });
+  return probing;
+}
+setTimeout(() => warmProbes(), 30000);
 
 // ---- the loop
 let timer = null, lastSent = 0; const clients = new Set();
@@ -236,7 +254,10 @@ const handle = async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/series') return send(res, 200, { stride: session.stride, cols: ['n', 'energy', 'strength', 'nodes', 'known', 'hunger', 'rumination', 'km_from_start', 'mood_P'], series: session.series, events: session.marks });
     if (req.method === 'GET' && url.pathname === '/twin') { const near = places.nearestName(session.walker.pos); return send(res, 200, twin.twinContext(session.snapshot(0), { near: near ? `${near.name}, ${near.km} km away` : '' })); }
-    if (req.method === 'GET' && url.pathname === '/places') return send(res, 200, { here: session.walker.pos, near: places.nearestName(session.walker.pos), places: places.candidates(session.map || null, session.walker.pos) });
+    if (req.method === 'GET' && url.pathname === '/places') {
+      if (places.GAZETTEER.some((p) => !probeFresh(p.id))) await Promise.race([warmProbes(), new Promise((r) => setTimeout(r, 5000))]);
+      return send(res, 200, { here: session.walker.pos, near: places.nearestName(session.walker.pos), places: places.candidates(session.map || null, session.walker.pos, [], { probes, eatenNear: (p) => session.eatenNear(p, 500) }) });
+    }
     if (req.method === 'GET' && url.pathname === '/reports') return send(res, 200, fs.existsSync(REPORTS) ? fs.readFileSync(REPORTS, 'utf8') : '', 'application/x-ndjson');
     if (req.method === 'GET' && url.pathname === '/rows.csv') return send(res, 200, fs.existsSync(ROWS) ? fs.readFileSync(ROWS, 'utf8') : '', 'text/csv');
     if (req.method === 'GET' && url.pathname === '/graph.json') {

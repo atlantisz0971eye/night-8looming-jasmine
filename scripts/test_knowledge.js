@@ -61,5 +61,23 @@ function call(q) {
   const near = knowledge.placesFromList(list, 51.5, -0.2, 300);
   assert(near.length >= 1 && near[0].name === 'The Rocket' && near[0].distance_m <= 300 && near.every((p) => p.source === 'wikipedia'), 'places are read back from the saved list by distance');
   assert(knowledge.placesFromList(list, 52.5, -0.2, 300).length === 0);
-  console.log('knowledge: all checks passed');
+  // sentences and the filter across scripts
+{
+  const K = require('../api/knowledge');
+  const ja = K.sentences('東京は日本の首都である。人口は約1400万人で、世界最大級の都市圏を形成している。短い。');
+  assert.deepStrictEqual(ja, ['東京は日本の首都である。', '人口は約1400万人で、世界最大級の都市圏を形成している。'], 'Japanese: split at 。, a short one (under 12 letters) is dropped');
+  const ru = K.sentences('Москва расположена на реке Москве в центре Восточно-Европейской равнины. Это крупнейший город страны с населением более двенадцати миллионов человек.');
+  assert.strictEqual(ru.length, 2, 'Russian: split at a full stop before a capital letter of its own script');
+  const en = K.sentences('A Grade II listed Victorian public house on Acton High Street. It was built in 1890 and is still a pub today. Short one.');
+  assert.strictEqual(en.length, 2, 'English as before');
+  assert(K.sentences('الإسكندرية مدينة ساحلية في مصر على البحر المتوسط. وهي ثاني أكبر مدينة في البلاد بعد القاهرة؟ نعم').length >= 1);
+  const off = (t, d, e) => K.offLimits(t, d, e);
+  assert(off('Acton Primary School', '') && off('St Mary\'s Hospital', '') && !off('Natural History Museum', 'museum') && !off('The Rocket', 'pub'), 'English as before');
+  assert(off('東京都立第一高等学校', '学校') && off('聖路加国際病院', '病院') && off('北京协和医院', '医院') && off('서울대학교병원', '병원'), 'Chinese, Japanese and Korean schools and hospitals are kept out');
+  assert(off('Hôpital Lariboisière', '') && off('École normale', '') && off('Школа № 57', '') && off('Krankenhaus Charité', '') && off('Escuela Oficial', '') && off('مستشفى القصر العيني', ''), 'French, Russian, German, Spanish, Arabic');
+  assert(!off('Musée du Louvre', 'musée de peinture et école') && !off('国立西洋美術館', '美術館') && !off('Pushkin Museum', 'музей'), 'a museum is a museum in any language');
+  assert(off('Sensō-ji', '', 'primary school in Tokyo') && !off('Sensō-ji', '', 'Buddhist temple in Tokyo'), 'what the title does not say, the English description Wikidata gives may');
+  assert(!off('Tokyo Skytree', 'tower') && !off('Эрмитаж', 'музей'), 'nothing else is lost');
+}
+console.log('knowledge: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

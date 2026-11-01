@@ -3,6 +3,7 @@
 // can tell how much there is to eat here and where the nearest good place is. Pure: the session feeds it and asks it.
 import { distanceM } from './heat.js';
 
+export const EST_FACTS = 4;   // an article has about 4 facts to tell (London: 4.3 over 11 places, from 2.2 to 7.3); an estimate until she has read it
 const CLAT = 0.005, CLON = 0.008;   // a grid cell is about 550 m
 const cellOf = (lat, lon) => Math.floor(lat / CLAT) + ',' + Math.floor(lon / CLON);
 
@@ -30,8 +31,33 @@ export class FoodMap {
     return sum;
   }
 
-  // one fact of this article has been told
-  eat(name) { const a = this.byName.get(name); if (a && a.rem > 0) a.rem--; }
+  // Articles found by asking the world where there is something to learn (api/around.js), for the places her list does not cover: [{ name, lat, lon, n }] with n the facts to expect
+  // (an estimate: EST_FACTS, since only reading an article says how many it has). Ones already known by name, or by place (within about 10 m: the same thing in another edition), are skipped. Returns how many were added.
+  addItems(rows, told = new Map()) {
+    let added = 0;
+    for (const a of rows || []) {
+      if (!a || !Number.isFinite(a.lat) || !Number.isFinite(a.lon) || this.byName.has(a.name)) continue;
+      const k = cellOf(a.lat, a.lon); let dup = false;
+      for (const b of this.grid.get(k) || []) if (Math.abs(b.lat - a.lat) < 1e-4 && Math.abs(b.lon - a.lon) < 1e-4) { dup = true; break; }
+      if (dup) continue;
+      const it = { name: a.name, lat: a.lat, lon: a.lon, rem: Math.max(0, (a.n > 0 ? a.n : EST_FACTS) - (told.get(a.name) || 0)), est: true };
+      this.items.push(it); this.byName.set(it.name, it); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(it); added++;
+    }
+    return added;
+  }
+  // is there any article (eaten or not) within r metres: whether this map knows the place at all
+  knows(pos, r) {
+    const dLat = r / 111200, dLon = r / (111200 * Math.max(0.2, Math.cos((pos.lat * Math.PI) / 180)));
+    for (let i = Math.floor((pos.lat - dLat) / CLAT); i <= Math.floor((pos.lat + dLat) / CLAT); i++) for (let j = Math.floor((pos.lon - dLon) / CLON); j <= Math.floor((pos.lon + dLon) / CLON); j++) for (const a of this.grid.get(i + ',' + j) || []) if (distanceM(pos.lat, pos.lon, a.lat, a.lon) <= r) return true;
+    return false;
+  }
+
+  // one fact of this article has been told (by its name; or, when it is told under another name, the article of the map at its place: an edition's title is not another's)
+  eat(name, at = null) {
+    let a = this.byName.get(name);
+    if (!a && at && Number.isFinite(at.lat) && Number.isFinite(at.lon)) for (const b of this.grid.get(cellOf(at.lat, at.lon)) || []) if (b.rem > 0 && Math.abs(b.lat - at.lat) < 2e-4 && Math.abs(b.lon - at.lon) < 2e-4) { a = b; break; }
+    if (a && a.rem > 0) a.rem--;
+  }
   total() { let s = 0; for (const a of this.items) s += a.rem; return s; }
 
   // The best place to go and eat: an article with food left, where there is plenty around it (within 500 m), counted for less the

@@ -1,8 +1,8 @@
 // Where Jasmine may put Yasmine down, and what the map of facts says about each place. Pure.
 // The gazetteer is a short list of named places (coordinates to the nearest few hundred metres): inner London, where the facts are; outer London and countryside, where
-// there are few; and a few cities abroad, where her map of facts says nothing (so that she cannot tell where there is food, and has what she is told as she walks).
-// For each place the code reads her map of food (web/food.js) and gives a number: how many facts are still to be told within 500 m. That number, and not the kind of place,
-// is what the agent is shown as "food": a suburb is not a desert unless the map says so, and she may still find articles there.
+// there are few; and cities abroad. The list is where Jasmine may be told to put her; any other place in the world she may put her down in too (the geocoder finds it).
+// For each place the code gives a number: how many facts are still to be told within 500 m, counted on her map of food where she has one, and otherwise estimated from the number of Wikipedia
+// articles there (api/probe.js). That number, and not the kind of place, is what the agent is shown as "food": a suburb is not a desert unless the number says so, and she may still find articles there.
 import { distanceM } from './heat.js';
 
 export const KINDS = { core: 'inner London', suburb: 'outer London', wild: 'countryside', city: 'a city abroad' };
@@ -41,19 +41,28 @@ export const GAZETTEER = [
   { id: 'kyoto', name: 'Kyoto', kind: 'city', lat: 35.0116, lon: 135.7681 },
 ];
 
-// 'rich', 'some', 'none' from the map of facts, 'unknown' when she has no map (a city abroad is outside the crawled area, whatever the number)
-export function foodLabel(left, kind) {
-  if (left == null || kind === 'city') return 'unknown';
+// 'rich', 'some', 'none' from the number of facts still to be told there, 'unknown' when there is no number
+export function foodLabel(left) {
+  if (left == null) return 'unknown';
   return left >= 30 ? 'rich' : left >= 3 ? 'some' : 'none';
 }
 
-// the places for the agent to choose among, each with how far it is and what the map of facts says: [{ id, name, kind, lat, lon, km, facts_within_500m, food }]
-// food: a FoodMap (web/food.js) or null; here: { lat, lon } where she stands now
-export function candidates(food, here, extra = []) {
-  const out = [];
+// An article has about this many facts to tell (London: 4.3 over eleven places, from 2.2 to 7.3). It turns a count of articles (api/probe.js) into an estimate of facts.
+export const FACTS_PER_ARTICLE = 4.3;
+
+// the places for the agent to choose among, each with how far it is and how much there is still to learn there: [{ id, name, kind, lat, lon, km, facts_within_500m, articles_within_500m, basis, food }]
+//   basis 'map': counted on her map of food (web/food.js: her list of articles, or articles found round her), less what she has been told;
+//   basis 'estimate': the Wikipedia articles within 500 m (a probe, in the editions of the place's languages) times FACTS_PER_ARTICLE, less the facts she has been told within 500 m (eatenNear);
+//   basis 'none': nothing is known.
+// food: a FoodMap or null; here: { lat, lon } where she stands now; opts.probes: { [id]: { count, counts, langs } }; opts.eatenNear(place): facts she has been told near a place
+export function candidates(food, here, extra = [], opts = {}) {
+  const out = [], probes = opts.probes || {};
   for (const p of [...GAZETTEER, ...extra]) {
-    const left = food ? food.left(p, 500) : null, km = Math.round(distanceM(here.lat, here.lon, p.lat, p.lon) / 100) / 10;
-    out.push({ id: p.id, name: p.name, kind: p.kind, lat: p.lat, lon: p.lon, km, facts_within_500m: left, food: foodLabel(left, p.kind) });
+    const km = Math.round(distanceM(here.lat, here.lon, p.lat, p.lon) / 100) / 10, pr = probes[p.id] && Number.isFinite(probes[p.id].count) ? probes[p.id] : null;
+    let left = null, basis = 'none';
+    if (food && food.knows(p, 500)) { left = food.left(p, 500); basis = 'map'; }
+    else if (pr) { left = Math.max(0, Math.round(pr.count * FACTS_PER_ARTICLE - (opts.eatenNear ? opts.eatenNear(p) : 0))); basis = 'estimate'; }
+    out.push({ id: p.id, name: p.name, kind: p.kind, lat: p.lat, lon: p.lon, km, facts_within_500m: left, articles_within_500m: pr ? pr.count : null, editions: pr ? pr.counts : null, basis, food: foodLabel(left) });
   }
   return out;
 }
@@ -65,12 +74,14 @@ export function nearestName(here, extra = []) {
   return best ? { name: best.name, km: Math.round(best.d / 100) / 10 } : null;
 }
 
-// "feed her": the place with the most to eat, the nearer the better (a place counts for less the further it is); never the place she is at
+// "feed her": the nearest place with plenty, and among the poorer ones the one with most; never the place she is at. A place counts for no more than FEED_CAP facts (beyond that it is plenty),
+// and for less the further it is, so that a city on the other side of the world is not chosen for a few hundred facts more.
+export const FEED_CAP = 400;
 export function pickFeed(cands) {
   let top = null;
   for (const c of cands) {
     if (c.km < 1 || !(c.facts_within_500m > 0) || c.food === 'unknown') continue;
-    const v = c.facts_within_500m / (1 + c.km / 15);
+    const v = Math.min(c.facts_within_500m, FEED_CAP) / (1 + c.km / 15);
     if (!top || v > top.v) top = { v, c };
   }
   return top ? top.c : null;

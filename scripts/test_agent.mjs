@@ -2,7 +2,7 @@
 // moving Yasmine (and that nothing of her body or mind moves with her), and the endpoint against a stand-in for DeepSeek. No network, no keys. Run: node scripts/test_agent.mjs
 import assert from 'assert';
 import { createRequire } from 'module';
-import { GAZETTEER, candidates, nearestName, pickFeed, pickStarve, findCandidate, foodLabel } from '../web/places.js';
+import { GAZETTEER, candidates, nearestName, pickFeed, pickStarve, findCandidate, foodLabel, FACTS_PER_ARTICLE } from '../web/places.js';
 import { FoodMap } from '../web/food.js';
 import { plan, describe, stateOf, askJasmine } from '../web/agent.js';
 import { Session } from '../web/session.js';
@@ -26,18 +26,25 @@ const index = [];
 for (let i = 0; i < 12; i++) index.push({ name: 'Soho article ' + i, lat: by('soho').lat + i * 0.0003, lon: by('soho').lon, n: 5 });
 for (let i = 0; i < 3; i++) index.push({ name: 'Kew article ' + i, lat: by('kew').lat + i * 0.0003, lon: by('kew').lon, n: 2 });
 const food = new FoodMap(index);
-const cands = candidates(food, HERE);
+// what a probe of the world (api/probe.js) says: Wikipedia articles within 500 m, here as it would be
+const probes = { uxbridge: { count: 0 }, harrow: { count: 3 }, dartmoor: { count: 0 }, rannoch_moor: { count: 0 }, paris: { count: 364, counts: { fr: 364, en: 83 } }, tokyo: { count: 48 }, kyoto: { count: 30 }, camden: { count: 46 } };
+const cands = candidates(food, HERE, [], { probes, eatenNear: (p) => (p.id === 'paris' ? 100 : 0) });
 const c = (id) => cands.find((x) => x.id === id);
-assert(c('soho').facts_within_500m === 60 && c('soho').food === 'rich', 'Soho is rich: 12 articles of 5 facts');
-assert(c('kew').facts_within_500m === 6 && c('kew').food === 'some', 'Kew has a little');
-assert(c('uxbridge').facts_within_500m === 0 && c('uxbridge').food === 'none', 'outer London has nothing in the index');
-assert(c('paris').food === 'unknown', 'a city abroad is outside her map, whatever the number says');
-assert(candidates(null, HERE).every((x) => x.facts_within_500m === null && x.food === 'unknown'), 'with no map, nothing is known');
-assert(foodLabel(30, 'core') === 'rich' && foodLabel(3, 'core') === 'some' && foodLabel(2, 'core') === 'none' && foodLabel(100, 'city') === 'unknown' && foodLabel(null, 'core') === 'unknown');
+assert(c('soho').facts_within_500m === 60 && c('soho').food === 'rich' && c('soho').basis === 'map', 'Soho is rich on her map: 12 articles of 5 facts');
+assert(c('kew').facts_within_500m === 6 && c('kew').food === 'some' && c('kew').basis === 'map', 'Kew has a little');
+assert(c('uxbridge').facts_within_500m === 0 && c('uxbridge').food === 'none' && c('uxbridge').basis === 'estimate' && c('uxbridge').articles_within_500m === 0, 'outer London: no article within 500 m, so nothing to learn');
+assert(c('paris').basis === 'estimate' && c('paris').facts_within_500m === Math.round(364 * FACTS_PER_ARTICLE - 100) && c('paris').food === 'rich' && c('paris').editions.fr === 364, 'a city abroad is estimated from its articles, less what she has been told there: ' + c('paris').facts_within_500m);
+assert(c('camden').basis === 'estimate' && c('camden').facts_within_500m === Math.round(46 * FACTS_PER_ARTICLE), 'a place her map does not know is estimated, the same way');
+assert(c('berlin').basis === 'none' && c('berlin').food === 'unknown' && c('berlin').facts_within_500m === null, 'a place nothing is known of stays unknown');
+assert(candidates(null, HERE).every((x) => x.facts_within_500m === null && x.food === 'unknown' && x.basis === 'none'), 'with no map and no probe, nothing is known');
+assert(foodLabel(30) === 'rich' && foodLabel(3) === 'some' && foodLabel(2) === 'none' && foodLabel(null) === 'unknown' && FACTS_PER_ARTICLE > 3 && FACTS_PER_ARTICLE < 6);
 assert(nearestName(HERE).name === 'Kew' || nearestName(HERE).km < 15, 'the nearest named place is named');
+assert(candidates(food, HERE, [], { probes: { soho: { count: 1000 } } }).find((x) => x.id === 'soho').facts_within_500m === 60, 'where her map knows a place, it is the map that counts, not the estimate');
 
 // ---- feed and starve are decided by the code
-assert(pickFeed(cands).id === 'soho', 'feed: the richest place, not the model\'s pick');
+assert(pickFeed(cands.filter((x) => x.id !== 'camden')).id === 'soho' && pickFeed(cands).id === 'camden', 'feed: the place with most (near enough), by the numbers, estimated or counted, not the model\'s pick');
+assert(pickFeed([{ id: 'a', km: 8, facts_within_500m: 1244, food: 'rich' }, { id: 'b', km: 340, facts_within_500m: 1565, food: 'rich' }]).id === 'a', 'feed: a city far away is not chosen for a few hundred facts more');
+assert(pickFeed([{ id: 'a', km: 8, facts_within_500m: 20, food: 'some' }, { id: 'b', km: 9, facts_within_500m: 600, food: 'rich' }]).id === 'b', 'feed: but plenty beats a little when they are as near');
 assert(pickFeed(cands.map((x) => ({ ...x, km: 0.2 }))) === null, 'feed: never the place she is at');
 assert(pickFeed(candidates(null, HERE)) === null, 'feed: with no map there is no way to know');
 const st = pickStarve(cands);
@@ -75,7 +82,8 @@ assert.deepStrictEqual(p1.steps.map((s) => s.kind), ['move', 'light', 'pause'], 
 assert(p1.steps[0].dest.name === 'Camden Town' && Math.abs(p1.steps[0].dest.lat - by('camden').lat) < 1e-9, 'the coordinates are the page\'s, not the model\'s');
 assert(p1.notes.length === 2 && p1.notes[0].includes('not something Jasmine can do') && p1.notes[1].includes('more than three'), 'and the page says what it left out: ' + p1.notes);
 assert(plan([{ do: 'set_energy' }], cands).notes[0].includes('not something Jasmine can do'));
-const pf = plan([{ do: 'feed' }], cands); assert(pf.steps[0].dest.name === 'Soho' && /60 facts still to be told/.test(pf.steps[0].why), 'feed goes where the numbers say, and says what they say');
+const pf = plan([{ do: 'feed' }], cands.filter((x) => x.id !== 'camden')); assert(pf.steps[0].dest.name === 'Soho' && /60 facts still to be told/.test(pf.steps[0].why), 'feed goes where the numbers say, and says what they say');
+const pfe = plan([{ do: 'feed' }], cands); assert(pfe.steps[0].dest.name === 'Camden Town' && /about 198 facts still to be told within 500 m \(estimated from 46 Wikipedia articles/.test(pfe.steps[0].why), 'an estimate says it is one: ' + pfe.steps[0].why);
 const ps = plan([{ do: 'starve' }], cands); assert(ps.steps[0].kind === 'move' && ['wild', 'suburb'].includes(GAZETTEER.find((g) => g.name === ps.steps[0].dest.name).kind), 'starve puts her where the map says there is nothing');
 assert(plan([{ do: 'feed' }], candidates(null, HERE)).steps.length === 0 && plan([{ do: 'feed' }], candidates(null, HERE)).notes.length === 1, 'with no map, feed says it cannot');
 assert.deepStrictEqual(plan([{ do: 'move', name: 'Lisbon', lat: 38.72, lon: -9.14 }], []).steps[0].dest, { lat: 38.72, lon: -9.14, name: 'Lisbon' }, 'a place the geocoder found');

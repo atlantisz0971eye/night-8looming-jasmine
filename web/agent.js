@@ -14,7 +14,7 @@ export function stateOf(v, extra = {}) {
 }
 
 export async function askJasmine({ utterance, state, cands, history = [], twin = null, code = '', fetcher = (typeof fetch === 'function' ? fetch : null), url = '/api/jasmine' }) {
-  const candidates = cands.map((c) => ({ id: c.id, name: c.name, kind: c.kind, km: c.km, food: c.food, facts_within_500m: c.facts_within_500m }));
+  const candidates = cands.map((c) => ({ id: c.id, name: c.name, kind: c.kind, km: c.km, food: c.food, facts_within_500m: c.facts_within_500m, articles_within_500m: c.articles_within_500m ?? null, basis: c.basis || '' }));
   let r;
   try { r = await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ants-code': code }, body: JSON.stringify({ utterance, state, candidates, history: history.slice(-8), twin }) }); }
   catch (e) { return { ok: false, status: 0, error: 'could not reach Jasmine: ' + (e.message || e) }; }
@@ -23,7 +23,9 @@ export async function askJasmine({ utterance, state, cands, history = [], twin =
   return { ok: true, say: String(j.say || ''), actions: Array.isArray(j.actions) ? j.actions : [], dropped: Array.isArray(j.dropped) ? j.dropped : [] };
 }
 
-export const foodWords = (c) => (c.facts_within_500m == null ? 'her map of facts does not reach there' : c.food === 'unknown' ? 'her map of facts says nothing about it' : c.facts_within_500m + ' facts still to be told within 500 m');
+export const foodWords = (c) => (c.facts_within_500m == null ? 'nothing is known of how much there is to learn there'
+  : c.basis === 'estimate' ? `about ${c.facts_within_500m} facts still to be told within 500 m (estimated from ${c.articles_within_500m} Wikipedia articles there)`
+  : `${c.facts_within_500m} facts still to be told within 500 m`);
 
 // actions -> { steps, notes }. step: { kind: 'move', dest: { lat, lon, name }, why } | { kind: 'light'|'rain'|'pace', value } | { kind: 'pause'|'resume'|'dream' }. cands: the places she was given.
 export function plan(actions, cands) {

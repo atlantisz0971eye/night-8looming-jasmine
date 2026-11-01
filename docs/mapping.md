@@ -333,7 +333,7 @@ Counts: 14 homologous, 21 functional analogues, 16 artistic. Of the 51, 35 are t
 - **In Yasmine:** the food map and her sense (how far she can tell where facts are left)
 - **In real training:** how much of the dataset the sampler can see
 - **The same:** what can be chosen depends on what is visible
-- **Not the same:** geographical
+- **Not the same:** geographical; in the area her list of articles covers (central London, counted exactly) the map holds the real number of facts of each article; anywhere else it is filled in by asking Wikipedia what lies round her (articles in the languages of the place and English), each article then expected to have 4 facts until she reads it (London averages 4.3, from 2.2 to 7.3 by neighbourhood), so what she smells there is the density of articles, not of facts
 - **Evidence:** proposal
 - **Tested:** code, test_food.mjs
 - **Read in rows.csv:** `food_here`, `food_near`
