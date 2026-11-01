@@ -65,6 +65,8 @@ body.garden .jlive::before { content: '● '; }
 .faceview .face { width: 100%; height: 100%; max-width: none; margin: 0; aspect-ratio: auto; border: 0; object-fit: contain; display: block; }
 body.garden .mbtn { all: unset; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; color: var(--smoke); font-size: 0.8rem; flex: none; }
 body.garden .mbtn:hover { color: var(--neon); }
+/* on a touch screen a 30 px button is hard to hit: the area that takes the touch is 44 px tall (and a little wider), the button drawn the same */
+@media (pointer: coarse) { body.garden .mbtn { position: relative; } body.garden .mbtn::after { content: ''; position: absolute; inset: -7px -4px; } }
 body.garden .mlock[aria-pressed="true"] { color: var(--neon); }
 .mlock .open { display: block; } .mlock .shut { display: none; }
 .mlock[aria-pressed="true"] .open { display: none; } .mlock[aria-pressed="true"] .shut { display: block; }

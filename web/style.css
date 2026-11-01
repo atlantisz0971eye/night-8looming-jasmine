@@ -83,6 +83,8 @@ button.alt { background: var(--black); color: var(--neon); border-color: var(--n
 button:active:not(:disabled) { transform: translate(4px, 4px); box-shadow: 2px 2px 0 var(--neon); }
 button:disabled { background: #1a1d1b; color: #5b615a; box-shadow: 4px 4px 0 #2a2e2b; border-color: #3a3f3b; text-shadow: none; cursor: default; }
 button.small { font: bold 0.85rem var(--mono); padding: 6px 10px; box-shadow: 4px 4px 0 var(--red); background: var(--black); color: var(--cream); letter-spacing: 0; text-transform: none; text-shadow: none; border-width: 3px; }
+/* on a touch screen the area that takes a touch reaches 4 px past the border, filling the gap to the next button (about 42 px tall); the button is drawn as before */
+@media (pointer: coarse) { button.small { position: relative; } button.small::after { content: ''; position: absolute; inset: calc(-4px - var(--b, 3px)); } }
 
 /* the settings drawer */
 .panel { position: fixed; inset: 0; z-index: 8; background: rgba(5,6,6,.97); overflow: auto; }
