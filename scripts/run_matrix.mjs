@@ -23,7 +23,9 @@ const flag = (k) => process.argv.includes('--' + k);
 
 export const SETTINGS = { s0: ['--sense', '0', '--urgency', '0'], s3: ['--sense', '3000', '--urgency', '1'] };
 export const KINDS = {
-  first: { args: ['--laws', 'foodAffect=0,entropyRecall=0,buff=0,frustration=0,arousalMemory=0'], key: false },
+  first: { args: ['--laws', 'foodAffect=0,entropyRecall=0,buff=0,frustration=0,arousalMemory=0,hedonic=0,curiosity=0'], key: false },
+  hed: { args: ['--laws', 'hedonic=1'], key: false },   // the new mind with adaptation
+  hedcur: { args: ['--laws', 'hedonic=1,curiosity=1'], key: false },   // with adaptation and curiosity
   laws: { args: [], key: false },
   rule: { args: ['--parent', 'rule'], key: false },
   llm: { args: ['--parent', 'llm'], key: true },

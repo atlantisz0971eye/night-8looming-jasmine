@@ -49,7 +49,7 @@ fs.rmSync(dir, { recursive: true });
 
 // ---- starting a run
 const a = daemonArgs('s0_first', 9, { windows: 100, rate: 400, dir: '/x', port: 8800 });
-assert(a.includes('--sense') && a[a.indexOf('--sense') + 1] === '0' && a[a.indexOf('--laws') + 1] === 'foodAffect=0,entropyRecall=0,buff=0,frustration=0,arousalMemory=0' && a[a.indexOf('--seed') + 1] === '9' && a[a.indexOf('--llm') + 1] === 'off', 'the first mind with no sense of food');
+assert(a.includes('--sense') && a[a.indexOf('--sense') + 1] === '0' && a[a.indexOf('--laws') + 1] === 'foodAffect=0,entropyRecall=0,buff=0,frustration=0,arousalMemory=0,hedonic=0,curiosity=0' && a[a.indexOf('--seed') + 1] === '9' && a[a.indexOf('--llm') + 1] === 'off', 'the first mind with no sense of food');
 const b = daemonArgs('s3_llm', 9, { windows: 100, rate: 400, dir: '/x', port: 8801, model: 'm' });
 assert(b[b.indexOf('--sense') + 1] === '3000' && b[b.indexOf('--parent') + 1] === 'llm' && b[b.indexOf('--llm-model') + 1] === 'm', 'a DeepSeek parent with the sense of food');
 for (const c of ALL) { const x = daemonArgs(c, 1, { windows: 1, rate: 1, dir: 'd', port: 1 }); assert(x.filter((t) => t === '--llm').length === 1, c + ': exactly one --llm (the daemon reads the first it finds)'); }

@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/.."
 rm -rf deploy/web deploy/api deploy/data
 mkdir -p deploy/web deploy/api
-cp web/index.html web/garden.html web/style.css web/garden.css web/*.js deploy/web/
+cp web/index.html web/garden.html web/exhibition.html web/terminal.html web/style.css web/garden.css web/*.js deploy/web/
 mkdir -p deploy/web/embed && cp web/embed/body-embed.js deploy/web/embed/   # the flesh over the Quiet Garden (npm run build:embed in app/ first); the page works without it
 cp api/*.js deploy/api/
 cat > deploy/vercel.json <<'JSON'

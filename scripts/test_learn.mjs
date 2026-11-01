@@ -1,6 +1,8 @@
 // Offline test of web/learn.js. Run: node scripts/test_learn.mjs
 import assert from 'assert';
-import { rng, hashVector, normText, Predictor, GNG, Knowledge, Dynamics, Mind as NewMind } from '../web/learn.js';
+import { rng, hashVector, normText, Predictor, GNG, Knowledge, Dynamics, Mind as Adapting } from '../web/learn.js';
+// the five laws before adaptation (hedonic) are tested without it; the adaptation has its own checks at the end
+class NewMind extends Adapting { constructor(o = {}) { super({ ...o, params: { hedonic: 0, ...(o.params || {}) } }); } }
 // the checks up to the one on what hunger does are of the first mind (learning progress as feeling, no hunger effects on recall): the new laws are switched off for them
 const FIRST = { foodAffect: 0, entropyRecall: 0, buff: 0, frustration: 0, arousalMemory: 0 };
 class Mind extends NewMind { constructor(o = {}) { super({ ...o, params: { ...FIRST, ...(o.params || {}) } }); } }
@@ -222,5 +224,34 @@ const fixed = Mind.fromJSON(old); assert(fixed.gng.nodes.every((n) => n.S >= 0 &
   assert(bright.P > dark.P + 0.3 && Math.abs(bright.P - none.P - 0.25) < 1e-3, 'a room brighter than usual lifts the pleasure, a darker one lowers it, by at most ambientGain: ' + bright.P + ' ' + dark.P);
   assert(mk(0).appraise(0, 0, 0.2, 3).P === mk(0).appraise(0, 0, 0.2, -3).P, 'and with the law off the light does nothing');
   assert(Number.isFinite(mk(1).appraise(0, 0, 0.2, NaN).P) && Number.isFinite(mk(1).appraise(0, 0, 0.2).P), 'not a number, or no word of the light, is nothing');
+}
+// ---- adaptation: the pleasure of the moment against the level she has grown used to (hedonic)
+{
+  const mk = (par = {}) => { const m = new Adapting({ seed: 51, params: { hedonic: 1, ...par } }); m.energy = 0.1; return m; };
+  const off = mk({ hedonic: 0 }), on = mk();
+  let lo = 0, ln = 0; for (let i = 0; i < 1500; i++) { lo = off.appraise(0, 0, off.hungerNow()); ln = on.appraise(0, 0, on.hungerNow()); }
+  assert(lo.P_raw === lo.P && ln.P_raw === lo.P_raw, 'with the law off the felt pleasure is the raw one: ' + lo.P);
+  assert(ln.P > lo.P + 0.3 && ln.P < 0, 'a famine of an hour and more is felt less and less, though not forgotten: raw ' + lo.P + ' felt ' + ln.P);
+  assert(on.aff.base < -0.5, 'the level she is used to follows it down: ' + on.aff.base);
+  // after the famine, food she did not expect is a greater joy than it is to one who was never starved
+  const fed = new Adapting({ seed: 52, params: { hedonic: 1 } }); fed.energy = 0.1; const fresh = new Adapting({ seed: 52, params: { hedonic: 1 } }); fresh.energy = 0.1;
+  for (let i = 0; i < 1500; i++) fed.appraise(0, 0, fed.hungerNow());
+  const jf = fed.appraise(0.8, 0, fed.hungerNow()), jn = fresh.appraise(0.8, 0, fresh.hungerNow());
+  assert(jf.P >= jn.P, 'the same meal after a famine is felt at least as high: ' + jf.P + ' vs ' + jn.P);
+  // and a long plenty makes a missed meal a loss that stands out
+  const plenty = mk(); plenty.energy = 0.9; for (let i = 0; i < 1500; i++) plenty.appraise(0.8, 1, 0);
+  const miss = plenty.appraise(0, 1, 0), miss0 = mk(); miss0.energy = 0.9; const m0 = miss0.appraise(0, 1, 0);
+  assert(miss.P < m0.P - 0.1, 'after a long plenty a missed meal hurts more: ' + miss.P + ' vs ' + m0.P);
+  // it survives a save
+  const rl = Adapting.fromJSON(JSON.parse(JSON.stringify(on.toJSON()))); assert(Math.abs(rl.aff.base - on.aff.base) < 1e-9, 'the level she is used to survives a save');
+  assert(Number.isFinite(on.appraise(0, 0, 1).P), 'and it stays a number');
+}
+// ---- curiosity: learning itself pleases, a plateau bores
+{
+  const mk = (par) => { const m = new Adapting({ seed: 53, params: { hedonic: 0, curiosity: 1, ...par } }); m.energy = 0.9; return m; };
+  const on = mk({}), off = mk({ curiosity: 0 });
+  const up = on.appraise(0, 0, 0, 0, 0.8).P - off.appraise(0, 0, 0, 0, 0.8).P, dn = mk({}).appraise(0, 0, 0, 0, -0.8).P - mk({ curiosity: 0 }).appraise(0, 0, 0, 0, -0.8).P;
+  assert(Math.abs(up - 0.4) < 2e-3 && Math.abs(dn + 0.4) < 2e-3, 'fast learning lifts what she feels by curGain x the progress, going backwards lowers it: ' + up + ' ' + dn);
+  assert(mk({}).appraise(0, 0, 0).P === mk({ curiosity: 0 }).appraise(0, 0, 0).P && Number.isFinite(mk({}).appraise(0, 0, 0, 0, NaN).P), 'with no word of progress it does nothing, and not a number is nothing');
 }
 console.log('learn: all checks passed');

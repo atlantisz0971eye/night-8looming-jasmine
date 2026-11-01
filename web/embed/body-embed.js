@@ -35380,24 +35380,27 @@ function bb() {
 }
 // src/scene/Background.jsx
 function xb() {
-	let e = G_((e) => e.scene), t = G_((e) => e.size), n = (0, y.useRef)(-1), r = (0, y.useMemo)(() => document.createElement("canvas"), []), i = tb.background || r, a = (0, y.useMemo)(() => {
+	let e = G_((e) => e.scene), t = G_((e) => e.size), n = (0, y.useRef)(-1), r = (0, y.useMemo)(() => document.createElement("canvas"), []), i = tb.background || r, a = (0, y.useRef)(null), o = (0, y.useRef)(""), s = () => {
 		let e = new xs(i);
 		return e.colorSpace = Ct, e.minFilter = M, e.generateMipmaps = !1, e;
-	}, [i]);
-	return (0, y.useEffect)(() => (e.background = a, e.backgroundIntensity = .75, () => {
-		e.background = null;
-	}), [e, a]), K_((e) => {
-		let o = e.clock.elapsedTime;
-		if (o - n.current < .04) return;
-		if (n.current = o, tb.background) {
-			i.width > 0 && (a.needsUpdate = !0);
+	}, c = () => {
+		a.current && a.current.dispose(), a.current = s(), e.background = a.current, e.backgroundIntensity = .75, o.current = i.width + "x" + i.height;
+	};
+	return (0, y.useEffect)(() => (c(), () => {
+		a.current && a.current.dispose(), a.current = null, e.background = null;
+	}), [e, i]), K_((e) => {
+		if (!a.current) return;
+		let s = e.clock.elapsedTime;
+		if (s - n.current < .04) return;
+		if (n.current = s, tb.background) {
+			i.width > 0 && (o.current !== i.width + "x" + i.height && c(), a.current.needsUpdate = !0);
 			return;
 		}
-		let s = tb.getView && tb.getView();
-		if (!s || !s.nodes.length) return;
-		let c = 1280, l = Math.max(200, Math.round(c / (t.width / t.height)));
-		(r.width !== c || r.height !== l) && (r.width = c, r.height = l), Uy(r.getContext("2d"), c, l, {
-			nodes: s.nodes.map((e) => ({
+		let l = tb.getView && tb.getView();
+		if (!l || !l.nodes.length) return;
+		let u = 1280, d = Math.max(200, Math.round(u / (t.width / t.height)));
+		(r.width !== u || r.height !== d) && (r.width = u, r.height = d), Uy(r.getContext("2d"), u, d, {
+			nodes: l.nodes.map((e) => ({
 				id: e.id,
 				x: e.pos.x,
 				y: e.pos.y,
@@ -35406,13 +35409,13 @@ function xb() {
 				heat: e.heat,
 				w: e.w
 			})),
-			edges: s.edges,
-			maxAge: s.maxAge || 40,
-			winner: s.winner
+			edges: l.edges,
+			maxAge: l.maxAge || 40,
+			winner: l.winner
 		}, {
 			pitch: 9,
-			time: o
-		}), a.needsUpdate = !0;
+			time: s
+		}), o.current !== r.width + "x" + r.height && c(), a.current.needsUpdate = !0;
 	}), null;
 }
 // src/scene/LiveBody.jsx
@@ -41869,7 +41872,7 @@ function aN(e, t = 20) {
 	let n = setInterval(async () => {
 		try {
 			let t = await (await fetch(e + "/orient")).json(), n = tb.orient;
-			t && Number.isFinite(t.alpha) && Date.now() - t.at < 3e3 ? (n.alpha = t.alpha, n.beta = t.beta, n.gamma = t.gamma, n.at = performance.now(), n.active = !0, n.status = "phone connected") : n.active && performance.now() - n.at > 3e3 && (n.active = !1, n.a0 = null, n.status = "phone idle");
+			t && t.seq !== void 0 && n.seq !== t.seq && (n.seq !== void 0 && (n.a0 = null), n.seq = t.seq), t && Number.isFinite(t.alpha) && Date.now() - t.at < 3e3 ? (n.alpha = t.alpha, n.beta = t.beta, n.gamma = t.gamma, n.at = performance.now(), n.active = !0, n.status = "phone connected") : n.active && performance.now() - n.at > 3e3 && (n.active = !1, n.a0 = null, n.status = "phone idle");
 		} catch {}
 	}, 1e3 / t);
 	return () => clearInterval(n);

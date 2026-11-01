@@ -14,7 +14,10 @@ import { faceParams, drawFace, FACE_W, FACE_H } from './face.js';
 import { drawCurve, pointAt, describePoint, timeLabel } from './curve.js';
 import { DIALS } from './supervisor.js';
 
-const $ = (id) => document.getElementById(id);
+// The terminal page has every control; the exhibition page has almost none. A control that is not on the page is a detached stand-in (with the value the terminal would start with), so the one script serves both.
+const EXHIBITION = document.body.classList.contains('exhibition');
+const STANDIN = { 's-source': 'local', 's-input': 'sim', 's-pace': '1.4', 's-speed': '1', 's-light': 'auto', 'c-span': 'all', 'm-mode': 'z', 'm-win': '120' }, standins = {};
+const $ = (id) => document.getElementById(id) || standins[id] || (standins[id] = Object.assign(document.createElement('canvas'), { value: STANDIN[id] || '', checked: false }));
 const PITCH = 6;                               // css pixels between dots
 const COL = { neon: '#3dff8f', red: '#e0121f', cream: '#efe6d2', smoke: '#8d948c', edge: '#1b9a6b' };
 const DIMS = [...FEATURES, ...Array.from({ length: 32 }, () => 'facts')];
@@ -23,7 +26,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 
 let mode = 'local', playing = true, rate = 1, map = null, timer = null, seed = 7;
-let matrixOn = true, geo = null, hoverId = null, pinnedId = null, follow = true, faceOn = store.get('face', '0') === '1', selected = null;
+let matrixOn = !EXHIBITION, geo = null, hoverId = null, pinnedId = null, follow = true, faceOn = store.get('face', '0') === '1', selected = null;
 const cam = { x: 0, y: 0, zoom: 1.2 };
 const ghosts = [], pulses = [];
 
@@ -181,7 +184,7 @@ function layout() {
   if (window.innerWidth < 50 || window.innerHeight < 50) return;
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   const root = document.documentElement;
-  const bar_ = document.querySelector('.gbar'); if (bar_) root.style.setProperty('--barh', bar_.offsetHeight + 'px');
+  const bar_ = document.querySelector('.gbar'); root.style.setProperty('--barh', (bar_ ? bar_.offsetHeight : 0) + 'px');
   const mh = matrixOn ? Math.max(280, Math.round(window.innerHeight * 0.42)) : 0;
   root.style.setProperty('--mhpx', mh + 'px'); root.style.setProperty('--mh', mh + 'px');
   const r = dots.getBoundingClientRect(); if (r.width < 20 || r.height < 20) return;
@@ -436,9 +439,9 @@ function setup() {
   });
   dots.addEventListener('wheel', (e) => { if (window.__fleshOrbit) return; e.preventDefault(); cam.zoom = Math.min(3, Math.max(0.3, cam.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); }, { passive: false });
   // the flesh: her body, grown from this same graph and drawn over the dots, whose own canvas is its background (so that the dots keep the page's own drawing, panning and zooming)
-  let flesh = null; const wantFlesh = () => new URLSearchParams(location.search).get('flesh') !== '0' && store.get('flesh', '1') === '1';
+  let flesh = null; const wantFlesh = () => new URLSearchParams(location.search).get('flesh') !== '0' && store.get(EXHIBITION ? 'flesh_ex' : 'flesh', EXHIBITION ? '1' : '0') === '1';
   async function setFlesh(on) {
-    store.set('flesh', on ? '1' : '0'); $('b-flesh').textContent = 'FLESH: ' + (on ? 'ON' : 'OFF');
+    store.set(EXHIBITION ? 'flesh_ex' : 'flesh', on ? '1' : '0'); $('b-flesh').textContent = 'FLESH: ' + (on ? 'ON' : 'OFF');
     if (!on) { if (flesh) { flesh.unmount(); flesh = null; } document.body.classList.remove('body-on'); return; }
     if (flesh) return;
     try {
@@ -448,10 +451,27 @@ function setup() {
     } catch (e) { $('b-flesh').textContent = 'FLESH: N/A'; console.warn('the flesh could not start:', e.message); }
   }
   $('b-flesh').onclick = () => setFlesh(!flesh);
-  if (wantFlesh()) setFlesh(true); else $('b-flesh').textContent = 'FLESH: OFF';
-  if (new URLSearchParams(location.search).get('mind') === 'background') setMode('remote');
+  const startFlesh = () => { if (wantFlesh()) setFlesh(true); else $('b-flesh').textContent = 'FLESH: OFF'; };
+  const wantMind = new URLSearchParams(location.search).get('mind');
+  if (wantMind === 'background') setMode('remote');
+  if (EXHIBITION && wantMind !== 'page' && wantMind !== 'background') { // in the exhibition she is the one that runs in the background, when there is one; else she runs in the page
+    fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
+  } else startFlesh();
+  if (EXHIBITION) exhibitionKeys();
   schedule();
   requestAnimationFrame(frame);
   window.garden = { glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
+}
+// Nobody touches a button in the exhibition; a keyboard does what the footer does in the terminal: F flesh, M map, D dream now, P pause, R reset the camera
+function exhibitionKeys() {
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase();
+    if (k === 'f') $('b-flesh').click();
+    else if (k === 'm') $('gmap').classList.toggle('off');
+    else if (k === 'd') ctl({ dream: true });
+    else if (k === 'p') $('b-play').click();
+    else if (k === 'r') { follow = true; cam.zoom = 1.2; }
+    else if (k === 'h') document.body.classList.toggle('hush');
+  });
 }
 setup();

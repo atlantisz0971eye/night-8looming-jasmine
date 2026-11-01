@@ -73,3 +73,13 @@ body.nomatrix .gmatrix { display: none; }
 .body3d { position: fixed; top: 0; left: 0; width: 100vw; height: calc(100vh - var(--barh, 70px) - var(--mh, 0px)); pointer-events: none; }
 body.body-on #dots { opacity: 0; }
 .body3d .yb-bar { pointer-events: auto; }
+
+/* the exhibition: the dots and the body fill the screen, the map is a quiet inset, nothing else is drawn */
+body.exhibition { --barh: 0px; --mh: 0px; }
+body.exhibition .gmap { right: 18px; top: auto; bottom: 18px; width: min(380px, 34vw); height: min(260px, 30vh); opacity: 0.9; border-color: #1b6b4580; }
+body.exhibition .gmap.off { display: none; }
+body.exhibition .gdream { bottom: 18px; left: 18px; right: calc(min(380px, 34vw) + 40px); text-align: left; font-size: 1rem; }
+body.exhibition.hush .gdream { display: none; }
+@media (max-width: 640px) { body.exhibition .gmap { width: 46vw; height: 22vh; } body.exhibition .gdream { right: 18px; bottom: calc(22vh + 30px); } }
+body.exhibition .yb-bar { opacity: 0; transition: opacity .4s; }
+body.exhibition .yb-bar:hover { opacity: 1; }

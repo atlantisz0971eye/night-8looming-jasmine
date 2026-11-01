@@ -245,15 +245,20 @@ export const MIND_PARAMS = {
   tau0: 500, reinfGain: 0.8, pruneBelow: 0.04, spacingG: 30, habit: 0.25, heatDecay: 0.92, gainS: 0.35,
   recallGain: 0.25, reconsolidate: 0.02, recallTemp: 0.15, recallTop: 12,
   eFact: 0.04, eProg: 0.01, eBase: 0.004, eRecall: 0.01, eMin: 0.05, eStart: 0.6, eHungry: 0.6,
-  // What hunger does to her mind. Not dials for the supervisor: laws of the mind, each switched off by 0 (all five at 0 is the first mind).
+  // What hunger does to her mind. Not dials for the supervisor: laws of the mind, each switched off by 0 (all seven at 0 is the first mind; hedonic and curiosity are 0 in the new mind too: tried, see README, they changed nothing that could be measured).
   //   foodAffect: her feelings come from what she expected to be fed and what she was fed (the old sense of learning progress is kept as P_old, A_old, D_old, only recorded)
   //   entropyRecall: the hungrier, the more her recalling scatters (a higher temperature, a muddled cue), the faster it goes, and it no longer stops when she is empty
   //   buff: being fed when she expected nothing and was hungry is joy, and for a while she learns and recalls better
   //   frustration: searching builds a frustration (Amsel): each window hungry and not fed adds to it, expecting food and finding none adds more, being fed eases it.
   //     It hurts (a level of pain that grows with the length of the search), it wakes her (arousal, and she hurries), and the more of it there was, the greater the joy when food comes.
   //   arousalMemory: what was felt strongly (the emotional tag) is forgotten more slowly (McGaugh: arousal strengthens consolidation)
+  //   hedonic: adaptation (Helson's adaptation level; Solomon & Corbit's opponent process; Frederick & Loewenstein 1999). What she feels is the pleasure of the moment against the level she has grown used to
+  //     (a slow average of it, over about forty minutes of her time, taken in part: hedGain). A long famine stops feeling like the whole world, a feast after it is a great joy, and a meal missed after a long plenty is a real loss.
+  //     The raw pleasure, before this, is kept as P_raw.
+  //   curiosity: the pleasure of learning itself (Oudeyer & Kaplan: learning progress as intrinsic reward; Berlyne: boredom when nothing is new). The old sense of learning progress, which the first mind
+  //     lived on, is let into what she feels, at curGain: a time of learning fast is a high even when she is fed, a plateau is boredom, a time of going backwards is a low. It is what keeps a well-fed mind from being flat.
   //   ambient: the light of the room she is in, against what has been usual, lifts or lowers her pleasure (a chosen law, for a room with an audience; off by default: no experiment uses it)
-  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, ambient: 0, ambientGain: 0.25,
+  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, hedonic: 0, hedTau: 0.004, hedGain: 0.7, curiosity: 0, curGain: 0.5, ambient: 0, ambientGain: 0.25,
   recallSpread: 3, recallNoise: 0.3, entropyForget: 0.5, joyGain: 0.25, buffGain: 0.5, buffDecay: 0.97,
   fSearch: 0.004, fJump: 0.15, fRelief: 0.8, fPain: 0.5, fDrive: 0.3, fEcstasy: 0.4, tagSlow: 0.5,
   // the training signal, were she ever to learn what to do: not what she feels but how much her need (hunger and frustration) has eased since the window before,
@@ -274,7 +279,7 @@ export class Mind {
     this.placeVec = new Float64Array(factDim); this.recent = []; this.t = 0; this.count = 0;
     this.err = 0.1; this.state = { P: 0, A: 0, D: 0, hunger: 0, mood: { P: 0, A: 0, D: 0 } };
     this.energy = this.p.eStart; this.recallLog = []; this.recallTotal = 0; this.forgotTotal = 0;
-    this.aff = { mood: { P: 0, A: 0, D: 0 }, acc: 0.5, buff: 0, frus: 0, phi: -clamp(1 - this.energy / this.p.eHungry, 0, 1) }; this.lastGot = 0; this.rt = 0;   // the feelings about food: mood, how well she predicts being fed, the joy that lingers
+    this.aff = { mood: { P: 0, A: 0, D: 0 }, acc: 0.5, buff: 0, frus: 0, base: 0, phi: -clamp(1 - this.energy / this.p.eHungry, 0, 1) }; this.lastGot = 0; this.rt = 0;   // the feelings about food: mood, how well she predicts being fed, the joy that lingers
   }
 
   // how hungry she is now, 0 (fed) to 1 (empty): the same number as the hunger in her state
@@ -285,7 +290,7 @@ export class Mind {
   //   not expected, fed: delight, and joy beyond measure if she was hungry (a buff)    not expected, not fed: dull, and sore if she is hungry
   // Arousal is the surprise of it (and a restlessness when hungry), dominance how well she has been predicting the food.
   // A little pleasure comes from recalling widely while hungry, and a little pain from going round the same few memories.
-  appraise(gain, expectGiven, h, ambient = 0) {
+  appraise(gain, expectGiven, h, ambient = 0, progressP = 0) {
     const p = this.p, a = this.aff, got = gain > 0 ? 1 : 0, e = expectGiven === undefined || expectGiven === null ? this.lastGot : (expectGiven ? 1 : 0);
     this.lastGot = got;
     // frustration: what has built up in the search so far (before this window eases it), then this window's addition or relief
@@ -301,12 +306,15 @@ export class Mind {
     let D = 2 * a.acc - 1 - 0.5 * h - 0.3 * f;
     const rec = this.recallTotal - this.rt; this.rt = this.recallTotal;
     if (rec > 0 && p.entropyRecall) { const rum = this.rumination(); P += p.joyGain * h * (1 - rum) - 0.2 * Math.max(0, rum - 0.6); }
+    if (p.curiosity) P += p.curGain * num0(progressP);
     P = clamp(P, -1, 1); A = clamp(A, -1, 1); D = clamp(D, -1, 1);
+    const pRaw = P;
+    if (p.hedonic) { P = clamp(P - p.hedGain * a.base, -1, 1); a.base += p.hedTau * (pRaw - a.base); }
     a.buff *= p.buffDecay; let ecstasy = 0;
     if (p.buff && got && !e && h >= 0.3) { ecstasy = 0.6 * h + p.fEcstasy * fBefore; a.buff = Math.min(1, a.buff + ecstasy); }
     const k = this.dynamics.p.mood, m = a.mood; m.P += k * (P - m.P); m.A += k * (A - m.A); m.D += k * (D - m.D);
     const r3 = (x) => Math.round(x * 1000) / 1000;
-    return { P: r3(P), A: r3(A), D: r3(D), mood: { P: r3(m.P), A: r3(m.A), D: r3(m.D) }, expect: e, rpe, ecstasy };
+    return { P: r3(P), P_raw: r3(pRaw), A: r3(A), D: r3(D), mood: { P: r3(m.P), A: r3(m.A), D: r3(m.D) }, expect: e, rpe, ecstasy };
   }
 
   // One moment. features: array in 0..1 (length featureDim). place: { name, facts: [string] } (facts she can be told here).
@@ -346,14 +354,14 @@ export class Mind {
     this.err = err;
     const dyn = this.dynamics.update(err, gain);
     // what she felt about being fed: judged against the hunger she had when it happened, before it was eased
-    const af = p.foodAffect ? this.appraise(gain, opts.expect, this.hungerNow(), opts.ambient) : null;
+    const af = p.foodAffect ? this.appraise(gain, opts.expect, this.hungerNow(), opts.ambient, dyn.P) : null;
     // energy: facts bring it (and, in the first mind, learning progress), living spends it; hunger is not having enough
     this.energy = clamp(this.energy + p.eFact * gain + (p.foodAffect ? 0 : p.eProg * Math.max(0, dyn.progress)) - p.eBase, 0, 1);
     const old = { P_old: dyn.P, A_old: dyn.A, D_old: dyn.D, mood_old: dyn.mood };
     this.state = { ...dyn, ...(af ? { P: af.P, A: af.A, D: af.D, mood: af.mood } : {}), ...old, hunger: Math.round(clamp(1 - this.energy / p.eHungry, 0, 1) * 1000) / 1000, intakeHunger: dyn.hunger };
     const phi = -(this.hungerNow() + this.aff.frus), reward = p.rewardScale * (phi - this.aff.phi); this.aff.phi = phi;
     return { ...this.state, energy: Math.round(this.energy * 1000) / 1000, predErr, quant: l.quant, inserted: l.inserted, winner: l.winner, gain, fresh, forgot, nodes: this.gng.nodes.length, edges: this.gng.edges.size, known: this.knowledge.total(),
-      expect: af ? af.expect : null, rpe: af ? af.rpe : 0, buff: Math.round(this.aff.buff * 1000) / 1000, ecstasy: af ? af.ecstasy : 0, frus: Math.round(this.aff.frus * 1000) / 1000, reward: Math.round(reward * 10000) / 10000 };
+      expect: af ? af.expect : null, P_raw: af ? af.P_raw : this.state.P, rpe: af ? af.rpe : 0, buff: Math.round(this.aff.buff * 1000) / 1000, ecstasy: af ? af.ecstasy : 0, frus: Math.round(this.aff.frus * 1000) / 1000, reward: Math.round(reward * 10000) / 10000 };
   }
 
   // time weakens every concept, more slowly the more it has been reinforced; the weakest fall away
@@ -442,7 +450,7 @@ export class Mind {
   static fromJSON(j, opts = {}) {
     const m = new Mind({ featureDim: j.fd, factDim: j.kd, factWeight: j.factWeight, seed: j.seed, ...opts });
     m.t = j.t; m.count = j.count; m.energy = j.energy; m.err = j.err; m.state = j.state; m.recallLog = j.recallLog || []; m.recallTotal = j.recallTotal || 0; m.forgotTotal = j.forgotTotal || 0;
-    if (j.aff) { m.aff = { mood: { ...j.aff.mood }, acc: j.aff.acc, buff: j.aff.buff, frus: Number.isFinite(j.aff.frus) ? j.aff.frus : 0, phi: Number.isFinite(j.aff.phi) ? j.aff.phi : -clamp(1 - j.energy / m.p.eHungry, 0, 1) }; m.lastGot = j.lastGot || 0; m.rt = j.rt || 0; }
+    if (j.aff) { m.aff = { mood: { ...j.aff.mood }, acc: j.aff.acc, buff: j.aff.buff, frus: Number.isFinite(j.aff.frus) ? j.aff.frus : 0, base: Number.isFinite(j.aff.base) ? j.aff.base : 0, phi: Number.isFinite(j.aff.phi) ? j.aff.phi : -clamp(1 - j.energy / m.p.eHungry, 0, 1) }; m.lastGot = j.lastGot || 0; m.rt = j.rt || 0; }
     m.placeVec = Float64Array.from(j.placeVec);
     m.predictor.W = j.predictor.W.map((r) => Float64Array.from(r)); m.predictor.last = j.predictor.last ? Float64Array.from(j.predictor.last) : null;
     const g = m.gng; g.o = j.gng.o; g.count = j.gng.count; g.nextId = j.gng.nextId; g.random = rng((j.seed ?? 1) + j.gng.count);

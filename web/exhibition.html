@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#020403">
+<title>Night, 8looming Jasmine</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="garden.css">
+<script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.js"></script>
+</head>
+<body class="garden exhibition">
+<!-- The exhibition: her dot-matrix mind behind, her body in front, the map she walks. Everything else is in terminal.html.
+     Keys: F flesh on/off · M map on/off · D dream now · P pause · R recentre the dots · H hide the caption.
+     ?mind=page runs her in this page instead of the background daemon; ?daemon=http://host:8766 names the daemon; ?flesh=0 leaves the body out. -->
+<canvas id="dots" aria-label="Yasmine's concepts and associations, drawn as a dot matrix"></canvas>
+<div id="body3d" class="body3d" aria-label="Her body, grown from the same graph"></div>
+<div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
+<p id="g-dream" class="gdream"></p>
+<script type="module" src="garden.js"></script>
+</body>
+</html>
