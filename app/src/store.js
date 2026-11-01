@@ -8,7 +8,7 @@ export const store = {
   background: null,                   // the garden's own canvas, when embedded: drawn as the background texture
   cam: { mode: 'off', faces: 0, gaze: { x: 0, y: 0 }, size: 0, model: 'none', status: '' },
   orient: { active: false, alpha: 0, beta: 90, gamma: 0, a0: null, flip: false, at: 0, status: '' },
-  orbit: false, version: 0,
+  orbit: false, version: 0, force: null,
 };
 const listeners = new Set();
 export const subscribe = (f) => { listeners.add(f); return () => listeners.delete(f); };

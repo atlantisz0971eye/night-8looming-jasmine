@@ -13,7 +13,7 @@ Every thing in Yasmine's small mind that has a counterpart in real training is l
 
 **Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.
 
-Counts: 14 homologous, 20 functional analogues, 13 artistic. Of the 47, 31 are tested and 16 have a paper behind them.
+Counts: 14 homologous, 20 functional analogues, 14 artistic. Of the 48, 32 are tested and 16 have a paper behind them.
 
 ## H: homologous
 
@@ -511,6 +511,17 @@ Counts: 14 homologous, 20 functional analogues, 13 artistic. Of the 47, 31 are t
 - **Evidence:** proposal
 - **Tested:** code, test_bodymodel.mjs
 - **Drawn or heard as (an artistic choice):** the view of the building turns as the person turns
+
+### human_form
+
+- **In Yasmine:** her body gathers into a walking human figure when she feels well (order), and her rooms wander at random when she does not or is frustrated (diffusion)
+- **In real training:** sampling temperature / noise level: low and the model keeps to the distribution it was fitted to (a human prior, as in fine-tuning towards human preferences with a penalty for leaving a reference model), high and it explores; in a diffusion model the noise level is a time step from the data to noise
+- **The same:** the one knob between keeping to a prior and exploring: the nearest real quantity is the temperature or the noise level, and the pull to a reference is the KL penalty of preference fine-tuning
+- **Not the same:** nothing in her is fitted to a human figure and no loss pulls her to one: the figure, its walk and which concept sits where are chosen for the picture; her pleasure sets the knob here, while in a model it is set by the sampler or the loss
+- **Evidence:** proposal (Ho, Jain & Abbeel 2020 (denoising diffusion); Ziegler et al. 2019 (fine-tuning with a KL penalty to a reference model))
+- **Tested:** code, test_human.mjs
+- **Read in rows.csv:** `P`, `mood_P`, `frus`, `hunger`, `energy`
+- **Drawn or heard as (an artistic choice):** the building, when she is unwell, loosens and drifts; when she is well it draws together into a figure that walks at her pace, stooped and short of stride when she is hungry
 
 ### pain
 

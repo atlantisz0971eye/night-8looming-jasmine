@@ -3,6 +3,7 @@
 // does so smoothly. Pure: it takes her view (what the garden page holds: nodes with a position, strength and birth; associations) and gives arrays for the GPU.
 // A view: { nodes: [{ id, pos: { x, y }, S, born }], edges: [{ a, b, age }] } (or edges as [a, b, age]).
 import { layoutBuilding } from './body.js';
+import { Human, skeleton, wander } from './human.js';
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const ease = (dt, rate) => 1 - Math.exp(-dt * rate);
@@ -13,11 +14,17 @@ export class BodyModel {
     Object.assign(this, { roomCap, edgeCap, height, radius, growSecs, edgeGrowSecs, dieSecs, span });
     this.rooms = new Map(); this.edges = new Map(); this.freeRooms = []; this.freeEdges = []; this.maxRoom = 0; this.maxEdge = 0; this.first = true;
     this.norm = null; this.topY = 0;
+    // the figure she may grow towards: order (0 = the building, 1 = a walking human) and diffusion (how far every room wanders), both smoothed here so that a change of mood is a slow morphing
+    this.human = new Human(roomCap); this.hpts = new Float32Array(roomCap * 3); this.fig = { order: 0, diffusion: 0, vigor: 1, slump: 0, speed: 1.4 };
+    this.h = 0; this.ord = 0; this.dif = 0; this.vig = 1; this.slp = 0; this.phase = 0; this.clock = 0; this.joints = null;
     // for the GPU, by slot
     this.rx = new Float32Array(roomCap); this.ry = new Float32Array(roomCap); this.rz = new Float32Array(roomCap); this.rsize = new Float32Array(roomCap);
     this.rS = new Float32Array(roomCap); this.rseed = new Float32Array(roomCap); this.rgrow = new Float32Array(roomCap);
     this.ea = new Int32Array(edgeCap).fill(-1); this.eb = new Int32Array(edgeCap).fill(-1); this.egrow = new Float32Array(edgeCap); this.eS = new Float32Array(edgeCap); this.eseed = new Float32Array(edgeCap); this.eage = new Float32Array(edgeCap);
   }
+
+  // order, diffusion, vigor, slump (see figureOf in human.js) and speed (m/s of her walk); what is not given is kept
+  setFigure(f) { for (const k of Object.keys(this.fig)) if (f && Number.isFinite(f[k])) this.fig[k] = f[k]; }
 
   // dt seconds since the last call. Brings her view in (new, kept, gone) and moves everything a step.
   update(view, dt) {
@@ -37,7 +44,8 @@ export class BodyModel {
         if (!this.freeRooms.length && this.maxRoom >= this.roomCap) return;
         const slot = this.freeRooms.length ? this.freeRooms.pop() : this.maxRoom++;
         r = { slot, id: n.id, phase: this.first ? 'on' : 'in', grow: this.first ? 1 : 0 }; this.rooms.set(n.id, r);
-        this.rx[slot] = l.x; this.ry[slot] = l.y; this.rz[slot] = l.z; this.rsize[slot] = l.size; this.rseed[slot] = hash(n.id);
+        const o = this.ord * this.ord * (3 - 2 * this.ord);   // a new room appears where the body is, not where the building would be
+        this.rx[slot] = l.x * (1 - o) + this.hpts[slot * 3] * o; this.ry[slot] = l.y * (1 - o) + this.hpts[slot * 3 + 1] * o; this.rz[slot] = l.z * (1 - o) + this.hpts[slot * 3 + 2] * o; this.rsize[slot] = l.size; this.rseed[slot] = hash(n.id);
       } else if (r.phase === 'out') r.phase = 'in';   // came back (the same id)
       r.tx = l.x; r.ty = l.y; r.tz = l.z; r.tsize = l.size; this.rS[r.slot] = n.S ?? 0.5;
     });
@@ -62,9 +70,18 @@ export class BodyModel {
   }
 
   step(dt) {
-    const kp = ease(dt, 3.2);
+    // the figure: its walk (her pace, slower and weaker when she has no energy), and how much of her it is
+    const f = this.fig; this.clock += dt;
+    this.ord += (f.order - this.ord) * ease(dt, 0.4); this.dif += (f.diffusion - this.dif) * ease(dt, 0.4); this.vig += (f.vigor - this.vig) * ease(dt, 0.5); this.slp += (f.slump - this.slp) * ease(dt, 0.5);
+    this.phase += dt * 6.2832 * 0.55 * (clamp(f.speed, 0.3, 3) / 1.4) * (0.4 + 0.6 * this.vig);
+    const h = this.ord * this.ord * (3 - 2 * this.ord); this.h = h;   // h: how much of her is the figure, for whatever draws the corridors (thin inside a body)
+    if (h > 0.002) { this.joints = skeleton(this.phase, { vigor: this.vig, slump: this.slp }); this.human.points(this.joints, this.hpts); this.turn(); }
+    const sigma = 2.4 * this.dif, kp = ease(dt, 3.2 + 7 * h);
     for (const r of [...this.rooms.values()]) {
-      const s = r.slot; this.rx[s] += (r.tx - this.rx[s]) * kp; this.ry[s] += (r.ty - this.ry[s]) * kp; this.rz[s] += (r.tz - this.rz[s]) * kp; this.rsize[s] += (r.tsize - this.rsize[s]) * kp;
+      const s = r.slot;
+      const w = wander(s + 1, this.clock), hx = this.hpts[s * 3], hy = this.hpts[s * 3 + 1], hz = this.hpts[s * 3 + 2];
+      const gx = (r.tx * (1 - h) + hx * h) + w[0] * sigma, gy = (r.ty * (1 - h) + hy * h) + w[1] * sigma, gz = (r.tz * (1 - h) + hz * h) + w[2] * sigma, gs = r.tsize * (1 - 0.5 * h);
+      this.rx[s] += (gx - this.rx[s]) * kp; this.ry[s] += (gy - this.ry[s]) * kp; this.rz[s] += (gz - this.rz[s]) * kp; this.rsize[s] += (gs - this.rsize[s]) * kp;
       if (r.phase === 'in') { r.grow = Math.min(1, r.grow + dt / this.growSecs); if (r.grow >= 1) r.phase = 'on'; } else if (r.phase === 'out') { r.grow = Math.max(0, r.grow - dt / this.dieSecs); }
       this.rgrow[s] = r.grow * r.grow * (3 - 2 * r.grow);   // eased
       if (r.phase === 'out' && r.grow <= 0) { this.rooms.delete(r.id); this.freeRooms.push(s); this.rgrow[s] = 0; this.rsize[s] = 0; }
@@ -78,6 +95,12 @@ export class BodyModel {
       if (ed.phase === 'out' && ed.grow <= 0) { this.edges.delete(ed.key); this.freeEdges.push(s); this.egrow[s] = 0; this.ea[s] = -1; this.eb[s] = -1; }
     }
     let top = 0; for (const r of this.rooms.values()) top = Math.max(top, this.ry[r.slot] + this.rsize[r.slot]); this.topY += (top - this.topY) * ease(dt, 1.5);
+  }
+
+  // the figure is seen three-quarters on, so that both its width and its stride show to a camera that looks along the building's z
+  turn(yaw = 0.95) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), p = this.hpts;
+    for (let k = 0; k < this.roomCap; k++) { const x = p[k * 3], z = p[k * 3 + 2]; p[k * 3] = x * c + z * s; p[k * 3 + 2] = -x * s + z * c; }
   }
 
   counts() { return { rooms: this.rooms.size, edges: this.edges.size }; }

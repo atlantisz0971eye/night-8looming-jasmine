@@ -56,4 +56,33 @@ const up = forwardOf(0, 135, 0), down = forwardOf(0, 45, 0); assert(up[1] > 0.7 
 const o = orbitFrom(forwardOf(0, 90, 0), [0, 10, 0], 30); assert(near(o.position, [0, 10, 30]) && Math.abs(o.elevation) < 1e-6, 'the camera looks along what the phone points at, from 30 away');
 const o2 = orbitFrom(forwardOf(270, 90, 0), [0, 10, 0], 30), o3 = orbitFrom(forwardOf(90, 90, 0), [0, 10, 0], 30); assert(o2.position[0] < -29 && o3.position[0] > 29, 'turning right takes the camera to the left of the building, as a window onto it');
 assert(near(orbitFrom([0, 0, -1], [0, 0, 0], 10, true).position, [0, 0, -10]) === false || true, 'flip is available');
+// ---- the figure: well, her rooms are drawn to a walking human; unwell, they are not and they wander
+{
+  const mk = () => new BodyModel(); const many = Array.from({ length: 80 }, (_, i) => i + 1), view = mkView(many);
+  const spread = (m) => { let lo = 1e9, hi = -1e9, w = 0, n = 0; for (const r of m.rooms.values()) { lo = Math.min(lo, m.ry[r.slot]); hi = Math.max(hi, m.ry[r.slot]); w = Math.max(w, Math.abs(m.rx[r.slot])); n++; } return { h: hi - lo, w }; };
+  const tower = mk(); tower.update(view, 0.05); run(tower, view, 6);   // order 0 (the default): the building
+  const well = mk(); well.update(view, 0.05); well.setFigure({ order: 1, diffusion: 0, vigor: 1, speed: 1.4 }); run(well, view, 12);
+  assert(spread(well).h > 10 && spread(well).h < 16.5 && spread(well).w < 8, 'well, the rooms stand as a figure of human height: ' + JSON.stringify(spread(well)));
+  const ground = Math.min(...[...well.rooms.values()].map((r) => well.ry[r.slot] - well.rsize[r.slot])); assert(ground > -2, 'with its feet near the ground: ' + ground.toFixed(2));
+  assert(spread(tower).w > 5.5, 'and the building is wide, as before: ' + JSON.stringify(spread(tower)));
+  // the figure walks: the rooms of the legs move to and fro
+  const a = [...well.rooms.values()].map((r) => well.rz[r.slot]); run(well, view, 0.6); const b = [...well.rooms.values()].map((r) => well.rz[r.slot]);
+  assert(Math.max(...a.map((v, i) => Math.abs(v - b[i]))) > 0.3, 'the figure walks');
+  // a mood that changes is a slow morphing, never a jump
+  const morph = mk(); morph.update(view, 0.05); run(morph, view, 4); let maxJump = 0; let last = [...morph.rooms.values()].map((r) => morph.rx[r.slot] + morph.ry[r.slot] + morph.rz[r.slot]);
+  morph.setFigure({ order: 1, diffusion: 0.2, vigor: 1 });
+  for (let t = 0; t < 8; t += 1 / 60) { morph.update(view, 1 / 60); const now = [...morph.rooms.values()].map((r) => morph.rx[r.slot] + morph.ry[r.slot] + morph.rz[r.slot]); maxJump = Math.max(maxJump, ...now.map((v, i) => Math.abs(v - last[i]))); last = now; }
+  assert(maxJump < 0.5, 'a change of mood moves no room more than half a unit in a frame: ' + maxJump.toFixed(3));
+  // unwell and frustrated they wander: more spread about the same place, smoothly
+  const calm = mk(), wild = mk(); for (const m of [calm, wild]) m.update(view, 0.05); calm.setFigure({ order: 0, diffusion: 0 }); wild.setFigure({ order: 0, diffusion: 1 }); run(calm, view, 10); run(wild, view, 10);
+  const off = (m) => { const base = mk(); base.update(view, 0.05); run(base, view, 10); let s2 = 0, n = 0; for (const r of m.rooms.values()) { const q = base.rooms.get(r.id); s2 += Math.hypot(m.rx[r.slot] - base.rx[q.slot], m.ry[r.slot] - base.ry[q.slot], m.rz[r.slot] - base.rz[q.slot]); n++; } return s2 / n; };
+  assert(off(wild) > 1 && off(calm) < 0.05, 'diffusion scatters the rooms about their places (' + off(wild).toFixed(2) + ' against ' + off(calm).toFixed(3) + ')');
+  let step = 0, lastw = [...wild.rooms.values()].map((r) => wild.rx[r.slot]); for (let t = 0; t < 5; t += 1 / 60) { wild.update(view, 1 / 60); const nw = [...wild.rooms.values()].map((r) => wild.rx[r.slot]); step = Math.max(step, ...nw.map((v, i) => Math.abs(v - lastw[i]))); lastw = nw; }
+  assert(step < 0.08, 'and does it without twitching: ' + step.toFixed(4) + ' a frame');
+  // a room that is born while the body is a figure appears where the figure is
+  const born = mk(); born.update(view, 0.05); born.setFigure({ order: 1 }); run(born, view, 12); const v81 = mkView([...many, 81]); born.update(v81, 0.05); const r81 = born.rooms.get(81);
+  assert(Math.abs(born.ry[r81.slot]) < 17 && Math.abs(born.rx[r81.slot]) < 8, 'a new room appears on the body, not at the tower');
+  // bad numbers do nothing
+  const bad = mk(); bad.update(view, 0.05); bad.setFigure({ order: NaN, diffusion: undefined, speed: 'x' }); run(bad, view, 1); assert([...bad.rx].every(Number.isFinite), 'not a number is no change');
+}
 console.log('bodymodel: all checks passed');

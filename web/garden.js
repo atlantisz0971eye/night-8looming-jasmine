@@ -52,7 +52,7 @@ function V() {
   return {
     nodes: g.nodes, edges: [...g.edges.values()], maxAge: g.o.maxAge, winner: local.winner, rows: local.rows, events: local.events, last: local.last, stats: local.mind.stats(),
     told: local.told, clock: local.clock, env: local.env, placeName: local.placeName, esp: null, settings: local.settings, n: local.n, note: local.note || '',
-    label: (id) => local.labelOf(id), pos: local.trail[local.trail.length - 1], cfg: null,
+    label: (id) => local.labelOf(id), pos: local.trail[local.trail.length - 1], cfg: null, speed: local.walker.speed,
     series: local.series, seriesEvents: local.marks, reports: local.reports, params: Object.fromEntries(Object.keys(DIALS).map((k) => [k, local.mind.p[k]])), travelling: Boolean(local.walker.target && local.walker.target.far), scout: local.lastScout,
   };
 }

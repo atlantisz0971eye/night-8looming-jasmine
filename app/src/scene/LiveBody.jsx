@@ -37,7 +37,7 @@ export default function LiveBody() {
       let mx = (ax + bx) / 2, mz = (az + bz) / 2; const ml = Math.hypot(mx, mz) || 1;
       ca.pa.array[j * 3] = ax; ca.pa.array[j * 3 + 1] = ay; ca.pa.array[j * 3 + 2] = az; ca.pb.array[j * 3] = bx; ca.pb.array[j * 3 + 1] = by; ca.pb.array[j * 3 + 2] = bz;
       ca.mid.array[j * 3] = mx + (mx / ml) * 0.12 * len; ca.mid.array[j * 3 + 1] = (ay + by) / 2 - 0.18 * len; ca.mid.array[j * 3 + 2] = mz + (mz / ml) * 0.12 * len;
-      ca.rad.array[j] = (0.05 + 0.2 * m.eS[j]) * (1 - 0.5 * Math.min(1, m.eage[j] / 40)); ca.grow.array[j] = m.egrow[j]; ca.S.array[j] = m.eS[j]; ca.seed.array[j] = m.eseed[j];
+      ca.rad.array[j] = (0.05 + 0.2 * m.eS[j]) * (1 - 0.5 * Math.min(1, m.eage[j] / 40)) * (1 - 0.75 * m.h); ca.grow.array[j] = m.egrow[j]; ca.S.array[j] = m.eS[j]; ca.seed.array[j] = m.eseed[j];
     }
     cor.geometry.instanceCount = e; for (const a of Object.values(ca)) a.needsUpdate = true;
   });
