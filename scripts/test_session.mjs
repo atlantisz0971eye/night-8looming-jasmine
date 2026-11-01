@@ -109,5 +109,14 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
     assert(n === 4 && g.articles.size === 1 && g.kcells.size === 1, 'an hour later it is asked again, and the facts come');
   }
 
+  // the background mind waits for the places round her as it waits for facts: a slow tile must not decide which window first sees a place (runs must be the same from their seed)
+  {
+    let gen = 0; const slowTiles = { pois: (pos) => new Promise((r) => setTimeout(() => r([{ name: 'Tile ' + (++gen), lat: pos.lat, lon: pos.lon, cls: 'pub', score: 2, keys: [] }]), 30)), knowledge: async () => ({ places: [] }) };
+    const w2 = new Session({ seed: 13, io: slowTiles, radius: 0, waitForFacts: true, knowledgeMinMs: 0 });
+    await w2.step(); w2.walker.pos = { lat: START.lat + 0.01, lon: START.lon }; w2.walker.target = null;
+    await w2.step();
+    assert(w2.pois[0].name === 'Tile 2', 'the places of where she now is are there in the same window: ' + w2.pois[0].name);
+  }
+
   console.log('session: all checks passed');
 })().catch((err) => { console.error(err); process.exit(1); });

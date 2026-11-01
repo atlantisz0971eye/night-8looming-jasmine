@@ -288,7 +288,8 @@ export class Session {
       let sense = null;
       if ((src === 'esp' || src === 'mixed') && this.hasFresh()) sense = this.esp.queue.shift();
       if (sense && sense.lat != null && sense.lon != null) this.walker.pos = { lat: sense.lat, lon: sense.lon };
-      if (!this.pois.length) await this.loadPois(this.walker.pos); else this.loadPois(this.walker.pos);
+      // the places round her: the background mind waits for them as it waits for facts, so which window first sees a place does not depend on how fast the tiles came (a run is the same from its seed); the page goes on and they arrive when they arrive
+      if (!this.pois.length || this.waitForFacts) await this.loadPois(this.walker.pos); else this.loadPois(this.walker.pos);
       // waitForFacts: she walks only as fast as the world can tell her about it (the background mind sets this)
       if (this.waitForFacts) { await this.ensureKnowledge(this.walker.pos); if (!this.kcells.has(this.cellKey(this.walker.pos))) return null; } else this.ensureKnowledge(this.walker.pos);
       await this.initFood();
@@ -339,7 +340,7 @@ export class Session {
       // what happened is kept as long as the rows it belongs to: left to grow, a run of a few days (in the page or in the daemon) held hundreds of thousands and filtered them all on every window
       if (this.n % 500 === 0 && this.events.length > EVENTS_MAX) this.events = this.events.filter((e) => e.id > this.n - 20000).slice(-EVENTS_MAX);
       this.sample(row);
-      this.trail.push({ lon: pos.lon, lat: pos.lat }); if (this.trail.length > 400) this.trail.shift();
+      this.trail.push({ lon: pos.lon, lat: pos.lat }); if (this.trail.length > 400) this.trail.splice(0, this.trail.length - 400);   // a move or a rescue adds a point too: one shift a window let every move add one for good
       const h = this.simHours();
       this.clock = utcClock(utcMs, true);   // the real moment of this window, in UTC
       this.simClock = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor((h % 1) * 60)).padStart(2, '0');   // the sped-up display clock
