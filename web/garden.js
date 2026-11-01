@@ -9,7 +9,7 @@ import { createMap } from './map.js';
 import { poisAround } from './tiles.js';
 import { FEATURES, toCSV } from './affect.js';
 import { Session } from './session.js';
-import { drawMatrix, hit, clockOf } from './matrix.js';
+import { drawMatrix, hit, rowClock } from './matrix.js';
 import { faceParams, drawFace, FACE_W, FACE_H } from './face.js';
 import { drawCurve, pointAt, describePoint, timeLabel } from './curve.js';
 import { DIALS } from './supervisor.js';
@@ -61,12 +61,12 @@ function V() {
   const g = local.mind.gng;
   return {
     nodes: g.nodes, edges: [...g.edges.values()], maxAge: g.o.maxAge, winner: local.winner, rows: local.rows, events: local.events, last: local.last, stats: local.mind.stats(),
-    told: local.told, clock: local.clock, env: local.env, placeName: local.placeName, esp: null, settings: local.settings, n: local.n, note: local.note || '',
+    told: local.told, clock: local.clock, simClock: local.simClock, env: local.env, placeName: local.placeName, esp: null, settings: local.settings, n: local.n, note: local.note || '',
     label: (id) => local.labelOf(id), pos: local.trail[local.trail.length - 1], cfg: null, speed: local.walker.speed,
     series: local.series, seriesEvents: local.marks, reports: local.reports, params: Object.fromEntries(Object.keys(DIALS).map((k) => [k, local.mind.p[k]])), travelling: Boolean(local.walker.target && local.walker.target.far), scout: local.lastScout,
   };
 }
-function emptyView() { return { nodes: [], edges: [], maxAge: 40, winner: null, rows: [], events: [], last: { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } }, stats: {}, told: [], clock: '', env: '', placeName: '', esp: null, settings: {}, n: 0, note: '', label: () => '', pos: null, cfg: null, series: [], seriesEvents: [], reports: [], params: {}, travelling: false, scout: null }; }
+function emptyView() { return { nodes: [], edges: [], maxAge: 40, winner: null, rows: [], events: [], last: { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } }, stats: {}, told: [], clock: '', simClock: '', env: '', placeName: '', esp: null, settings: {}, n: 0, note: '', label: () => '', pos: null, cfg: null, series: [], seriesEvents: [], reports: [], params: {}, travelling: false, scout: null }; }
 
 function connect() {
   disconnect();
@@ -90,7 +90,7 @@ function onRemote(m) {
   const fresh = m.rows.filter((r) => r.id > remote.lastRowId);
   v.rows.push(...fresh); if (fresh.length) remote.lastRowId = fresh[fresh.length - 1].id;
   const have = new Set(v.events.map((e) => e.id + e.type)); for (const e of m.events || []) if (!have.has(e.id + e.type)) v.events.push(e);
-  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout });
+  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, simClock: m.simClock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout });
   v.label = (id) => { const n = v.nodes.find((q) => q.id === id); return n ? n.label : 'something I have not named'; };
   if (m.dream && m.dream.n !== remote.dreamN) { remote.dreamN = m.dream.n; onDream(m.dream); }
   onNewRows(fresh);
@@ -174,7 +174,7 @@ function renderPanel() {
   const v = V();
   const st = mode === 'remote' && remote.status !== 'connected' ? `BACKGROUND: ${remote.status}` : '';
   $('g-note').textContent = st || v.note || '';
-  $('g-clock').textContent = (v.clock || '--:--') + '  (simulated clock)' + (mode === 'remote' && v.cfg ? `  ·  background ${v.cfg.paused ? 'paused' : v.cfg.rate + ' win/s'}` : '');
+  $('g-clock').textContent = (v.clock ? v.clock + ' UTC (Greenwich, real)' : '--:--') + (v.simClock ? `  ·  sped-up clock ${v.simClock}` : '') + (mode === 'remote' && v.cfg ? `  ·  background ${v.cfg.paused ? 'paused' : v.cfg.rate + ' win/s'}` : '');
   $('g-place').textContent = v.placeName || 'between places';
   $('g-env').textContent = v.env || '';
   const s = v.last, mo = s.mood || { P: 0, A: 0, D: 0 };
@@ -348,7 +348,7 @@ function curvePointer(ev) {
 function detailFor(row) {
   const zs = FEATURES.map((k) => [k, row['z_' + k]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
     .map(([k, x]) => `${k.replace(/_norm|_mean|_rel/, '')} ${x > 0 ? '+' : ''}${x}σ`).join(', ');
-  return `#${row.id}  ${clockOf(row.t)}  ${row.place}  ·  P ${row.P}  A ${row.A}  D ${row.D}  energy ${row.energy}  hunger ${row.hunger}  ·  surprise ${row.surprise}, concepts ${row.nodes}, facts ${row.known}  ·  ${row.provenance.split(',')[0]}  ·  largest deviations: ${zs}${row.told ? '  ·  told: ' + row.told.slice(0, 80) : ''}`;
+  return `#${row.id}  ${rowClock(row)}${Number.isFinite(row.utc) ? ' UTC' : ''}  ${row.place}  ·  P ${row.P}  A ${row.A}  D ${row.D}  energy ${row.energy}  hunger ${row.hunger}  ·  surprise ${row.surprise}, concepts ${row.nodes}, facts ${row.known}  ·  ${row.provenance.split(',')[0]}  ·  largest deviations: ${zs}${row.told ? '  ·  told: ' + row.told.slice(0, 80) : ''}`;
 }
 function matrixPointer(ev, click) {
   const v = V(); if (tab !== 'matrix' || !geo || !v.rows.length) return;

@@ -61,6 +61,16 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
   m.pushSense(feat(0.9)); const mr1 = await m.step(); assert(mr1.provenance.startsWith('sensed'), 'mixed: real when there is');
   // the light: smooth, and the walk does not depend on the browser
   assert(Number.isFinite(s.hours()) && ['night', 'dawn', 'day', 'golden', 'dusk'].includes(s.lightNow()));
+  // two clocks: what she senses and every record is the real moment (UTC), the sped-up clock is only a display
+  { let real = Date.UTC(2026, 10, 1, 3, 0, 0);   // 03:00 UTC: night in London, while the sped-up clock starts at 17:30 (golden light)
+    const c = new Session({ seed: 11, io, utc: () => real });
+    const r0 = await c.step();
+    assert(r0.utc === real && r0.light === 'night' && c.clock === '03:00:00' && c.simClock === '17:30', `the row carries the real moment and the light of that moment, not of the sped-up clock: ${r0.light} ${c.clock} ${c.simClock}`);
+    for (let i = 0; i < 400; i++) await c.step();   // over an hour of her sped-up time, no real time passes
+    assert(c.simClock !== '17:30' && c.lightNow() === 'night' && c.clock === '03:00:00', 'an hour of the sped-up clock does not move the light she senses: ' + c.simClock + ' ' + c.lightNow());
+    real = Date.UTC(2026, 10, 1, 12, 0, 0); const r1 = await c.step();
+    assert(r1.utc === real && r1.light === 'day' && c.snapshot(0).clock === '12:00:00' && c.snapshot(0).simClock === c.simClock, 'when the real clock moves, the light moves with it');
+    assert(c.told.every((f) => Number.isFinite(f.utc)), 'what she was told is stamped with the real moment too'); }
   // Wikipedia says "too many requests": the cell is not forgotten, she waits and asks again
   let clock = 1_000_000, calls = 0;
   const flaky = { pois: async () => pois, knowledge: async () => { calls++; if (calls <= 2) throw new Error('wikipedia 429'); return { places: [{ name: 'The Rocket', lat: 51.5110, lon: -0.2446, facts: ['The Rocket fact: a sentence long enough to be counted as a fact here.'] }] }; } };

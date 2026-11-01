@@ -1,6 +1,6 @@
 // Offline test of web/matrix.js (no canvas): colours, columns, hit testing, drawing against a stub. Run: node scripts/test_matrix.mjs
 import assert from 'assert';
-import { ROWS, valueFor, colorFor, columnsFor, drawMatrix, hit, clockOf, LAYOUT } from '../web/matrix.js';
+import { ROWS, valueFor, colorFor, columnsFor, drawMatrix, hit, clockOf, rowClock, LAYOUT } from '../web/matrix.js';
 import { FEATURES } from '../web/affect.js';
 
 const rgbOf = (s) => s.match(/\d+/g).map(Number);
@@ -47,4 +47,5 @@ assert(mid.col === 60 && mid.rowIndex === 10 && mid.row.id === 300 - 120 + 60 + 
 assert.strictEqual(hit(geo, rows, 5, 100), null, 'outside the columns is nothing');
 assert.strictEqual(hit(geo, rows, geo.labelW + 1, 2).rowIndex, -1, 'the top strip is not a row');
 assert(clockOf(0) === '17:30' && clockOf(3600) === '18:30');
+assert(rowClock({ t: 3600, utc: Date.UTC(2026, 10, 1, 9, 5, 30) }) === '09:05' && rowClock({ t: 3600 }) === '18:30', 'a row shows the real UTC moment it was collected, and the sped-up clock only when it has none');
 console.log('matrix: all checks passed');

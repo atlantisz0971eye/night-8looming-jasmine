@@ -7,7 +7,7 @@
 // the map), 'esp' (only real windows; a step waits for one) or 'mixed' (a real window when there is a fresh one).
 import { distanceM } from './heat.js';
 import { Baselines, FEATURES } from './affect.js';
-import { rng, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker } from './simsense.js';
+import { rng, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker, solarHour, utcClock } from './simsense.js';
 import { pickCandidates, destination } from './guide.js';
 import { Mind } from './learn.js';
 import { checkMind } from './health.js';
@@ -48,15 +48,15 @@ export class Session {
   // radius: how far from the start she may wander (m), 0 = no limit. knowledgeMinMs: the least time between two requests to Wikipedia.
   // sense: how far she can tell where there is still something to learn (m; 0 = she cannot, and looks by the heat map alone; needs io.foodIndex).
   // urgency: how much hunger makes her walk faster (0 = not at all; 1 = twice as fast when starving).
-  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0, rescue = false, rescueAfter = 90, rescueCooldown = 360, rescueMax = 30 } = {}) {
+  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), utc = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0, rescue = false, rescueAfter = 90, rescueCooldown = 360, rescueMax = 30 } = {}) {
     this.io = io; this.pace = pace; this.senseM = sense; this.urgency = urgency; this.food = undefined; this.map = null;
     // rescue: a parent may put her down where there is food once she has starved for rescueAfter windows with nothing to eat (at most once in rescueCooldown windows, rescueMax times)
-    this.rescueOn = rescue; this.rescueAfter = rescueAfter; this.rescueCooldown = rescueCooldown; this.rescueMax = rescueMax; this.starving = 0; this.lastRescueAt = -1e9; this.rescues = []; this.now = now; this.seed = seed; this.hour0 = hour0;
+    this.rescueOn = rescue; this.rescueAfter = rescueAfter; this.rescueCooldown = rescueCooldown; this.rescueMax = rescueMax; this.starving = 0; this.lastRescueAt = -1e9; this.rescues = []; this.now = now; this.utc = utc; this.seed = seed; this.hour0 = hour0;
     this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
     this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
     this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map();
     this.kfetching = new Set(); this.kcells = new Set(); this.articles = new Map(); this.told = []; this.labels = new Map();
-    this.trail = [{ lon: START.lon, lat: START.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.env = '';
+    this.trail = [{ lon: START.lon, lat: START.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.simClock = ''; this.env = '';
     this.last = { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } };
     this.settings = { light: 'auto', raining: false, source: 'sim' };
     this.esp = { queue: [], count: 0, lastAt: 0, device: '', last: null, battery: null, rssi: null };
@@ -76,7 +76,10 @@ export class Session {
   espStatus() { return { count: this.esp.count, ageMs: this.esp.lastAt ? this.now() - this.esp.lastAt : null, device: this.esp.device, battery: this.esp.battery, rssi: this.esp.rssi, features: this.esp.last, source: this.settings.source }; }
   hasFresh() { return this.esp.queue.length > 0 && this.now() - this.esp.lastAt < FRESH_MS; }
 
-  hours() { return (this.hour0 + this.t / 3600) % 24; }
+  // Two clocks. The sped-up one (her own time, ten seconds a window) is only a display of how fast the page runs: it is simHours()/simClock.
+  // Everything she senses and every record she keeps uses the real moment: hours() is the hour of the day by the sun where she stands, from the real UTC time.
+  simHours() { return (this.hour0 + this.t / 3600) % 24; }
+  hours(ms = this.utc()) { return solarHour(ms, this.walker.pos.lon); }
   lightNow() { const sel = this.settings.light; return sel === 'auto' ? lightPhaseAt(this.hours()) : sel; }
 
   async loadPois(pos) {
@@ -292,7 +295,7 @@ export class Session {
       const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
       this.t += dt; this.n++;
       this.cells.add(this.cellOf(pos));
-      const hour = this.hours(), light = this.lightNow(), raining = this.settings.raining;
+      const utcMs = this.utc(), hour = this.hours(utcMs), light = this.lightNow(), raining = this.settings.raining;
       const ctx = placeContext(pos, this.pois, this.walker.visited);
       const feat = sense ? { ...Object.fromEntries(FEATURES.map((k) => [k, sense.features[k] === null ? ((this.baselines.s[k] || {}).meanShort ?? 0.5) : sense.features[k]])), hue_dominant: sense.hue_dominant } : synthFeatures(ctx, { light, lum: this.settings.light === 'auto' ? lightLevel(hour) : undefined, raining, speed: this.walker.speed }, this.rnd);
       const z = this.baselines.z(feat); this.baselines.update(feat);
@@ -311,13 +314,13 @@ export class Session {
       this.tally(out.winner, label); if (out.inserted) this.tally(out.inserted, label);
       for (const id of [...this.labels.keys()]) if (!this.mind.gng.node(id)) this.labels.delete(id);
       this.winner = out.winner;
-      for (const f of out.fresh) { this.told.unshift({ t: this.t, place: place.name, fact: f.text }); this.events.push({ id: this.n, type: 'told' }); }
+      for (const f of out.fresh) { this.told.unshift({ t: this.t, utc: utcMs, place: place.name, fact: f.text }); this.events.push({ id: this.n, type: 'told' }); }
       if (this.told.length > 24) this.told.length = 24;
       if (out.forgot) this.events.push({ id: this.n, type: 'forgot' });
       this.last = out; this.placeName = label;
       const st = this.mind.stats();
       const row = {
-        id: this.n, t: this.t, lat: round(pos.lat), lon: round(pos.lon), place: label, light, weather: raining ? 'rain' : 'clear',
+        id: this.n, t: this.t, utc: utcMs, lat: round(pos.lat), lon: round(pos.lon), place: label, light, weather: raining ? 'rain' : 'clear',
         provenance: sense ? 'sensed (' + sense.device + '), real wikipedia facts' : 'simulated senses, real wikipedia facts',
         ...Object.fromEntries(FEATURES.map((k) => [k, round(feat[k])])),
         ...Object.fromEntries(FEATURES.map((k) => ['z_' + k, round(z[k], 2)])),
@@ -330,8 +333,9 @@ export class Session {
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
       this.sample(row);
       this.trail.push({ lon: pos.lon, lat: pos.lat }); if (this.trail.length > 400) this.trail.shift();
-      const h = this.hours();
-      this.clock = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor((h % 1) * 60)).padStart(2, '0');
+      const h = this.simHours();
+      this.clock = utcClock(utcMs, true);   // the real moment of this window, in UTC
+      this.simClock = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor((h % 1) * 60)).padStart(2, '0');   // the sped-up display clock
       this.env = `${light}${raining ? ', rain' : ''}${sense ? ' · real sensor' : ''} · ${ctx.food} food ${ctx.shops} shops ${ctx.landmarks} landmarks`;
       // she recalls a little as she goes, and every twenty windows she dreams
       // (hungry, it goes faster: a window in five becomes one in two at the worst)
@@ -377,7 +381,7 @@ export class Session {
     const g = this.mind.gng;
     const rows = sinceId ? this.rows.filter((r) => r.id > sinceId) : this.rows.slice(-rowsLimit);
     return {
-      n: this.n, t: this.t, clock: this.clock, env: this.env, placeName: this.placeName, last: this.last, stats: this.mind.stats(), winner: this.winner, seed: this.seed, settings: this.settings,
+      n: this.n, t: this.t, clock: this.clock, simClock: this.simClock, env: this.env, placeName: this.placeName, last: this.last, stats: this.mind.stats(), winner: this.winner, seed: this.seed, settings: this.settings,
       pos: this.trail[this.trail.length - 1], trail: this.trail.slice(-120),
       graph: {
         maxAge: g.o.maxAge,

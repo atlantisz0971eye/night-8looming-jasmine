@@ -35,7 +35,7 @@ export function twinContext(snap, { near = '' } = {}) {
   const marks = ((snap && snap.events) || []).filter((e) => MARK_WORDS[e.type]).slice(-12).map((e) => ({ windows_ago: Math.max(0, n - e.id), what: MARK_WORDS[e.type] }));
   return {
     now: {
-      clock: clean(snap && snap.clock, 8), where: clean(snap && snap.placeName, 80), near: clean(near, 80), weather_and_light: clean(snap && snap.env, 80),
+      clock_utc: clean(snap && snap.clock, 8), where: clean(snap && snap.placeName, 80), near: clean(near, 80), weather_and_light: clean(snap && snap.env, 80),
       pleasure_now: r2(last.P), mood_pleasure: r2(mood.P), mood_arousal: r2(mood.A), mood_dominance: r2(mood.D), energy: r2(last.energy), hunger: r2(last.hunger), frustration: r2(now.frus), surprise: r2(last.surprise),
       concepts: last.nodes ?? (snap && snap.stats && snap.stats.nodes) ?? null, facts_known: now.known ?? null,
     },

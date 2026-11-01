@@ -21,6 +21,20 @@ export function rng(seed) {
   };
 }
 
+// Real time. Her senses and her records use the real moment, in UTC (Greenwich), never the sped-up clock of the page.
+// utcClock: the hour and minute of a real moment in UTC. solarHour: the hour of the day by the sun where she stands (mean solar time: UTC plus
+// four minutes a degree of longitude), so that the light she is shown is the light of her real place at that real moment; in London it is UTC to the minute.
+export function utcClock(ms, seconds = false) {
+  const d = new Date(ms); if (!Number.isFinite(d.getTime())) return '--:--';
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + (seconds ? ':' + p(d.getUTCSeconds()) : '');
+}
+export function solarHour(ms, lon = 0) {
+  const d = new Date(ms); if (!Number.isFinite(d.getTime())) return 12;
+  const utc = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
+  return (((utc + (Number.isFinite(lon) ? lon : 0) / 15) % 24) + 24) % 24;
+}
+
 export function lightPhaseAt(hour) {
   return hour < 5 ? 'night' : hour < 7 ? 'dawn' : hour < 17 ? 'day' : hour < 18.5 ? 'golden' : hour < 20 ? 'dusk' : 'night';
 }
