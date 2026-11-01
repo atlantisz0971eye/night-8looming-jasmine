@@ -1,5 +1,5 @@
 // Night, 8looming Jasmine: the page.
-// One big map. You are the green dot. Yasmine is the red marker: she drifts around the neighbourhood as she talks, and the
+// One big map. You are the green dot. Jasmine is the red marker: she drifts around the neighbourhood as she talks, and the
 // places she names in her sentences are where the marker goes, so her trajectory is read back out of her words and she
 // keeps moving even when you stand still. Her speed is shaped (motion.js): she never flies and never lurches. She does not lead and sets no route. Position comes from GPS, or from
 // tapping the map in fly mode.
@@ -256,7 +256,7 @@ function getContext() {
   return ctx;
 }
 
-// ---- where Yasmine is ----
+// ---- where Jasmine is ----
 
 function pushTrail(pos) {
   const last = state.trail[state.trail.length - 1];
@@ -313,7 +313,7 @@ function followWords(text) {
   if (!way.length) return;
   if (!state.trail.length) pushTrail(nar.pos);
   way.forEach((w) => g.push(w));
-  if (g.catchUp()) log('Yasmine skips ahead: she was too far behind her own words');
+  if (g.catchUp()) log('Jasmine skips ahead: she was too far behind her own words');
 }
 
 // Put her at the hottest spot near you (or beside you when there is none). She is simply there.
@@ -325,11 +325,11 @@ function lockVoice(why) {
     state.narrator.moveTo(best);
     placeVoice(best);
     pushTrail(best);
-    log(`Yasmine settles at ${best.name} (${best.distance_m} m ${best.direction} of you): ${why}`);
+    log(`Jasmine settles at ${best.name} (${best.distance_m} m ${best.direction} of you): ${why}`);
   } else {
     state.narrator.beside(l, state.heading, 30);
     placeVoice(state.narrator.pos);
-    log(`nothing hot near you: Yasmine stays beside you (${why})`);
+    log(`nothing hot near you: Jasmine stays beside you (${why})`);
   }
   state.atNarrator.at = 0;
   syncVoicePin();
@@ -343,7 +343,7 @@ function applyGo(go, candidates) {
   if (!c) return;
   // she does not jump there: it joins her path, like any place she names
   state.glider.push({ name: c.name, lat: c.lat, lon: c.lon });
-  log(`Yasmine drifts towards ${c.name} (${c.distance_m} m ${c.direction} of you)`);
+  log(`Jasmine drifts towards ${c.name} (${c.distance_m} m ${c.direction} of you)`);
 }
 
 function onSentence(text) {
@@ -380,7 +380,7 @@ function renderWhere() {
   const el = $('where-she');
   const nar = state.narrator;
   if (!state.started) {
-    el.textContent = 'Press START. Yasmine will find you.';
+    el.textContent = 'Press START. Jasmine will find you.';
     return;
   }
   if (!nar.pos || !state.position) {
@@ -389,7 +389,7 @@ function renderWhere() {
   }
   const w = where(state.position, nar.pos);
   const away = w.distance_m < 40 ? 'right here' : `${w.distance_m} m ${w.direction} of you`;
-  el.textContent = nar.place ? `Yasmine is at ${nar.place.name}, ${away}` : `Yasmine is ${away}`;
+  el.textContent = nar.place ? `Jasmine is at ${nar.place.name}, ${away}` : `Jasmine is ${away}`;
 }
 
 // Once a second: if you have wandered far from her she settles somewhere nearer you.
@@ -437,7 +437,7 @@ async function updateHeat(pos, jumped) {
 
 // ---- position ----
 
-// With follow on, keep you and Yasmine both on screen: the map moves only when one of you is about to leave it.
+// With follow on, keep you and Jasmine both on screen: the map moves only when one of you is about to leave it.
 let lastFrame = 0;
 function frameBoth(force = false) {
   if (!state.follow || !state.map || !state.position) return;

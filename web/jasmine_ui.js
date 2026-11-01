@@ -16,7 +16,11 @@ export function initJasmine(host) {
   if (!talk || !text) return null;
   const history = [], asked = []; let busy = false, rec = null, listening = false, fade = null, speaking = false, openMic = false, lastAsk = 0, lastSaid = '';
   lang.value = /^zh/i.test(navigator.language || '') ? 'zh-CN' : 'en-GB';
-  const setNote = (t) => { note.textContent = t; };
+  // the scrollback in TALK: what was said to her, what was done, and what she said; and, under it, a line of what is happening now (status)
+  const entries = [{ cls: 'dim', t: note.textContent.trim() }]; let status = '';
+  const render = () => { note.textContent = ''; for (const e of status ? [...entries, { cls: '', t: status }] : entries) { const d = document.createElement('div'); if (e.cls) d.className = e.cls; d.textContent = e.t; note.appendChild(d); } note.scrollTop = note.scrollHeight; };
+  const setNote = (t) => { status = t; render(); };
+  const log = (cls, t) => { entries.push({ cls, t }); if (entries.length > 80) entries.splice(1, entries.length - 80); render(); };
   const caption = (t, ms) => { say.textContent = t; say.classList.toggle('on', Boolean(t)); clearTimeout(fade); if (t) fade = setTimeout(() => say.classList.remove('on'), ms ?? Math.max(6000, t.length * 110)); };
 
   // Her voice: ElevenLabs through /api/speak (the same access code, and ELEVENLABS_JASMINE_VOICE_ID if the owner set a voice for her, else the narrator's), and when that cannot be had
@@ -44,7 +48,7 @@ export function initJasmine(host) {
         }
         const j = await r.json().catch(() => ({})); why = j.error || 'status ' + r.status;
       } catch (e) { why = String((e && e.message) || e); }
-      setNote(note.textContent + `\n· ElevenLabs voice not used (${why.slice(0, 140)}): the browser's voice instead`);
+      log('dim', `· ElevenLabs voice not used (${why.slice(0, 140)}): the browser's voice instead`);
       await localSpeak(t);
     } finally { speaking = false; if (openMic) setTimeout(startRec, 500); }
   }
@@ -53,12 +57,12 @@ export function initJasmine(host) {
     utterance = String(utterance || '').trim(); if (!utterance || busy) return;
     const code = host.code();
     if (!code) { codeRow.hidden = false; setNote('Jasmine needs the access code.'); codeIn.focus(); return; }
-    busy = true; talk.disabled = send.disabled = true; setNote('…'); caption('“' + utterance + '”', 3000);
+    busy = true; talk.disabled = send.disabled = true; log('you', '› ' + utterance); setNote('…'); caption('“' + utterance + '”', 3000);
     try {
       const cands = await host.cands(), twin = host.twin ? await host.twin() : null, visited = host.visited ? await host.visited() : [], r = await askJasmine({ utterance, state: host.state(), cands, history, twin, visited, code });
       if (!r.ok) {
-        if (r.status === 401) { codeRow.hidden = false; setNote('The access code is not right.'); }
-        else setNote(r.error || 'Jasmine did not answer.');
+        setNote(''); if (r.status === 401) { codeRow.hidden = false; log('bad', 'The access code is not right.'); }
+        else log('bad', r.error || 'Jasmine did not answer.');
         return;
       }
       const { steps, notes } = plan(r.actions, cands), did = [], failed = [];
@@ -78,11 +82,16 @@ export function initJasmine(host) {
       // what she says is true of what happened: if she asked for something and none of it was done (or one thing failed), her own words are not spoken, the failure is
       const wanted = r.actions.length + r.dropped.length > 0, why = [...failed, ...(wanted && !steps.length ? [...notes, ...r.dropped.map((d) => d.why || String(d))] : [])];
       const said = why.length ? (CJK.test(utterance) ? '没有做成：' : 'Not done: ') + why.join(CJK.test(utterance) ? '；' : '; ') : r.say;
-      const lines = [...did.map((d) => '→ ' + d), ...failed.map((n) => '✗ ' + n), ...notes.map((n) => '· ' + n), ...r.dropped.map((d) => '· ' + (d.why || d))];
-      setNote(lines.join('\n') || (twin ? 'no action' : 'no action (she could not see Yasmine\'s inner state: the background mind is an older version)')); caption(said); speak(said);
+      setNote('');
+      for (const d of did) log('did', '→ ' + d);
+      for (const n of failed) log('bad', '✗ ' + n);
+      for (const n of notes) log('dim', '· ' + n);
+      for (const d of r.dropped) log('dim', '· ' + (d.why || d));
+      if (!did.length && !failed.length && !notes.length && !r.dropped.length && !twin) log('dim', '· no action (she could not see Yasmine\'s inner state: the background mind is an older version)');
+      log('her', '◇ ' + said); caption(said); speak(said);
       history.push({ you: utterance, say: said }); if (history.length > 12) history.shift();
       text.value = ''; if (steps.length && !failed.length && host.done) host.done();
-    } catch (e) { setNote('Jasmine failed: ' + (e.message || e)); }
+    } catch (e) { setNote(''); log('bad', 'Jasmine failed: ' + (e.message || e)); }
     finally { busy = false; talk.disabled = send.disabled = false; }
   }
 

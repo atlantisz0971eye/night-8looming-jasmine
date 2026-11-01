@@ -55,7 +55,7 @@ export class Voice {
     return fetch('/api/speak', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
-      body: JSON.stringify({ text, previous, next }),
+      body: JSON.stringify({ text, previous, next, voice: 'jasmine' }),   // the map page's voice is Jasmine's (her own voice when ELEVENLABS_JASMINE_VOICE_ID is set, else the narrator's)
     })
       .then((r) => {
         if (r.ok) return r.blob();

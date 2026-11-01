@@ -19,8 +19,8 @@ import { stateOf } from './agent.js';
 import { twinContext } from './twin.js';
 import { candidates as placeCands, nearestName, GAZETTEER, visitedPoints, visitedAt } from './places.js';
 
-// The terminal page has every control; the exhibition page has almost none. A control that is not on the page is a detached stand-in (with the value the terminal would start with), so the one script serves both.
-const EXHIBITION = document.body.classList.contains('exhibition');   // the mode the page opened in; the page can be switched (setUI)
+// Every control is in the terminal drawer. A control that is not on the page (the MIND select, which the switch in WORLD replaced) is a detached stand-in with the value the page starts with.
+const EXHIBITION = document.body.classList.contains('exhibition');   // the drawer was closed when the page opened: a wall, not a desk, so her time runs faster
 const STANDIN = { 's-source': 'local', 's-input': 'sim', 's-pace': '1.4', 's-speed': '1', 's-light': 'auto', 'c-span': 'all', 'm-mode': 'z', 'm-win': '120' }, standins = {};
 const $ = (id) => document.getElementById(id) || standins[id] || (standins[id] = Object.assign(document.createElement('canvas'), { value: STANDIN[id] || '', checked: false }));
 const PITCH = 6;                               // css pixels between dots
@@ -186,6 +186,7 @@ function renderPanel() {
   $('g-esp').innerHTML = espHtml(v);
   $('g-sup').innerHTML = supHtml(v);
   $('g-face').hidden = !faceOn; $('g-mood').hidden = faceOn; $('b-face').textContent = faceOn ? 'BARS' : 'FACE';
+  $('t-live').textContent = `energy ${(s.energy ?? 0).toFixed(2)} · hunger ${s.hunger.toFixed(2)}`;
 }
 
 // ---------------------------------------------------------------- the endless dot canvas
@@ -196,9 +197,7 @@ let lw = 100, lh = 60, dpr = 1, bg = null;
 function layout() {
   if (window.innerWidth < 50 || window.innerHeight < 50) return;
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const root = document.documentElement;
-  const bar_ = document.querySelector('.gbar'); root.style.setProperty('--barh', (bar_ ? bar_.offsetHeight : 0) + 'px');
-  root.style.setProperty('--mh', '0px');   // the drawers lie over the dots; the dots are never resized by them
+  // the terminal and the map lie over the dots and the dots are never resized by them: the stage is moved up instead (CSS, --inset)
   const r = dots.getBoundingClientRect(); if (r.width < 20 || r.height < 20) return;
   dots.width = Math.round(r.width * dpr); dots.height = Math.round(r.height * dpr);
   lw = Math.max(20, Math.floor(r.width / PITCH)); lh = Math.max(20, Math.floor(r.height / PITCH));
@@ -395,6 +394,7 @@ function setMode(m) {
 function setup() {
   try { map = createMap({ container: 'gmap' }); } catch (e) { $('gmap').textContent = 'map unavailable'; }
   window.addEventListener('resize', layout); layout();
+  $('s-speed').value = String(rate);
   newLocal();
   $('s-source').onchange = () => setMode($('s-source').value);
   { const sw = document.getElementById('sw-bg'); if (sw) sw.onchange = () => setMode(sw.checked ? 'remote' : 'local'); }
@@ -460,7 +460,7 @@ function setup() {
     try {
       const { mountBody } = await import('./embed/body-embed.js');
       flesh = mountBody($('body3d'), { getView: () => V(), background: dots, mediapipeBase: './body-app/mediapipe', orientUrl: mode === 'remote' ? remote.base : null, orbitDom: dots });
-      document.body.classList.add('body-on'); window.fleshBody = flesh; if (!document.body.classList.contains('terminal')) showEnter();
+      document.body.classList.add('body-on'); window.fleshBody = flesh; if (!document.body.classList.contains('term-open')) showEnter();
     } catch (e) { $('b-flesh').textContent = 'FLESH: N/A'; console.warn('the flesh could not start:', e.message); }
   }
   $('b-flesh').onclick = () => setFlesh(!flesh);
@@ -472,7 +472,7 @@ function setup() {
   } else startFlesh();
   jas = initJasmine(jasmineHost());
   setTimeout(() => warmProbes(), 2500);
-  drawers(); exhibitionKeys(); exhibitionDot(); setUI(document.body.classList.contains('terminal') ? 'terminal' : 'exhibition', true);
+  terminalUI(); mapUI(); bodyControls(); keys();
   schedule();
   requestAnimationFrame(frame);
   window.garden = { mapInfo() { if (!map || !glide.to) return null; const c = map.map.getCanvas(), q = map.map.project([glide.to.lon, glide.to.lat]); return { zoom: +map.map.getZoom().toFixed(2), x: Math.round(q.x), y: Math.round(q.y), w: c.clientWidth, h: c.clientHeight, mps: Math.round(mps) }; }, glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
@@ -560,28 +560,59 @@ function jasmineHost() {
   };
 }
 
-// The terminal's drawers: MIND (left), MAP (right), CURVE and MATRIX (bottom), and the MORE sheet of dials. Each is pulled out by its tab on the edge or its button in the bar.
-// On a phone only one is out at a time, and all start in; on a desk the first two start out and what was left out or in is remembered.
-function drawers() {
-  const phone = () => window.matchMedia('(max-width: 760px)').matches, ds = [...document.querySelectorAll('.drawer')], more = document.getElementById('more'), bMore = document.getElementById('b-more');
-  const shown = (d) => d.classList.contains('open');
-  const mark = () => { document.querySelectorAll('.tog[data-drawer]').forEach((b) => b.classList.toggle('on', shown(document.getElementById('d-' + b.dataset.drawer) || document.getElementById(b.dataset.drawer)))); bMore.classList.toggle('on', !more.hidden); bMore.setAttribute('aria-expanded', String(!more.hidden)); };
-  const set = (d, on) => {
-    d.classList.toggle('open', on); if (!phone()) store.set('drawer_' + d.dataset.key, on ? '1' : '0');
-    if (d.dataset.key === 'matrix') { matrixOn = on; document.body.classList.toggle('nomatrix', !on); if (on) drawM(); }
-    if (on && phone()) { for (const o of ds) if (o !== d && shown(o)) set(o, false); more.hidden = true; }
-    mark();
-  };
-  const find = (k) => ds.find((d) => d.dataset.key === k);
-  for (const d of ds) {
-    const dflt = d.dataset.key === 'matrix' ? '0' : '1', on = !phone() && store.get('drawer_' + d.dataset.key, dflt) === '1';
-    d.classList.toggle('open', on); if (d.dataset.key === 'matrix') { matrixOn = on; document.body.classList.toggle('nomatrix', !on); }
-    d.querySelector('.handle').onclick = () => set(d, !shown(d));
+// The terminal: a drawer pulled up from the bottom edge, with five tabs (TALK, MIND, RUN, WORLD, SYSTEM). Three heights: closed (only its handle), half, and full. It is pulled by its handle (drag, or tap to open and close),
+// by the red ring, or by the key T. While it is out the stage is moved up (CSS, from --th), so that the body sits in the space that is left; pulled in, the stage has nothing over it but the map and her last words.
+// What the page opened as is remembered: the drawer is closed in the exhibition, and at its last height in the terminal.
+function insets() {
+  const root = document.documentElement, mc = document.getElementById('mapcard'), st = mc.dataset.state, phone = matchMedia('(max-width: 760px)').matches, H = window.innerHeight;
+  const res = st === 'wide' ? Math.min(H * (phone ? 0.34 : 0.36), phone ? 1e9 : 320) + 12 : st === 'card' && phone ? H * 0.18 + 12 : 0;   // what the map takes from the stage (a card in a corner takes none on a desk)
+  root.style.setProperty('--mapres', Math.round(res) + 'px');
+  document.body.classList.toggle('map-card', st === 'card');
+}
+let termState = 'closed', termTab = store.get('term_tab', 'talk'), termApi = null;
+function terminalUI() {
+  const term = document.getElementById('term'), handle = document.getElementById('t-handle'), dot = document.getElementById('dot'), root = document.documentElement;
+  const tabs = [...document.querySelectorAll('#t-tabs button')], panes = [...document.querySelectorAll('.tpane')];
+  const phone = () => matchMedia('(max-width: 760px)').matches;
+  const heights = () => { const H = window.innerHeight; return { closed: 0, half: Math.round(Math.min(H * (phone() ? 0.54 : 0.46), 520)), full: Math.round(H - 48) }; };
+  const heightNow = () => term.getBoundingClientRect().height;
+  const setH = (px) => { root.style.setProperty('--th', Math.round(px) + 'px'); };
+  const syncRun = () => { matrixOn = termState !== 'closed' && termTab === 'run'; if (matrixOn) requestAnimationFrame(drawM); };
+  function setState(st, remember = true) {
+    termState = st; term.dataset.state = st; document.body.classList.toggle('term-open', st !== 'closed'); dot.setAttribute('aria-expanded', String(st !== 'closed'));
+    setH(heights()[st]);
+    if (remember) { store.set('ui', st === 'closed' ? 'exhibition' : 'terminal'); if (st !== 'closed') store.set('term_state', st); }
+    if (st !== 'closed') { const e = document.getElementById('enter'); if (e) e.hidden = true; }
+    syncRun(); setTimeout(() => { if (map) map.resize(); drawM(); }, 320);
   }
-  document.querySelectorAll('.tog[data-drawer]').forEach((b) => { b.onclick = () => { const d = find(b.dataset.drawer); set(d, !shown(d)); }; });
-  bMore.onclick = () => { more.hidden = !more.hidden; if (!more.hidden && phone()) for (const o of ds) if (shown(o)) set(o, false); mark(); };
-  document.querySelectorAll('details').forEach((el, i) => { const k = 'sec_' + (el.querySelector('summary') || { textContent: i }).textContent.trim(); const v = store.get(k, null); if (v !== null) el.open = v === '1'; el.addEventListener('toggle', () => store.set(k, el.open ? '1' : '0')); });
-  mark();
+  function setTermTab(t) {
+    termTab = t; store.set('term_tab', t);
+    tabs.forEach((b) => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); });
+    panes.forEach((p) => { p.hidden = p.dataset.pane !== t; });
+    if (t === 'run' && termState === 'half') setState('full');   // a chart wants room: the curve is read with the drawer pulled right up (pull it down again to see her)
+    syncRun();
+  }
+  const toggle = () => setState(termState === 'closed' ? (store.get('term_state', 'half') === 'full' ? 'full' : 'half') : 'closed');
+  tabs.forEach((b) => { b.onclick = () => setTermTab(b.dataset.tab); });
+  // the handle: drag it to any height (it settles on the nearest of closed, half and full); a tap opens or closes
+  let drag = null;
+  handle.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, h: heightNow(), moved: 0 }; try { handle.setPointerCapture(e.pointerId); } catch { /* a pointer that has gone */ } document.body.classList.add('dragging'); });
+  handle.addEventListener('pointermove', (e) => { if (!drag) return; const dy = drag.y - e.clientY; drag.moved = Math.max(drag.moved, Math.abs(dy)); if (drag.moved > 6) setH(Math.max(0, Math.min(heights().full, drag.h + dy))); });
+  handle.addEventListener('pointerup', () => {
+    if (!drag) return; const d = drag; drag = null; document.body.classList.remove('dragging');
+    if (d.moved <= 6) { toggle(); return; }
+    const hs = heights(), h = heightNow(), near = Object.entries(hs).sort((a, b) => Math.abs(a[1] - h) - Math.abs(b[1] - h))[0][0];
+    setState(near);
+  });
+  handle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  dot.onclick = toggle;
+  window.addEventListener('resize', () => { setH(heights()[termState]); insets(); });
+  setTermTab(termTab); insets();
+  const opens = document.body.classList.contains('terminal');   // the page opened as the terminal (?ui=terminal, or as it was left)
+  document.body.classList.add('dragging');   // no sliding in at load: the drawer is there as it was left
+  setState(opens ? (store.get('term_state', 'half') === 'full' ? 'full' : 'half') : 'closed', false);
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('dragging')));
+  termApi = { toggle, open: (t) => { if (t) setTermTab(t); if (termState === 'closed') setState('half'); }, close: () => setState('closed'), tab: setTermTab };
 }
 // The exhibition's one button: it asks for the gyroscope (a phone needs a tap for that) and the camera. ?camera=1 starts the camera without it (a machine that has been given leave once).
 function showEnter() {
@@ -594,55 +625,64 @@ function showEnter() {
     await f.startCamera();
   };
 }
-// One page with two faces. The exhibition: the dots and the body, and the map if it is wanted. The terminal: the same page with its panels (the mind, the curve and the matrix, the dials).
-// They are the same page and so the same mind: nothing to keep in step. The red dot has the switch, and the page opens as it was left (or as ?ui= says).
-let mapOn = store.get('map_on', '1') === '1';
-function setMap(on) {
-  mapOn = on; store.set('map_on', on ? '1' : '0'); document.getElementById('gmap').classList.toggle('off', !on);
-  const sw = document.getElementById('sw-map'), b = document.getElementById('b-map'); if (sw) sw.checked = on; if (b) b.classList.toggle('on', on);
-  if (on && map) setTimeout(() => map.resize(), 60);
+// The map: a card on the stage that is pulled out and in. Three sizes: a tab, a card, and wide (the whole width). Drag its top edge up or down, or use the two arrows; M puts it away and brings it back.
+function mapUI() {
+  const mc = document.getElementById('mapcard'), head = document.getElementById('map-head'), order = ['tab', 'card', 'wide'], sw = document.getElementById('sw-map');
+  let st = store.get('map_state', null) || (store.get('map_on', '1') === '1' ? 'card' : 'tab'), last = st === 'tab' ? 'card' : st;
+  function set(next) {
+    st = next; if (st !== 'tab') last = st; mc.dataset.state = st; store.set('map_state', st); store.set('map_on', st === 'tab' ? '0' : '1'); if (sw) sw.checked = st !== 'tab';
+    insets(); setTimeout(() => { if (map) map.resize(); }, 320);
+  }
+  const step = (d) => set(order[Math.max(0, Math.min(2, order.indexOf(st) + d))]);
+  document.getElementById('map-less').onclick = (e) => { e.stopPropagation(); step(-1); };
+  document.getElementById('map-more').onclick = (e) => { e.stopPropagation(); step(1); };
+  let drag = null;
+  head.addEventListener('pointerdown', (e) => { if (e.target.closest('.mbtn')) return; drag = { y: e.clientY, moved: 0, done: false }; try { head.setPointerCapture(e.pointerId); } catch { /* a pointer that has gone */ } document.body.classList.add('dragging'); });
+  head.addEventListener('pointermove', (e) => { if (!drag || drag.done) return; const dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.abs(dy)); if (dy < -28) { drag.done = true; step(1); } else if (dy > 28) { drag.done = true; step(-1); } });
+  head.addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; document.body.classList.remove('dragging'); if (d.moved <= 6 && !d.done && st === 'tab') set('card'); });
+  if (sw) sw.onchange = () => setMap(sw.checked);
+  setMapImpl = (on) => set(on ? last : 'tab');
+  mc.dataset.state = st; if (sw) sw.checked = st !== 'tab'; insets(); setTimeout(() => { if (map) map.resize(); }, 400);
 }
-function setUI(ui) {
-  const term = ui === 'terminal';
-  document.body.classList.toggle('terminal', term); document.body.classList.toggle('exhibition', !term); store.set('ui', ui);
-  const sw = document.getElementById('sw-term'), enter = document.getElementById('enter'); if (sw) sw.checked = term; if (enter && term) enter.hidden = true;
-  matrixOn = term && document.getElementById('matrix').classList.contains('open');
-  setMap(mapOn); layout(); if (map) map.resize(); drawM();
-}
-// The red dot (top left). Closed: nothing but the dots, the body and the map. Open: the camera's notice, her dreams, and three things to do: switch the camera on or off,
-// switch to the terminal (the same Yasmine, if the background mind is running), and recentre the view of a phone. The dot is a solid, slowly pulsing red while the camera is on, and the notice
-// opens by itself for a few seconds when it starts (a camera must never be on without saying so).
-function exhibitionDot() {
-  const dot = document.getElementById('dot'), panel = document.getElementById('info'), cam = document.getElementById('sw-cam'), term = document.getElementById('sw-term'); let wasOn = false, timer = null;
-  const show = (on, remember = true) => { document.body.classList.toggle('info-on', on); panel.hidden = !on; if (on) document.documentElement.style.setProperty('--infoH', panel.offsetHeight + 'px'); dot.setAttribute('aria-expanded', String(on)); if (remember) store.set('info', on ? '1' : '0'); };
-  show(store.get('info', '0') === '1', false);
-  dot.onclick = () => { clearTimeout(timer); show(panel.hidden); };
+let setMapImpl = () => {};
+const mapIsOn = () => document.getElementById('mapcard').dataset.state !== 'tab';
+function setMap(on) { setMapImpl(on); }
+
+// The body's own controls, which are in SYSTEM now (they were a row of buttons over the body), and the red ring: solid while the camera is on (a camera must never be on without saying so; its notice
+// stays at the top left of the stage while it is), and pulled to open the terminal.
+function bodyControls() {
+  const dot = document.getElementById('dot'), $b = (id) => document.getElementById(id), camB = $b('sw-cam-btn'), fakeB = $b('b-fakecam'), gyroB = $b('b-gyro'), orbitB = $b('b-orbit'), legendB = $b('b-legend');
+  const flesh = () => window.fleshBody || null, noEnter = () => { const e = $b('enter'); if (e) e.hidden = true; };
   setInterval(() => {
-    const f = window.fleshBody, on = Boolean(f && f.store.cam.mode !== 'off');
-    dot.classList.toggle('cam-on', on); cam.checked = on;
-    if (on && !wasOn && panel.hidden) { show(true, false); timer = setTimeout(() => show(false, false), 7000); }   // the notice, for a moment
-    wasOn = on;
+    const f = flesh(), m = f ? f.store.cam.mode : 'off', on = m !== 'off';
+    dot.classList.toggle('cam-on', on); document.body.classList.toggle('cam-live', on);
+    if (!f) return;
+    camB.setAttribute('aria-pressed', String(m === 'camera')); camB.classList.toggle('on', m === 'camera');
+    fakeB.setAttribute('aria-pressed', String(m === 'fake')); fakeB.classList.toggle('on', m === 'fake');
+    gyroB.hidden = !f.gyroSupported(); gyroB.classList.toggle('on', Boolean(f.store.orient.active)); gyroB.setAttribute('aria-pressed', String(Boolean(f.store.orient.active)));
+    orbitB.classList.toggle('on', Boolean(f.store.orbit)); orbitB.setAttribute('aria-pressed', String(Boolean(f.store.orbit)));
   }, 400);
-  cam.onchange = () => { const f = window.fleshBody; if (!f) { cam.checked = false; return; } document.getElementById('enter').hidden = true; if (cam.checked) f.startCamera(); else f.stopCamera(); };
-  term.onchange = () => { setUI(term.checked ? 'terminal' : 'exhibition'); show(false); };
-  const mapSw = document.getElementById('sw-map'); mapSw.onchange = () => setMap(mapSw.checked); document.getElementById('b-map').onclick = () => setMap(!mapOn);
-  document.getElementById('b-recentre').onclick = () => { if (window.fleshBody) window.fleshBody.recentre(); };
+  camB.onclick = () => { const f = flesh(); if (!f) return; noEnter(); if (f.store.cam.mode === 'camera') f.stopCamera(); else f.startCamera(); };
+  fakeB.onclick = () => { const f = flesh(); if (!f) return; noEnter(); if (f.store.cam.mode === 'fake') f.stopCamera(); else f.startFake(); };
+  gyroB.onclick = () => { const f = flesh(); if (!f) return; if (f.store.orient.active) f.stopGyro(); else f.startGyro(); };
+  orbitB.onclick = () => { const f = flesh(); if (f) f.setOrbit(!f.store.orbit); };
+  legendB.onclick = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l' }));
+  $b('b-recentre').onclick = () => { if (flesh()) flesh().recentre(); };
 }
-// Nobody touches a button in the exhibition; a keyboard does what the footer does in the terminal: F flesh, M map, D dream now, P pause, R reset the camera
-function exhibitionKeys() {
+// A keyboard does what the terminal does: T the terminal, F flesh, M map, D dream now, P pause, R reset the camera, J talk to Jasmine, C camera, V fake camera, G gyroscope (L, the body's legend, is the body's own)
+function keys() {
   window.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase();
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.target && e.target.closest && e.target.closest('input, select, textarea'))) return; const k = e.key.toLowerCase();
     if (k === 'f') $('b-flesh').click();
-    else if (k === 'm') setMap(!mapOn);
-    else if (k === 't') setUI(document.body.classList.contains('terminal') ? 'exhibition' : 'terminal');
+    else if (k === 'm') setMap(!mapIsOn());
+    else if (k === 't' || k === 'h') termApi.toggle();
     else if (k === 'd') ctl({ dream: true });
     else if (k === 'p') $('b-play').click();
     else if (k === 'r') { follow = true; cam.zoom = 1.2; }
-    else if (k === 'h') document.getElementById('dot').click();
-    else if (k === 'j' && jas) { if (document.getElementById('info').hidden) document.getElementById('dot').click(); jas.toggleListen(); }
-    else if (k === 'c' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'camera') f.stopCamera(); else f.startCamera(); }
-    else if (k === 'v' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'fake') f.stopCamera(); else f.startFake(); }
-    else if (k === 'g' && window.fleshBody) { const f = window.fleshBody; if (f.store.orient.active) f.stopGyro(); else f.startGyro(); }
+    else if (k === 'j' && jas) { termApi.open('talk'); jas.toggleListen(); }
+    else if (k === 'c') document.getElementById('sw-cam-btn').click();
+    else if (k === 'v') document.getElementById('b-fakecam').click();
+    else if (k === 'g' && window.fleshBody) document.getElementById('b-gyro').click();
   });
 }
 setup();

@@ -1,183 +1,163 @@
-/* The Quiet Garden pages. One palette, one weight of line: ink black, a green rule, cream text, neon for what is alive, red only for what hurts or is chosen.
-   Terminal: the dots fill the screen and everything else is a drawer. Exhibition: nothing but the dots, the body and the map. */
-body.garden { overflow: hidden; background: #020403; --rule: #1b6b45; --ink: rgba(4,8,6,.9); }
-#dots { position: fixed; top: 0; left: 0; width: 100vw; height: calc(100vh - var(--barh, 0px)); display: block; cursor: grab; touch-action: none; }
-#dots.drag { cursor: grabbing; }
-.body3d { position: fixed; top: 0; left: 0; width: 100vw; height: calc(100vh - var(--barh, 0px)); pointer-events: none; }
-body.body-on #dots { opacity: 0; }
-.body3d .yb-bar { pointer-events: auto; }
-/* the body's own controls (camera, orbit, legend) sit at the top centre, out of the way of the drawers */
-body.garden .body3d .yb-bar { top: 40px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: 96vw; background: none; justify-content: center; }
-body.garden .body3d .yb-cam { top: 82px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
-.gdream { position: fixed; z-index: 3; left: 16px; right: 16px; bottom: calc(var(--barh, 0px) + 12px); margin: 0; text-align: center; color: var(--cream); font-size: 0.9rem; text-shadow: 0 0 6px #000, 0 0 2px #000; min-height: 1.4em; pointer-events: none; }
+/* The Quiet Garden page: a STAGE and a TERMINAL.
+   One palette, one weight of line: ink black, a green rule, cream text, neon green for Yasmine and what is alive, a cold blue for Jasmine, red only for what hurts, what listens and what is chosen.
+   The stage (#stage: the dots and her body, the map card, Jasmine's last words) is all that is seen with the terminal pulled in. The terminal is a drawer from the bottom edge: every word, number and dial.
+   Type: nothing under 12px; touch targets 44px on a phone. */
+:root { --th: 0px; --mapres: 0px; --inset: calc(var(--th) + var(--mapres)); }   /* set on the root by the page: the height of the terminal, and what the map takes from the stage */
+body.garden { overflow: hidden; background: #020403; --rule: #1b6b45; --ink: rgba(4, 8, 6, .96); --jas: #7fd8ff; }
 a { color: var(--neon); }
 
-/* one look for every control of the terminal */
-body.terminal button, body.terminal select { font: 0.72rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cream); background: #08110d; border: 1px solid var(--rule); border-radius: 0; box-shadow: none; min-height: 32px; padding: 0 10px; text-shadow: none; transform: none; }
-body.terminal button:hover, body.terminal select:hover { border-color: var(--neon); }
-body.terminal button:active { transform: none; box-shadow: none; }
-body.terminal button.on, body.terminal #b-play { color: #020403; background: var(--neon); border-color: var(--neon); }
-body.terminal label { font-size: 0.68rem; letter-spacing: 0.08em; color: var(--smoke); display: inline-flex; gap: 6px; align-items: center; }
-body.terminal .tiny { min-height: 24px; padding: 0 8px; font-size: 0.62rem; margin: 4px 0; }
+/* ---- the stage: the dots and the body fill the screen; with the drawer out (or a wide map), the whole stage is moved up, by half of what is covered, so that her body sits in the middle of the space that is left */
+.stage { position: fixed; inset: 0; z-index: 1; transform: translateY(calc(var(--inset) / -2)); transition: transform .28s ease; pointer-events: none; }
+body.dragging .stage, body.dragging .term, body.dragging .mapcard { transition: none; }
+#dots { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; pointer-events: auto; }
+#dots.drag { cursor: grabbing; }
+.body3d { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+body.body-on #dots { opacity: 0; }
+/* the body's own buttons are in the terminal now (SYSTEM); what stays on the stage is the camera's notice, at the top left, which must be seen whenever the camera is on */
+body.garden .body3d .yb-bar { display: none; }
+body.garden .body3d .yb-cam { position: fixed; left: 14px; top: calc(max(8px, env(safe-area-inset-top)) + 48px); right: auto; bottom: auto; text-align: left; width: min(86vw, 340px); font-size: 0.75rem; transform: translateY(calc(var(--inset) / 2)); transition: transform .28s ease; }
+body.garden .body3d .yb-legend { top: 80px; max-width: min(86vw, 340px); font-size: 0.75rem; pointer-events: auto; max-height: 60vh; overflow: auto; }
 
-/* the name and two links, small, over the dots */
-.gtop { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 14px; right: 14px; z-index: 3; display: flex; gap: 16px; align-items: baseline; justify-content: space-between; pointer-events: none; }
-.gtop > * { pointer-events: auto; }
-.gtop h1 { margin: 0; font: 400 1.15rem/1 var(--display); letter-spacing: 0.14em; color: var(--neon); text-shadow: 0 0 8px rgba(61,255,143,.6); }
-.gtop h1 i { font: 0.62rem var(--mono); letter-spacing: 0.2em; color: var(--smoke); text-transform: uppercase; margin-left: 8px; text-shadow: none; }
-.gtop nav { display: flex; gap: 14px; font-size: 0.68rem; letter-spacing: 0.1em; }
-.gtop nav a { text-decoration: none; border-bottom: 1px solid var(--rule); padding-bottom: 1px; }
+/* ---- words on the stage: Jasmine's last words, and under them what she dreamt, at the top (never over her body, and never under the drawer) */
+.caps { position: fixed; z-index: 4; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 4px); transform: translateX(-50%); width: min(80vw, 640px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.jsay { margin: 0; text-align: center; font: 0.95rem/1.5 var(--mono); color: var(--cream); text-shadow: 0 0 6px #000, 0 0 14px #000; opacity: 0; max-height: 0; overflow: hidden; transition: opacity .6s; }
+.jsay.on { opacity: 1; max-height: 9em; }
+.jsay::before { content: '◇ '; color: var(--jas); }
+.gdream { margin: 0; text-align: center; color: var(--smoke); font-size: 0.8rem; line-height: 1.45; text-shadow: 0 0 6px #000, 0 0 2px #000; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.gdream:empty { display: none; }
+@media (max-width: 760px) { .tlive { display: none; } }
 
-/* drawers: a body that slides in from an edge, and a tab that stays on the edge */
-.drawer { position: fixed; z-index: 3; transition: transform .28s ease; }
-.drawer .handle { position: absolute; z-index: 1; min-height: 0 !important; height: auto; padding: 8px 5px !important; background: var(--ink) !important; font-size: 0.6rem !important; letter-spacing: 0.2em !important; color: var(--smoke) !important; }
-.drawer.open .handle { color: var(--neon) !important; }
-.drawer .dbody { font-size: 0.72rem; background: rgba(4,8,6,.97); border: 1px solid var(--rule); overflow: auto; max-height: inherit; }
-.drawer.left { left: 0; top: 52px; width: min(340px, 90vw); max-height: calc(100vh - var(--barh, 56px) - 66px); transform: translateX(-100%); }
-.drawer.left.open { transform: none; }
-.drawer.left .handle { left: 100%; top: 0; writing-mode: vertical-rl; border-left: 0 !important; }
-.drawer.bottom { left: 0; right: 0; bottom: var(--barh, 56px); height: min(46vh, 420px); transform: translateY(100%); }
-.drawer.bottom.open { transform: none; }
-.drawer.bottom .handle { bottom: 100%; left: 18px; border-bottom: 0 !important; }
-.drawer.bottom .dbody { height: 100%; display: flex; flex-direction: column; overflow: hidden; background: rgba(3,6,5,.94); }
-body.terminal:not(.nomatrix) .gdream { bottom: calc(var(--barh, 56px) + min(46vh, 420px) + 12px); }
-body.terminal:not(.nomatrix) .drawer.left .dbody { max-height: calc(100vh - var(--barh, 56px) - min(46vh, 420px) - 66px); }
-
-/* inside the mind drawer */
-details { border-bottom: 1px solid #12301f; padding: 2px 12px; font-size: 0.72rem; }
-summary { cursor: pointer; list-style: none; padding: 7px 0; font: 400 0.8rem/1 var(--display); letter-spacing: 0.16em; color: var(--red); }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: '+'; float: right; color: var(--smoke); font-family: var(--mono); }
-details[open] > summary::after { content: '\2212'; }
-details > :last-child { margin-bottom: 8px; }
-.gline { margin: 2px 0; font-size: 0.72rem; } #g-note { padding: 0 12px 8px; }
-.gline.strong { color: var(--cream); font-size: 0.9rem; }
-.gline.dim { color: var(--smoke); }
-.bars { margin: 0; font: inherit; color: var(--neon); line-height: 1.35; white-space: pre-wrap; word-break: break-word; font-size: 0.7rem; }
-.face { width: 100%; max-width: 260px; aspect-ratio: 32 / 22; display: block; margin: 2px 0 6px; background: #020403; border: 1px solid var(--rule); }
-.face[hidden], #g-mood[hidden] { display: none; }
-.told { font-size: 0.68rem; color: var(--cream); line-height: 1.3; max-height: 26vh; overflow: auto; }
-.told p { margin: 0 0 5px; color: var(--smoke); }
-.told b { color: var(--neon); font-weight: 400; }
-.esp { font-size: 0.68rem; color: var(--smoke); line-height: 1.35; }
-.esp b { color: var(--neon); font-weight: 400; }
-.esp .row { display: flex; gap: 4px; align-items: center; }
-.esp .meter { display: inline-block; height: 5px; background: var(--rule); margin-right: 3px; vertical-align: middle; }
-#l-input[hidden] { display: none; }
-.sup { font-size: 0.68rem; color: var(--smoke); line-height: 1.35; }
-.sup b { color: var(--neon); font-weight: 400; }
-.sup .ch { color: var(--cream); }
-.sup .no { color: var(--red); }
-.sup p { margin: 3px 0; }
-.glegend { font-size: 0.66rem; line-height: 1.3; color: var(--cream); }
-.glegend p { margin: 4px 0; }
-.glegend b { color: var(--red); font-weight: 400; }
-.lg.g { color: var(--neon); } .lg.r { color: var(--red); }
-
-/* the curve and the matrix */
-.mhead { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; padding: 6px 12px; font-size: 0.68rem; color: var(--smoke); }
-.mhead select { min-height: 24px !important; }
-.tabs { display: inline-flex; }
-.tab { min-height: 26px !important; font-size: 0.66rem !important; }
-.tab.on { color: var(--cream) !important; background: #123222 !important; border-color: var(--rule) !important; }
-.mh { display: contents; }
-.mh[hidden], #mcanvas[hidden], #ccanvas[hidden] { display: none; }
-.chk { display: inline-flex; gap: 3px; align-items: center; margin-right: 6px; color: var(--cream); }
-#mcanvas, #ccanvas { flex: 1; width: 100%; min-height: 0; cursor: crosshair; display: block; }
-.mdetail { margin: 0; padding: 2px 12px 6px; font-size: 0.68rem; color: var(--cream); min-height: 1.3em; }
-
-/* the bar of the few things that are used all the time, and the sheet of the dials that are not */
-.gbar { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: #030605; border-top: 1px solid var(--rule); }
-.gbar .sp { flex: 1; }
-.more { position: fixed; z-index: 4; right: 8px; bottom: calc(var(--barh, 56px) + 6px); width: min(340px, calc(100vw - 16px)); display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; background: var(--ink); border: 1px solid var(--rule); }
-.more[hidden] { display: none; }
-.more label { width: 100%; justify-content: space-between; }
-.more select { min-width: 150px; }
-.more button { flex: 1 1 45%; }
-
-/* a phone: one drawer at a time, wider and taller, bigger things to touch */
-@media (max-width: 760px) {
-  .gtop h1 { font-size: 1rem; } .gtop h1 i { display: none; }
-  .drawer.left { width: min(92vw, 380px); }
-  .drawer.left { max-height: calc(100vh - var(--barh, 56px) - 66px); }
-  .drawer.bottom { height: 58vh; }
-  body.terminal:not(.nomatrix) .gdream { bottom: calc(var(--barh, 56px) + 58vh + 10px); }
-  .mh > span:first-child { display: none; }
-  .gbar { gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); overflow-x: auto; }
-  .gbar button, .gbar select { flex: none; }
-  body.terminal button, body.terminal select { min-height: 38px; }
-  .gbar button { padding: 0 7px; font-size: 0.62rem; letter-spacing: 0.03em; }
-  .gbar .sp { display: none; }
-  .gbar .tog:first-of-type { margin-left: auto; }
-  body.garden .body3d .yb-bar button { font-size: 0.6rem; padding: 3px 6px; } body.garden .body3d .yb-bar { gap: 5px; }
-  .gdream { font-size: 0.8rem; left: 10px; right: 10px; }
-}
-
-body.terminal input[type=checkbox] { width: 14px; height: 14px; margin: 0; accent-color: var(--neon); }
-.mhead label { flex-wrap: wrap; row-gap: 4px; }
-.gdream { z-index: 2; }
-.drawer .dbody, .told { scrollbar-width: thin; scrollbar-color: #1b6b45 #020403; }
-
-/* the one button of the exhibition, for a visitor or a phone: it asks for the camera and the gyroscope (a phone wants a tap for the second) */
-.enter { position: fixed; z-index: 4; left: 50%; bottom: calc(var(--mapH) + 34px); transform: translateX(-50%); width: min(92vw, 430px); text-align: center; }
-.enter[hidden] { display: none; }
-.enter button { font: 0.8rem var(--mono); letter-spacing: 0.3em; color: #020403; background: var(--neon); border: 0; border-radius: 0; box-shadow: none; text-shadow: none; transform: none; padding: 14px 34px; min-height: 48px; }
-.enter p { margin: 10px 0 0; font-size: 0.68rem; line-height: 1.4; color: var(--smoke); text-shadow: 0 0 4px #000; }
-
-/* the exhibition: the dots and the body fill the screen; the map is a flat strip along the bottom; and every word is behind one red dot (top left): tap it for the camera's notice, her dreams and
-   a few switches, tap again to put them away */
-body.garden { --mapH: min(15vh, 124px); }
-@media (min-width: 641px) { body.garden { --mapH: min(19vh, 150px); } }
-body.exhibition { --barh: 0px; --mh: 0px; }
-/* the map: a flat strip along the bottom, in both faces of the page (above the bar in the terminal); off when it is switched off */
-.gmap { position: fixed; z-index: 3; left: 12px; right: 12px; bottom: calc(var(--barh, 0px) + max(12px, env(safe-area-inset-bottom))); width: auto; height: var(--mapH); border: 1px solid var(--rule); background: #050606; opacity: 0.92; }
-.gmap.off { display: none; }
-body.terminal .gmap { bottom: calc(var(--barh, 56px) + 10px); }
-/* the faces of the page: what belongs to the terminal is not there in the exhibition, and the other way about */
-body.exhibition .gtop, body.exhibition .drawer, body.exhibition .gbar, body.exhibition .more { display: none !important; }
-body.terminal .enter { display: none; }
-body.terminal .gtop h1 { margin-left: 44px; }
-body.terminal .gdream { bottom: calc(var(--barh, 56px) + var(--mapH) + 24px); }
-body.exhibition .gmap.off + .gdream { bottom: 20px; }
-body.terminal.nomatrix .gmap.off + .gdream { bottom: calc(var(--barh, 56px) + 16px); }
-.gmap.off ~ .enter { bottom: 28px; }
-body.exhibition .yb-bar { display: none; }
-body.exhibition .gdream { left: 14px; right: 14px; bottom: calc(var(--mapH) + 30px); text-align: center; font-size: 0.9rem; }
-body.exhibition:not(.info-on) .gdream, body.exhibition:not(.info-on) .body3d .yb-cam { display: none; }
-body.garden.exhibition .body3d .yb-cam { top: calc(max(8px, env(safe-area-inset-top)) + 46px + var(--infoH, 160px) + 10px); left: 14px; right: auto; bottom: auto; transform: none; text-align: left; width: min(86vw, 340px); }
-body.garden .reddot { all: unset; position: fixed; z-index: 5; top: max(8px, env(safe-area-inset-top)); left: 8px; width: 44px; height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+/* ---- the red ring, top left: the one thing always shown (it opens the terminal). Solid and pulsing while the camera is on; the microphone says MIC OPEN beside it */
+body.garden .reddot { all: unset; position: fixed; z-index: 7; top: max(8px, env(safe-area-inset-top)); left: 8px; width: 44px; height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 body.garden .reddot::after { content: ''; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid #c4121e; transition: background .3s, box-shadow .3s; }
 body.garden .reddot.cam-on::after { background: #e0121f; animation: dotpulse 2.4s ease-in-out infinite; }
-body.garden.info-on .reddot::after { box-shadow: 0 0 0 5px rgba(224, 18, 31, .22); }
+body.garden.term-open .reddot::after { box-shadow: 0 0 0 5px rgba(224, 18, 31, .22); }
+body.kiosk:not(.cam-live) .reddot { opacity: .35; }
 @keyframes dotpulse { 50% { opacity: 0.45; } }
-.info { position: fixed; z-index: 5; top: calc(max(8px, env(safe-area-inset-top)) + 46px); left: 12px; width: min(86vw, 340px); padding: 4px 12px 10px; background: rgba(4, 8, 6, .9); border: 1px solid var(--rule); font: 0.7rem var(--mono); }
-.info[hidden] { display: none; }
-.info .row { display: flex; align-items: center; justify-content: space-between; min-height: 44px; border-bottom: 1px solid #12301f; letter-spacing: 0.14em; color: var(--cream); }
-body.garden .info button { all: unset; cursor: pointer; letter-spacing: 0.14em; color: var(--neon); min-height: 40px; display: flex; align-items: center; }
-.sw { position: relative; width: 44px; height: 24px; }
-.sw input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+body.garden .jlive { all: unset; position: fixed; z-index: 7; top: max(18px, calc(env(safe-area-inset-top) + 10px)); left: 58px; font: 0.75rem var(--mono); letter-spacing: 0.22em; color: #e0121f; cursor: pointer; text-shadow: 0 0 6px #000; animation: dotpulse 2.4s ease-in-out infinite; }
+body.garden .jlive[hidden] { display: none; }
+body.garden .jlive::before { content: '● '; }
+
+/* ---- the one button of the exhibition, for a visitor or a phone: it asks for the camera and the gyroscope (a phone wants a tap for the second) */
+.enter { position: fixed; z-index: 5; left: 50%; bottom: calc(var(--inset) + 44px); transform: translateX(-50%); width: min(92vw, 430px); text-align: center; transition: bottom .28s ease; }
+.enter[hidden], body.term-open .enter { display: none; }
+.enter button { font: 0.8rem var(--mono); letter-spacing: 0.3em; color: #020403; background: var(--neon); border: 0; border-radius: 0; box-shadow: none; text-shadow: none; transform: none; padding: 14px 34px; min-height: 48px; }
+.enter p { margin: 10px 0 0; font-size: 0.75rem; line-height: 1.4; color: var(--smoke); text-shadow: 0 0 4px #000; }
+
+/* ---- the map: a card that is pulled out and in. Drag its top edge, or use the two arrows: tab, card, wide */
+.mapcard { position: fixed; z-index: 4; left: 12px; bottom: calc(var(--th) + 12px); display: flex; flex-direction: column; background: #050606; border: 1px solid var(--rule); transition: bottom .28s ease, width .28s ease, height .28s ease; --mw: min(320px, 40vw); --mh: min(200px, 26vh); }
+.mapcard[data-state="card"] { width: var(--mw); height: var(--mh); }
+.mapcard[data-state="wide"] { width: calc(100vw - 24px); height: min(36vh, 320px); }
+.mapcard[data-state="tab"] { width: 112px; height: 30px; }
+.mapcard[data-state="tab"] .gmap { display: none; }
+.maphead { flex: none; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; cursor: ns-resize; touch-action: none; border-bottom: 1px solid #12301f; font: 0.75rem var(--mono); letter-spacing: 0.18em; color: var(--smoke); user-select: none; }
+.mapcard[data-state="tab"] .maphead { border-bottom: 0; }
+.maphead .msp { flex: 1; }
+.gmap { position: relative; flex: 1; min-height: 0; width: auto; background: #050606; opacity: 0.95; }
+body.garden .mbtn { all: unset; width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; color: var(--smoke); font-size: 0.8rem; }
+body.garden .mbtn:hover { color: var(--neon); }
+@media (max-width: 760px) { .mapcard { left: 8px; --mw: 42vw; --mh: 18vh; } .mapcard[data-state="wide"] { width: calc(100vw - 16px); height: 34vh; } }
+
+/* ---- the terminal: a drawer from the bottom edge. Its height is set by the page (closed, half, full), and drawn smoothly; the handle sits on its top edge and stays when it is closed */
+.term { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; height: var(--th); display: flex; flex-direction: column; background: var(--ink); border-top: 1px solid var(--rule); transition: height .28s ease; contain: layout; }
+.term[data-state="closed"] .ttabs, .term[data-state="closed"] .tpanes { visibility: hidden; }
+.thandle { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); height: 30px; min-width: 168px; padding: 0 16px; display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--ink); border: 1px solid var(--rule); border-bottom: 0; border-radius: 6px 6px 0 0; cursor: ns-resize; touch-action: none; font: 0.75rem var(--mono); letter-spacing: 0.2em; color: var(--smoke); user-select: none; white-space: nowrap; }
+.term[data-state="closed"] .thandle { margin-bottom: env(safe-area-inset-bottom, 0px); }
+.thandle:hover, .term:not([data-state="closed"]) .thandle { color: var(--neon); }
+.thandle .grip, .maphead .grip { width: 22px; height: 3px; background: currentColor; opacity: .6; border-radius: 2px; }
+.maphead .grip { display: none; }
+.tlive { color: var(--smoke); letter-spacing: 0.06em; font-size: 0.7rem; }
+body.kiosk .term[data-state="closed"] .thandle { display: none; }
+.ttabs { flex: none; display: flex; overflow-x: auto; border-bottom: 1px solid #12301f; scrollbar-width: none; }
+.ttabs::-webkit-scrollbar { display: none; }
+.tpanes { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); scrollbar-width: thin; scrollbar-color: #1b6b45 #020403; }
+.tpane[hidden] { display: none; }
+.tpane.talk:not([hidden]), .tpane.run:not([hidden]) { display: flex; flex-direction: column; height: 100%; }
+
+/* one look for every control of the terminal */
+.term button, .term select, .term input[type=text], .term input[type=password] { font: 0.75rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cream); background: #08110d; border: 1px solid var(--rule); border-radius: 0; box-shadow: none; text-shadow: none; transform: none; min-height: 36px; padding: 0 12px; width: auto; }
+.term button:hover, .term select:hover, .term input:hover { border-color: var(--neon); }
+.term button:active:not(:disabled) { transform: none; box-shadow: none; }
+.term button:disabled { background: #08110d; color: #4c554f; border-color: #1a2a22; box-shadow: none; }
+.term button.on, .term #b-play, .term #jas-send { color: #020403; background: var(--neon); border-color: var(--neon); }
+.term #jas-talk { color: #020403; background: var(--jas); border-color: var(--jas); }
+.term #jas-talk.on { background: var(--neon); border-color: var(--neon); }
+.term button.alt { color: var(--neon); }
+.term button.tiny { min-height: 28px; padding: 0 8px; margin: 4px 0; font-size: 0.7rem; }
+.term input[type=text], .term input[type=password] { text-transform: none; letter-spacing: 0.02em; font-size: 0.85rem; }
+.term input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--neon); }
+.term label { font-size: 0.75rem; letter-spacing: 0.08em; color: var(--smoke); display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.term label.chk { justify-content: flex-start; }
+.sw { position: relative; width: 44px; height: 24px; flex: none; }
+.sw input { position: absolute; inset: 0; width: 100% !important; height: 100% !important; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .sw i { position: absolute; inset: 0; border: 1px solid var(--rule); background: #08110d; transition: background .2s; }
 .sw i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--smoke); transition: transform .2s, background .2s; }
 .sw input:checked + i { background: #123222; }
 .sw input:checked + i::after { transform: translateX(20px); background: var(--neon); }
-body.exhibition:has(#enter:not([hidden])) .gdream { display: none; }   /* the caption waits until ENTER is gone */
+.term a { letter-spacing: 0.1em; font-size: 0.75rem; }
+.ttabs button { flex: 1 0 auto; min-height: 42px; padding: 0 18px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--smoke); letter-spacing: 0.16em; }
+.ttabs button:hover { border-color: transparent; color: var(--cream); }
+.ttabs button[aria-selected="true"] { color: var(--neon); border-bottom-color: var(--neon); background: none; }
 
-/* Jasmine, the one you talk to: a block in the red dot's panel, and what she says on the screen */
-.info .jas { margin-top: 2px; }
-.info .jbtns { display: flex; gap: 10px; align-items: center; }
-.info .jas select, .info .jas input[type=text], .info .jas input[type=password] { font: inherit; color: var(--cream); background: #08110d; border: 1px solid var(--rule); border-radius: 0; padding: 8px; min-height: 36px; letter-spacing: 0.06em; }
-.info .jas select { padding: 6px 4px; }
-.info .jtype input { flex: 1; min-width: 0; margin-right: 10px; }
-.info #jas-code-row input { flex: 1; }
-body.garden .info #jas-talk.on { color: #020403; background: var(--neon); padding: 0 8px; }
-body.garden .info #jas-talk:disabled, body.garden .info #jas-send:disabled { opacity: .4; }
-.info .jnote { margin: 8px 0 0; white-space: pre-wrap; font: inherit; line-height: 1.45; color: var(--smoke); max-height: 9em; overflow: auto; }
-.info .jfine { margin: 8px 0 0; font-size: 0.62rem; line-height: 1.4; color: #5d665f; letter-spacing: 0.02em; }
-.jsay { position: fixed; z-index: 4; left: 50%; bottom: calc(var(--mapH, 120px) + 26px); transform: translateX(-50%); width: min(88vw, 640px); text-align: center; font: 0.9rem/1.5 var(--mono); color: var(--cream); text-shadow: 0 0 6px #000, 0 0 14px #000; opacity: 0; transition: opacity .6s; pointer-events: none; }
-.jsay.on { opacity: 1; }
-.gmap.off ~ .jsay { bottom: 40px; }
+/* blocks in a tab: as many columns as there is room for */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 28px; align-items: start; }
+.blk h3 { margin: 0 0 8px; font: 400 0.75rem var(--mono); letter-spacing: 0.2em; color: var(--cream); padding-bottom: 4px; border-bottom: 1px solid #12301f; }
+.blk.wide { grid-column: 1 / -1; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.gline { margin: 3px 0; font-size: 0.8rem; line-height: 1.45; }
+.gline.strong { color: var(--cream); font-size: 1rem; }
+.gline.dim { color: var(--smoke); }
+.bars { margin: 0; max-height: none; overflow: visible; font: inherit; color: var(--neon); line-height: 1.4; white-space: pre-wrap; word-break: break-word; font-size: 0.78rem; }
+.face { width: 100%; max-width: 260px; aspect-ratio: 32 / 22; display: block; margin: 2px 0 6px; background: #020403; border: 1px solid var(--rule); }
+.face[hidden], #g-mood[hidden], #l-input[hidden] { display: none; }
+.told { font-size: 0.78rem; color: var(--cream); line-height: 1.4; max-height: 36vh; overflow: auto; }
+.told p { margin: 0 0 6px; color: var(--smoke); }
+.told b { color: var(--neon); font-weight: 400; }
+.esp, .sup { font-size: 0.78rem; color: var(--smoke); line-height: 1.4; }
+.esp b, .sup b { color: var(--neon); font-weight: 400; }
+.esp .meter { display: inline-block; height: 5px; background: var(--rule); margin-right: 3px; vertical-align: middle; }
+.sup .ch { color: var(--cream); }
+.sup .no { color: var(--red); }
+.sup p { margin: 3px 0; }
+.glegend { font-size: 0.78rem; line-height: 1.45; color: var(--cream); }
+.glegend p { margin: 5px 0; }
+.glegend b { color: var(--neon); font-weight: 400; }
+.lg.g { color: var(--neon); } .lg.r { color: var(--red); }
 
-/* the microphone is open: said at the top of the screen whatever else is shown (a press closes it) */
-body.garden .jlive { all: unset; position: fixed; z-index: 6; top: max(18px, calc(env(safe-area-inset-top) + 10px)); left: 58px; font: 0.7rem var(--mono); letter-spacing: 0.22em; color: #e0121f; cursor: pointer; text-shadow: 0 0 6px #000; animation: dotpulse 2.4s ease-in-out infinite; }
-body.garden .jlive[hidden] { display: none; }
-body.garden .jlive::before { content: '● '; }
+/* RUN: the curve and the matrix fill what is left of the drawer */
+.mhead { flex: none; display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; padding: 0 0 8px; font-size: 0.75rem; color: var(--smoke); }
+.mhead select { min-height: 30px !important; }
+.tabs { display: inline-flex; }
+.tab { min-height: 30px !important; font-size: 0.7rem !important; }
+.tab.on { color: var(--cream) !important; background: #123222 !important; border-color: var(--rule) !important; }
+.mh { display: contents; }
+.mh[hidden], #mcanvas[hidden], #ccanvas[hidden] { display: none; }
+.chk { display: inline-flex; gap: 4px; align-items: center; margin-right: 6px; color: var(--cream); }
+#mcanvas, #ccanvas { flex: 1; width: 100%; min-height: 120px; cursor: crosshair; display: block; }
+.mdetail { flex: none; margin: 0; padding: 6px 0 0; font-size: 0.75rem; color: var(--cream); min-height: 1.4em; }
+
+/* TALK: Jasmine's side of it is a scrollback with a prompt line under it */
+.jnote { flex: 1; min-height: 64px; margin: 0 0 10px; padding: 0; max-height: none; overflow: auto; white-space: pre-wrap; font: 0.8rem/1.55 var(--mono); color: var(--smoke); }
+.jnote .dim { color: #6d776f; } .jnote .you { color: var(--cream); } .jnote .her { color: var(--jas); } .jnote .did { color: var(--neon); } .jnote .bad { color: #e0121f; }
+.jrow[hidden] { display: none; }
+.jrow { flex: none; display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+.jtype input { flex: 1; min-width: 0; min-height: 40px; }
+.jtype button { min-height: 40px; }
+.jopts { gap: 22px; flex-wrap: wrap; }
+.jopts label { margin: 0; gap: 10px; justify-content: flex-start; }
+.jfine { flex: none; margin: 4px 0 0; font-size: 0.72rem; line-height: 1.45; color: #6d776f; letter-spacing: 0.02em; }
+body.garden #jas-talk:disabled, body.garden #jas-send:disabled { opacity: .4; }
+
+/* a phone: the same drawer, bigger things to touch */
+@media (max-width: 760px) {
+  .term button, .term select, .term input[type=text], .term input[type=password] { min-height: 44px; }
+  .term button.tiny { min-height: 34px; }
+  .tab { min-height: 36px !important; }
+  .ttabs button { padding: 0 10px; flex: 1 1 0; letter-spacing: 0.08em; }
+  .tpanes { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .cols { grid-template-columns: 1fr; }
+  .mh > span:first-child { display: none; }
+  .caps { width: min(74vw, 640px); }
+  .jsay { font-size: 0.85rem; }
+  .gdream { font-size: 0.75rem; }
+}

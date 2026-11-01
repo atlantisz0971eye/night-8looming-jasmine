@@ -270,7 +270,7 @@ export function createMap({ container }) {
   const meMarker = new gl.Marker({ element: meEl });
   const voiceEl = document.createElement('div');
   voiceEl.className = 'voice-pin';
-  voiceEl.innerHTML = '<span>YASMINE</span>';
+  voiceEl.innerHTML = '<span>JASMINE</span>';
   const voiceMarker = new gl.Marker({ element: voiceEl });
   let handUntil = 0;   // when the map was last moved by a hand
   map.on('dragstart', () => { handUntil = performance.now() + 8000; });
