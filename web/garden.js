@@ -31,7 +31,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 
 let mode = 'local', playing = true, rate = EXHIBITION ? 3 : 1, map = null, timer = null, seed = 7;
-let matrixOn = false, geo = null, hoverId = null, pinnedId = null, follow = true, faceOn = store.get('face', '0') === '1', selected = null;
+let matrixOn = false, geo = null, hoverId = null, pinnedId = null, follow = true, selected = null;
 const cam = { x: 0, y: 0, zoom: 1.2 };
 const ghosts = [], pulses = [];
 
@@ -115,7 +115,7 @@ function onDream(d) {
 // ---------------------------------------------------------------- the local loop
 let busy = false;
 async function localStep() {
-  if (mode !== 'local' || !local || busy || !playing) return;
+  if (mode !== 'local' || !local || busy || !playing || document.hidden) return;   // a page that is not seen does not run her
   busy = true;
   try {
     applyLocalSettings();
@@ -185,8 +185,6 @@ function renderPanel() {
   $('g-told').innerHTML = (v.told.slice(0, 5).map((t) => `<p><b>${esc(t.place || '')}</b> ${esc(t.fact.slice(0, 150))}</p>`).join('') || '<p>nothing yet</p>') + (since ? `<p>${since}</p>` : '');
   $('g-esp').innerHTML = espHtml(v);
   $('g-sup').innerHTML = supHtml(v);
-  $('g-face').hidden = !faceOn; $('g-mood').hidden = faceOn; $('b-face').textContent = faceOn ? 'BARS' : 'FACE';
-  $('t-live').textContent = `energy ${(s.energy ?? 0).toFixed(2)} · hunger ${s.hunger.toFixed(2)}`;
 }
 
 // ---------------------------------------------------------------- the endless dot canvas
@@ -223,16 +221,19 @@ function drawGlyph(x, y, w, m, col, alpha) {
 
 // the face, in the same kind of dots
 const fcv = $('g-face'), fctx = fcv.getContext('2d');
+const faceShown = () => { const mc = document.getElementById('mapcard'); return Boolean(mc) && (mc.dataset.state === 'wide' || (mc.dataset.state === 'card' && mc.dataset.view === 'face')); };
+// her face as the page draws it now: the mood tempered by the moment
+const faceNow = () => { const s = V().last, mo = s.mood || { P: 0, A: 0, D: 0 }; return faceParams({ P: 0.6 * s.P + 0.4 * mo.P, A: 0.6 * s.A + 0.4 * mo.A, D: 0.6 * s.D + 0.4 * mo.D, energy: s.energy ?? 0.6, hunger: s.hunger, surprise: s.surprise }); };
+// what her expression is, coarsely: the same string while it looks the same, another when it does not (the card shows her face when this changes)
+const expressionOf = (f) => [Math.round(f.mouthCurve * 2), Math.round(f.eyeOpen * 2), Math.round(f.browTilt * 2), Math.round(f.browLift * 2), f.mouthOpen > 0.5 ? 1 : 0, f.cheeks, f.tone].join(',');
 function paintFace(now) {
-  if (!faceOn) return;
+  if (!faceShown()) return;
   const W = 256, H = Math.round((256 * FACE_H) / FACE_W);
   if (fcv.width !== W) { fcv.width = W; fcv.height = H; }
   fctx.fillStyle = '#020403'; fctx.fillRect(0, 0, W, H);
   const c = W / FACE_W;
   fctx.fillStyle = '#0a1a10'; for (let y = 0; y < FACE_H; y++) for (let x = 0; x < FACE_W; x++) { fctx.beginPath(); fctx.arc((x + 0.5) * c, (y + 0.5) * c, c * 0.14, 0, 6.2832); fctx.fill(); }
-  const s = V().last, mo = s.mood || { P: 0, A: 0, D: 0 };
-  // the face shows the moment, tempered by the mood
-  const f = faceParams({ P: 0.6 * s.P + 0.4 * mo.P, A: 0.6 * s.A + 0.4 * mo.A, D: 0.6 * s.D + 0.4 * mo.D, energy: s.energy ?? 0.6, hunger: s.hunger, surprise: s.surprise });
+  const f = faceNow();   // the face shows the moment, tempered by the mood
   drawFace((x, y, col, a = 1) => { if (x < 0 || y < 0 || x >= FACE_W || y >= FACE_H) return; fctx.globalAlpha = a; fctx.fillStyle = col; fctx.beginPath(); fctx.arc((x + 0.5) * c, (y + 0.5) * c, c * 0.42, 0, 6.2832); fctx.fill(); fctx.globalAlpha = 1; }, f, now / 1000);
 }
 
@@ -392,7 +393,7 @@ function setMode(m) {
 }
 
 function setup() {
-  try { map = createMap({ container: 'gmap' }); } catch (e) { $('gmap').textContent = 'map unavailable'; }
+  try { map = createMap({ container: 'gmap', label: 'YASMINE', tone: 'blue' }); } catch (e) { $('gmap').textContent = 'map unavailable'; }
   window.addEventListener('resize', layout); layout();
   $('s-speed').value = String(rate);
   newLocal();
@@ -409,7 +410,6 @@ function setup() {
   $('b-follow').onclick = () => { follow = !follow; $('b-follow').textContent = 'FOLLOW: ' + (follow ? 'ON' : 'OFF'); };
   $('b-glyph').onclick = () => { tidy = !tidy; store.set('tidy', tidy ? '1' : '0'); $('b-glyph').textContent = 'GLYPHS: ' + (tidy ? 'TIDY' : 'TRUE'); };
   $('b-glyph').textContent = 'GLYPHS: ' + (tidy ? 'TIDY' : 'TRUE');
-  $('b-face').onclick = () => { faceOn = !faceOn; store.set('face', faceOn ? '1' : '0'); renderPanel(); };
   $('m-mode').onchange = drawM; $('m-win').onchange = drawM; $('c-span').onchange = drawM;
   document.querySelectorAll('[data-also]').forEach((c) => { c.checked = store.get('also_' + c.dataset.also, '0') === '1'; c.onchange = () => { store.set('also_' + c.dataset.also, c.checked ? '1' : '0'); drawM(); }; });
   $('t-curve').onclick = () => setTab('curve'); $('t-matrix').onclick = () => setTab('matrix');
@@ -472,7 +472,7 @@ function setup() {
   } else startFlesh();
   jas = initJasmine(jasmineHost());
   setTimeout(() => warmProbes(), 2500);
-  terminalUI(); mapUI(); bodyControls(); keys();
+  terminalUI(); mapUI(); bodyControls(); keys(); leaving();
   schedule();
   requestAnimationFrame(frame);
   window.garden = { mapInfo() { if (!map || !glide.to) return null; const c = map.map.getCanvas(), q = map.map.project([glide.to.lon, glide.to.lat]); return { zoom: +map.map.getZoom().toFixed(2), x: Math.round(q.x), y: Math.round(q.y), w: c.clientWidth, h: c.clientHeight, mps: Math.round(mps) }; }, glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
@@ -560,9 +560,9 @@ function jasmineHost() {
   };
 }
 
-// The terminal: a drawer pulled up from the bottom edge, with five tabs (TALK, MIND, RUN, WORLD, SYSTEM). Three heights: closed (only its handle), half, and full. It is pulled by its handle (drag, or tap to open and close),
-// by the red ring, or by the key T. While it is out the stage is moved up (CSS, from --th), so that the body sits in the space that is left; pulled in, the stage has nothing over it but the map and her last words.
-// What the page opened as is remembered: the drawer is closed in the exhibition, and at its last height in the terminal.
+// The terminal: a drawer from the bottom edge, with five tabs (TALK, MIND, RUN, WORLD, SYSTEM). It has no handle: the red ring (top left) opens and closes it, and so does the key T. Open, it is as tall as it was left (half the screen at first),
+// and the grip on its top edge pulls it taller or shorter. While it is out the stage is moved up (CSS, from --th), so that the body sits in the space that is left; pulled in, the stage has nothing over it but the map and her last words.
+// What the page opened as is remembered: the drawer is closed in the exhibition, and open in the terminal.
 function insets() {
   const root = document.documentElement, mc = document.getElementById('mapcard'), st = mc.dataset.state, phone = matchMedia('(max-width: 760px)').matches, H = window.innerHeight;
   const res = st === 'wide' ? Math.min(H * (phone ? 0.34 : 0.36), phone ? 1e9 : 320) + 12 : st === 'card' && phone ? H * 0.18 + 12 : 0;   // what the map takes from the stage (a card in a corner takes none on a desk)
@@ -571,17 +571,19 @@ function insets() {
 }
 let termState = 'closed', termTab = store.get('term_tab', 'talk'), termApi = null;
 function terminalUI() {
-  const term = document.getElementById('term'), handle = document.getElementById('t-handle'), dot = document.getElementById('dot'), root = document.documentElement;
+  const term = document.getElementById('term'), grip = document.getElementById('t-grip'), dot = document.getElementById('dot'), root = document.documentElement;
   const tabs = [...document.querySelectorAll('#t-tabs button')], panes = [...document.querySelectorAll('.tpane')];
   const phone = () => matchMedia('(max-width: 760px)').matches;
-  const heights = () => { const H = window.innerHeight; return { closed: 0, half: Math.round(Math.min(H * (phone() ? 0.54 : 0.46), 520)), full: Math.round(H - 48) }; };
+  const bounds = () => { const H = window.innerHeight; return { min: 170, max: Math.round(H - (phone() ? 64 : 56)), dflt: Math.round(Math.min(H * (phone() ? 0.54 : 0.46), 520)) }; };
+  let want = Number(store.get('term_h', 0)) || 0;   // the height it was pulled to, and is opened at
+  const openH = () => { const b = bounds(); return Math.max(b.min, Math.min(b.max, want || b.dflt)); };
   const heightNow = () => term.getBoundingClientRect().height;
   const setH = (px) => { root.style.setProperty('--th', Math.round(px) + 'px'); };
   const syncRun = () => { matrixOn = termState !== 'closed' && termTab === 'run'; if (matrixOn) requestAnimationFrame(drawM); };
   function setState(st, remember = true) {
     termState = st; term.dataset.state = st; document.body.classList.toggle('term-open', st !== 'closed'); dot.setAttribute('aria-expanded', String(st !== 'closed'));
-    setH(heights()[st]);
-    if (remember) { store.set('ui', st === 'closed' ? 'exhibition' : 'terminal'); if (st !== 'closed') store.set('term_state', st); }
+    setH(st === 'closed' ? 0 : openH());
+    if (remember) store.set('ui', st === 'closed' ? 'exhibition' : 'terminal');
     if (st !== 'closed') { const e = document.getElementById('enter'); if (e) e.hidden = true; }
     syncRun(); setTimeout(() => { if (map) map.resize(); drawM(); }, 320);
   }
@@ -589,46 +591,33 @@ function terminalUI() {
     termTab = t; store.set('term_tab', t);
     tabs.forEach((b) => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); });
     panes.forEach((p) => { p.hidden = p.dataset.pane !== t; });
-    if (t === 'run' && termState === 'half') setState('full');   // a chart wants room: the curve is read with the drawer pulled right up (pull it down again to see her)
     syncRun();
   }
-  const toggle = () => setState(termState === 'closed' ? (store.get('term_state', 'half') === 'full' ? 'full' : 'half') : 'closed');
+  const toggle = () => setState(termState === 'closed' ? 'open' : 'closed');
   tabs.forEach((b) => { b.onclick = () => setTermTab(b.dataset.tab); });
-  // the handle: drag it to any height (it settles on the nearest of closed, half and full); a tap opens or closes
+  // the grip on its top edge: drag to any height (it keeps that height the next time it is opened; pulled right down, it closes)
   let drag = null;
-  handle.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, h: heightNow(), moved: 0 }; try { handle.setPointerCapture(e.pointerId); } catch { /* a pointer that has gone */ } document.body.classList.add('dragging'); });
-  handle.addEventListener('pointermove', (e) => { if (!drag) return; const dy = drag.y - e.clientY; drag.moved = Math.max(drag.moved, Math.abs(dy)); if (drag.moved > 6) setH(Math.max(0, Math.min(heights().full, drag.h + dy))); });
-  handle.addEventListener('pointerup', () => {
-    if (!drag) return; const d = drag; drag = null; document.body.classList.remove('dragging');
-    if (d.moved <= 6) { toggle(); return; }
-    const hs = heights(), h = heightNow(), near = Object.entries(hs).sort((a, b) => Math.abs(a[1] - h) - Math.abs(b[1] - h))[0][0];
-    setState(near);
-  });
-  handle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  grip.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, h: heightNow() }; try { grip.setPointerCapture(e.pointerId); } catch { /* a pointer that has gone */ } document.body.classList.add('dragging'); });
+  grip.addEventListener('pointermove', (e) => { if (drag) setH(Math.max(0, Math.min(bounds().max, drag.h + drag.y - e.clientY))); });
+  const release = () => { if (!drag) return; drag = null; document.body.classList.remove('dragging'); const h = heightNow(); if (h < 110) { setState('closed'); return; } want = Math.max(bounds().min, Math.round(h)); store.set('term_h', String(want)); setH(want); setTimeout(() => { drawM(); }, 50); };
+  grip.addEventListener('pointerup', release); grip.addEventListener('pointercancel', release);
   dot.onclick = toggle;
-  window.addEventListener('resize', () => { setH(heights()[termState]); insets(); });
+  window.addEventListener('resize', () => { setH(termState === 'closed' ? 0 : openH()); insets(); });
   setTermTab(termTab); insets();
-  const opens = document.body.classList.contains('terminal');   // the page opened as the terminal (?ui=terminal, or as it was left)
   document.body.classList.add('dragging');   // no sliding in at load: the drawer is there as it was left
-  setState(opens ? (store.get('term_state', 'half') === 'full' ? 'full' : 'half') : 'closed', false);
+  setState(document.body.classList.contains('terminal') ? 'open' : 'closed', false);   // the page opened as the terminal (?ui=terminal, or as it was left)
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('dragging')));
-  termApi = { toggle, open: (t) => { if (t) setTermTab(t); if (termState === 'closed') setState('half'); }, close: () => setState('closed'), tab: setTermTab };
-}
-// The exhibition's one button: it asks for the gyroscope (a phone needs a tap for that) and the camera. ?camera=1 starts the camera without it (a machine that has been given leave once).
-function showEnter() {
-  const box = document.getElementById('enter'), btn = document.getElementById('b-enter'); if (!box || !btn || !window.fleshBody) return;
-  if (new URLSearchParams(location.search).get('camera') === '1') { window.fleshBody.startCamera(); return; }
-  box.hidden = false;
-  btn.onclick = async () => {
-    box.hidden = true; const f = window.fleshBody; if (!f) return;
-    if (matchMedia('(pointer: coarse)').matches && f.gyroSupported()) await f.startGyro();   // first, while the tap still counts
-    await f.startCamera();
-  };
+  termApi = { toggle, open: (t) => { if (t) setTermTab(t); if (termState === 'closed') setState('open'); }, close: () => setState('closed'), tab: setTermTab };
 }
 // The map: a card on the stage that is pulled out and in. Three sizes: a tab, a card, and wide (the whole width). Drag its top edge up or down, or use the two arrows; M puts it away and brings it back.
+// What it shows: the map, or her face, in turns. Unlocked, the face comes up when her expression changes and goes back to the map after three seconds in which it did not change; the lock keeps what is
+// shown (tap the card's top bar to switch between the two by hand). Wide shows both, the map on the left and the face on the right.
 function mapUI() {
-  const mc = document.getElementById('mapcard'), head = document.getElementById('map-head'), order = ['tab', 'card', 'wide'], sw = document.getElementById('sw-map');
+  const mc = document.getElementById('mapcard'), head = document.getElementById('map-head'), order = ['tab', 'card', 'wide'], sw = document.getElementById('sw-map'), lockB = document.getElementById('map-lock');
   let st = store.get('map_state', null) || (store.get('map_on', '1') === '1' ? 'card' : 'tab'), last = st === 'tab' ? 'card' : st;
+  let lock = store.get('map_lock', '0') === '1', view = lock && store.get('map_view', 'map') === 'face' ? 'face' : 'map', sig = null, faceUntil = 0;
+  const showView = (v) => { if (v === view) return; view = v; mc.dataset.view = v; store.set('map_view', v); if (v === 'map') setTimeout(() => { if (map) map.resize(); }, 40); };
+  const setLock = (on) => { lock = on; store.set('map_lock', on ? '1' : '0'); lockB.setAttribute('aria-pressed', String(on)); lockB.title = on ? 'locked: it keeps what is shown (tap to let the face and the map take turns)' : 'lock: keep what is shown'; };
   function set(next) {
     st = next; if (st !== 'tab') last = st; mc.dataset.state = st; store.set('map_state', st); store.set('map_on', st === 'tab' ? '0' : '1'); if (sw) sw.checked = st !== 'tab';
     insets(); setTimeout(() => { if (map) map.resize(); }, 320);
@@ -636,13 +625,24 @@ function mapUI() {
   const step = (d) => set(order[Math.max(0, Math.min(2, order.indexOf(st) + d))]);
   document.getElementById('map-less').onclick = (e) => { e.stopPropagation(); step(-1); };
   document.getElementById('map-more').onclick = (e) => { e.stopPropagation(); step(1); };
+  lockB.onclick = (e) => { e.stopPropagation(); setLock(!lock); };
   let drag = null;
   head.addEventListener('pointerdown', (e) => { if (e.target.closest('.mbtn')) return; drag = { y: e.clientY, moved: 0, done: false }; try { head.setPointerCapture(e.pointerId); } catch { /* a pointer that has gone */ } document.body.classList.add('dragging'); });
   head.addEventListener('pointermove', (e) => { if (!drag || drag.done) return; const dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.abs(dy)); if (dy < -28) { drag.done = true; step(1); } else if (dy > 28) { drag.done = true; step(-1); } });
-  head.addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; document.body.classList.remove('dragging'); if (d.moved <= 6 && !d.done && st === 'tab') set('card'); });
+  head.addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; document.body.classList.remove('dragging'); if (d.moved <= 6 && !d.done) { if (st === 'tab') set('card'); else showView(view === 'map' ? 'face' : 'map'); } });
   if (sw) sw.onchange = () => setMap(sw.checked);
+  // her face takes the card when her expression changes, for as long as it keeps changing and three seconds after
+  setInterval(() => {
+    if (document.hidden) return;
+    const now = performance.now(), cur = expressionOf(faceNow());
+    if (!lock) {
+      if (sig !== null && cur !== sig) { faceUntil = now + 3000; showView('face'); }
+      else if (view === 'face' && now > faceUntil) showView('map');
+    }
+    sig = cur;
+  }, 250);
   setMapImpl = (on) => set(on ? last : 'tab');
-  mc.dataset.state = st; if (sw) sw.checked = st !== 'tab'; insets(); setTimeout(() => { if (map) map.resize(); }, 400);
+  mc.dataset.state = st; mc.dataset.view = view; setLock(lock); if (sw) sw.checked = st !== 'tab'; insets(); setTimeout(() => { if (map) map.resize(); }, 400);
 }
 let setMapImpl = () => {};
 const mapIsOn = () => document.getElementById('mapcard').dataset.state !== 'tab';
@@ -653,9 +653,12 @@ function setMap(on) { setMapImpl(on); }
 function bodyControls() {
   const dot = document.getElementById('dot'), $b = (id) => document.getElementById(id), camB = $b('sw-cam-btn'), fakeB = $b('b-fakecam'), gyroB = $b('b-gyro'), orbitB = $b('b-orbit'), legendB = $b('b-legend');
   const flesh = () => window.fleshBody || null, noEnter = () => { const e = $b('enter'); if (e) e.hidden = true; };
+  let wasOn = false, noticeTimer = null;
   setInterval(() => {
     const f = flesh(), m = f ? f.store.cam.mode : 'off', on = m !== 'off';
     dot.classList.toggle('cam-on', on); document.body.classList.toggle('cam-live', on);
+    if (on && !wasOn) { document.body.classList.add('cam-notice'); clearTimeout(noticeTimer); noticeTimer = setTimeout(() => document.body.classList.remove('cam-notice'), 7000); }   // with the terminal pulled in, the notice is shown for a moment (the ring stays solid)
+    wasOn = on;
     if (!f) return;
     camB.setAttribute('aria-pressed', String(m === 'camera')); camB.classList.toggle('on', m === 'camera');
     fakeB.setAttribute('aria-pressed', String(m === 'fake')); fakeB.classList.toggle('on', m === 'fake');
@@ -668,6 +671,17 @@ function bodyControls() {
   orbitB.onclick = () => { const f = flesh(); if (f) f.setOrbit(!f.store.orbit); };
   legendB.onclick = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l' }));
   $b('b-recentre').onclick = () => { if (flesh()) flesh().recentre(); };
+}
+// Leaving the page (to the map page, or anywhere): her body, the camera, the gyroscope, the microphone, her voice and the link to a background mind all stop, so that nothing goes on behind it
+// (a phone keeps a page it has left in memory, and a Yasmine that is still running there is what brought one down). A page that comes back from that memory is loaded again.
+function leaving() {
+  const stopAll = () => {
+    try { const f = window.fleshBody; if (f) { f.stopGyro(); f.unmount(); window.fleshBody = null; } } catch { /* not running */ }
+    try { if (jas) jas.stop(); } catch { /* none */ }
+    clearInterval(timer); disconnect();
+  };
+  window.addEventListener('pagehide', stopAll);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 }
 // A keyboard does what the terminal does: T the terminal, F flesh, M map, D dream now, P pause, R reset the camera, J talk to Jasmine, C camera, V fake camera, G gyroscope (L, the body's legend, is the body's own)
 function keys() {

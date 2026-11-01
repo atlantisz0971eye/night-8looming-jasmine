@@ -13,11 +13,11 @@
 </head>
 <body class="garden exhibition">
 <script>(function () { try { var q = new URLSearchParams(location.search), ui = q.get('ui') || localStorage.getItem('ui') || 'exhibition'; document.body.className = 'garden ' + (ui === 'terminal' ? 'terminal' : 'exhibition') + (q.get('kiosk') === '1' ? ' kiosk' : ''); } catch (e) { /* the stage alone */ } })();</script>
-<!-- One page, one Yasmine: a STAGE and a TERMINAL. The stage is what is seen: the dots and her body (#stage), the map (a card that is pulled out and in), and what Jasmine says (a line of words at the top).
-     The terminal is a drawer pulled up from the bottom edge that holds every word, number and dial: TALK (Jasmine), MIND, RUN (the curve and the matrix), WORLD (time, light, rain, pace, where she lives) and SYSTEM
+<!-- One page, one Yasmine: a STAGE and a TERMINAL. The red ring (top left) is the one control: it opens and closes the terminal (the key T does the same). The stage is what is seen: the dots and her body (#stage), the map (a card that is pulled out and in), and what Jasmine says (a line of words at the top).
+     The terminal is a drawer from the bottom edge, its height set by dragging the grip on its top edge, that holds every word, number and dial: TALK (Jasmine), MIND, RUN (the curve and the matrix), WORLD (time, light, rain, pace, where she lives) and SYSTEM
      (camera, gyroscope, exports, how to read it). Pulled in, nothing is left but the body, the background, the map and her last words. While the drawer is out, the stage moves up to sit in the space that is left.
      Keys: T the terminal · F body · M map · D dream now · P pause · R recentre the dots · C camera · V fake camera (the mouse; 1 2 3 people) · G gyroscope · J talk to Jasmine · L legend of the body.
-     ?ui=terminal opens the terminal at once; ?kiosk=1 hides its handle (the key T and the red ring still open it); ?mind=page runs her in this page instead of the background daemon; ?daemon=http://host:8766 names the daemon;
+     ?ui=terminal opens the terminal at once; ?kiosk=1 dims the ring; ?mind=page runs her in this page instead of the background daemon; ?daemon=http://host:8766 names the daemon;
      ?flesh=0 leaves the body out; ?camera=1 starts the camera at once. -->
 <div id="stage" class="stage">
   <canvas id="dots" aria-label="Yasmine's concepts and associations, drawn as a dot matrix"></canvas>
@@ -26,10 +26,18 @@
 
 <div class="caps"><p id="jas-say" class="jsay" aria-live="polite"></p><p id="g-dream" class="gdream"></p></div>
 
-<!-- the map: a card that is pulled out and in (tab, card, wide) -->
-<section id="mapcard" class="mapcard" data-state="card">
-  <header id="map-head" class="maphead"><span class="grip" aria-hidden="true"></span><span class="mtitle">MAP</span><span class="msp"></span><button type="button" id="map-less" class="mbtn" aria-label="smaller map" title="smaller">&#9662;</button><button type="button" id="map-more" class="mbtn" aria-label="larger map" title="larger">&#9652;</button></header>
-  <div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
+<!-- the map card: a card that is pulled out and in (tab, card, wide). It shows the map, or her face; the two take turns (the face comes up for three seconds when her expression changes) unless the lock is on, and wide shows both -->
+<section id="mapcard" class="mapcard" data-state="card" data-view="map">
+  <header id="map-head" class="maphead" title="tap to switch between the map and her face">
+    <button type="button" id="map-lock" class="mbtn mlock" aria-pressed="false" aria-label="lock the map or the face on show" title="lock: keep what is shown">
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="3" y="7.2" width="10" height="7" fill="currentColor"/><path class="shut" d="M5.2 7.2V5.2a2.8 2.8 0 0 1 5.6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="open" d="M5.2 7.2V5.2a2.8 2.8 0 0 1 5.4-1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
+    <span class="msp"></span><button type="button" id="map-less" class="mbtn" aria-label="smaller" title="smaller">&#9662;</button><button type="button" id="map-more" class="mbtn" aria-label="larger" title="larger">&#9652;</button>
+  </header>
+  <div class="mapbody">
+    <div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
+    <div class="faceview" aria-label="Her face: her mood, in dots"><canvas id="g-face" class="face"></canvas></div>
+  </div>
 </section>
 
 <div id="enter" class="enter" hidden>
@@ -41,9 +49,7 @@
 
 <!-- the terminal -->
 <section id="term" class="term" data-state="closed" aria-label="Terminal">
-  <div id="t-handle" class="thandle" role="button" tabindex="0" aria-label="pull the terminal up or down">
-    <span class="grip" aria-hidden="true"></span><span class="tname">TERMINAL</span><span id="t-live" class="tlive"></span>
-  </div>
+  <div id="t-grip" class="tgrip" role="separator" aria-label="drag to make the terminal taller or shorter"><span class="grip" aria-hidden="true"></span></div>
   <nav class="ttabs" id="t-tabs" role="tablist">
     <button type="button" role="tab" data-tab="talk">TALK</button>
     <button type="button" role="tab" data-tab="mind">MIND</button>
@@ -74,8 +80,6 @@
           <p id="g-clock" class="gline">--:--</p>
           <p id="g-place" class="gline strong">starting...</p>
           <p id="g-env" class="gline dim"></p>
-          <button type="button" class="tiny" id="b-face" title="show her mood as a face or as bars">FACE</button>
-          <canvas id="g-face" class="face" hidden></canvas>
           <pre id="g-mood" class="bars"></pre>
         </section>
         <section class="blk"><h3>THINKING OF</h3><p id="g-think" class="gline">-</p></section>
@@ -134,7 +138,8 @@
         <section class="blk"><h3>SENSOR INPUT</h3><div id="g-esp" class="esp"></div></section>
         <section class="blk"><h3>DATA</h3>
           <div class="btns"><button type="button" class="alt" id="b-csv">EXPORT CSV</button><button type="button" class="alt" id="b-graph">EXPORT GRAPH</button><button type="button" class="alt" id="b-reset">RESTART</button></div>
-          <p class="gline dim"><a href="./">THE MAP PAGE</a></p>
+          <p class="gline dim"><a href="./">THE MAP PAGE</a> (Jasmine's)</p>
+          <p class="gline dim">Map and places: &copy; OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia contributors (CC BY-SA). Weather: Open-Meteo.</p>
         </section>
         <section class="blk wide"><h3>HOW TO READ</h3>
           <div id="g-legend" class="glegend">

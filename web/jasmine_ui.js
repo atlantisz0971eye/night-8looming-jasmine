@@ -137,5 +137,7 @@ export function initJasmine(host) {
   codeIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { host.setCode(codeIn.value.trim()); codeIn.value = ''; codeRow.hidden = true; setNote('Code kept on this device. Ask again.'); } });
   codeRow.hidden = Boolean(host.code());
   if (!SR) { talk.title = 'this browser cannot listen'; if (openSw) openSw.disabled = true; }
-  return { submit, toggleListen, setOpen };
+  // leaving the page: the microphone and her voice stop
+  const stop = () => { try { setOpen(false); } catch { /* not open */ } try { voice.stop(); if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch { /* none */ } };
+  return { submit, toggleListen, setOpen, stop };
 }

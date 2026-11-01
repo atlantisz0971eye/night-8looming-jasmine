@@ -823,6 +823,13 @@ async function main() {
     blues.ensure().then((fixed) => fixed && log('blues woken'));
   }, 4000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && blues.ensure());
+  // leaving the page (to Yasmine, or anywhere): the voice, the blues and the position watch stop, so that nothing goes on behind it; a page that comes back from the browser's cache starts again clean
+  window.addEventListener('pagehide', () => {
+    try { engine.stop(); blues.stop(); } catch { /* not running */ }
+    try { speechSynthesis.cancel(); } catch { /* none */ }
+    if (state.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(state.watchId);
+  });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
   setInterval(() => frameBoth(), 1500);
   setInterval(tick, 1000);
   setInterval(moveVoice, 100);

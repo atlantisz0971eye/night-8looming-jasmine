@@ -25,7 +25,9 @@ body.garden .body3d .yb-legend { top: 80px; max-width: min(86vw, 340px); font-si
 .jsay::before { content: '◇ '; color: var(--jas); }
 .gdream { margin: 0; text-align: center; color: var(--smoke); font-size: 0.8rem; line-height: 1.45; text-shadow: 0 0 6px #000, 0 0 2px #000; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .gdream:empty { display: none; }
-@media (max-width: 760px) { .tlive { display: none; } }
+/* with the terminal pulled in, no words are left on the stage but the ones that are being said (what she said, and what was said to her): the dream is in MIND, the camera's notice shows for a moment when the camera starts */
+body:not(.term-open) .gdream { display: none; }
+body:not(.term-open):not(.cam-notice) .body3d .yb-cam, body:not(.term-open) .body3d .yb-legend { display: none; }
 
 /* ---- the red ring, top left: the one thing always shown (it opens the terminal). Solid and pulsing while the camera is on; the microphone says MIC OPEN beside it */
 body.garden .reddot { all: unset; position: fixed; z-index: 7; top: max(8px, env(safe-area-inset-top)); left: 8px; width: 44px; height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -50,24 +52,31 @@ body.garden .jlive::before { content: '● '; }
 .mapcard[data-state="wide"] { width: calc(100vw - 24px); height: min(36vh, 320px); }
 .mapcard[data-state="tab"] { width: 112px; height: 30px; }
 .mapcard[data-state="tab"] .gmap { display: none; }
-.maphead { flex: none; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; cursor: ns-resize; touch-action: none; border-bottom: 1px solid #12301f; font: 0.75rem var(--mono); letter-spacing: 0.18em; color: var(--smoke); user-select: none; }
-.mapcard[data-state="tab"] .maphead { border-bottom: 0; }
-.maphead .msp { flex: 1; }
-.gmap { position: relative; flex: 1; min-height: 0; width: auto; background: #050606; opacity: 0.95; }
-body.garden .mbtn { all: unset; width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; color: var(--smoke); font-size: 0.8rem; }
+.maphead { flex: none; height: 32px; display: flex; align-items: center; gap: 4px; padding: 0 4px; cursor: pointer; touch-action: none; border-bottom: 1px solid #12301f; color: var(--smoke); user-select: none; }
+.mapcard[data-state="tab"] .maphead { border-bottom: 0; cursor: pointer; }
+.maphead .msp { flex: 1; align-self: stretch; }
+.mapbody { flex: 1; min-height: 0; display: flex; }
+.mapcard[data-state="tab"] .mapbody { display: none; }
+.gmap { position: relative; flex: 1; min-height: 0; min-width: 0; width: auto; background: #050606; opacity: 0.95; }
+.faceview { display: none; flex: 0 0 40%; min-width: 0; background: #020403; border-left: 1px solid #12301f; }
+.mapcard[data-state="wide"] .faceview { display: block; }
+.mapcard[data-state="card"][data-view="face"] .faceview { display: block; flex: 1; border-left: 0; }
+.mapcard[data-state="card"][data-view="face"] .gmap { display: none; }
+.faceview .face { width: 100%; height: 100%; max-width: none; margin: 0; aspect-ratio: auto; border: 0; object-fit: contain; display: block; }
+body.garden .mbtn { all: unset; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; color: var(--smoke); font-size: 0.8rem; flex: none; }
 body.garden .mbtn:hover { color: var(--neon); }
+body.garden .mlock[aria-pressed="true"] { color: var(--neon); }
+.mlock .open { display: block; } .mlock .shut { display: none; }
+.mlock[aria-pressed="true"] .open { display: none; } .mlock[aria-pressed="true"] .shut { display: block; }
+.mapcard .maplibregl-ctrl-bottom-right { bottom: 0 !important; }
 @media (max-width: 760px) { .mapcard { left: 8px; --mw: 42vw; --mh: 18vh; } .mapcard[data-state="wide"] { width: calc(100vw - 16px); height: 34vh; } }
 
 /* ---- the terminal: a drawer from the bottom edge. Its height is set by the page (closed, half, full), and drawn smoothly; the handle sits on its top edge and stays when it is closed */
 .term { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; height: var(--th); display: flex; flex-direction: column; background: var(--ink); border-top: 1px solid var(--rule); transition: height .28s ease; contain: layout; }
-.term[data-state="closed"] .ttabs, .term[data-state="closed"] .tpanes { visibility: hidden; }
-.thandle { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); height: 30px; min-width: 168px; padding: 0 16px; display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--ink); border: 1px solid var(--rule); border-bottom: 0; border-radius: 6px 6px 0 0; cursor: ns-resize; touch-action: none; font: 0.75rem var(--mono); letter-spacing: 0.2em; color: var(--smoke); user-select: none; white-space: nowrap; }
-.term[data-state="closed"] .thandle { margin-bottom: env(safe-area-inset-bottom, 0px); }
-.thandle:hover, .term:not([data-state="closed"]) .thandle { color: var(--neon); }
-.thandle .grip, .maphead .grip { width: 22px; height: 3px; background: currentColor; opacity: .6; border-radius: 2px; }
-.maphead .grip { display: none; }
-.tlive { color: var(--smoke); letter-spacing: 0.06em; font-size: 0.7rem; }
-body.kiosk .term[data-state="closed"] .thandle { display: none; }
+.term[data-state="closed"] .ttabs, .term[data-state="closed"] .tpanes, .term[data-state="closed"] .tgrip { visibility: hidden; }
+.tgrip { flex: none; height: 22px; display: flex; align-items: center; justify-content: center; cursor: ns-resize; touch-action: none; }
+.tgrip .grip { width: 44px; height: 4px; background: var(--smoke); opacity: .55; border-radius: 2px; }
+.tgrip:hover .grip { background: var(--neon); opacity: 1; }
 .ttabs { flex: none; display: flex; overflow-x: auto; border-bottom: 1px solid #12301f; scrollbar-width: none; }
 .ttabs::-webkit-scrollbar { display: none; }
 .tpanes { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); scrollbar-width: thin; scrollbar-color: #1b6b45 #020403; }
@@ -153,11 +162,12 @@ body.garden #jas-talk:disabled, body.garden #jas-send:disabled { opacity: .4; }
   .term button, .term select, .term input[type=text], .term input[type=password] { min-height: 44px; }
   .term button.tiny { min-height: 34px; }
   .tab { min-height: 36px !important; }
+  .tgrip { height: 28px; }
   .ttabs button { padding: 0 10px; flex: 1 1 0; letter-spacing: 0.08em; }
   .tpanes { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
   .cols { grid-template-columns: 1fr; }
   .mh > span:first-child { display: none; }
-  .caps { width: min(74vw, 640px); }
+  .caps { width: min(78vw, 640px); top: calc(max(14px, env(safe-area-inset-top)) + 40px); }
   .jsay { font-size: 0.85rem; }
   .gdream { font-size: 0.75rem; }
 }
