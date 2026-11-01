@@ -3,6 +3,8 @@ import assert from 'assert';
 import { FoodMap } from '../web/food.js';
 import { Session, START } from '../web/session.js';
 import { distanceM } from '../web/heat.js';
+import fs from 'node:fs';
+import { foodRows } from './build_food_index.mjs';
 
 const M_LAT = 1 / 111200, M_LON = 1 / (111200 * Math.cos((START.lat * Math.PI) / 180));
 const at = (north, east) => ({ lat: START.lat + north * M_LAT, lon: START.lon + east * M_LON });
@@ -78,5 +80,16 @@ const starve = (s) => { s.mind.energy = 0.02; };
   assert.strictEqual(s.nearestArticle(START).name, 'dry', 'the nearest is the dry one');
   assert.strictEqual(s.nearestArticle(START, 150, true).name, 'fresh', 'the nearest with something left is the fresh one');
   assert.strictEqual(s.nearestArticle(at(1000, 0), 150, true), null, 'nothing within reach');
+}
+// the index the page's own mind reads: one row per article that has facts, and the map made from it is the same as the one the background mind makes
+{
+  const arts = [{ name: 'A', lat: 51.50004, lon: -0.12004, facts: ['x', 'y'] }, { name: 'B', lat: 51.5, lon: -0.1, facts: [] }, { name: 'C', lat: NaN, lon: 0, facts: ['z'] }, null];
+  assert.deepStrictEqual(foodRows(arts), [['A', 51.5, -0.12, 2]], 'only articles with facts and a place, rounded to 4 places');
+  const file = new URL('../web/data/food_index.json', import.meta.url);
+  if (fs.existsSync(file)) {
+    const rows = JSON.parse(fs.readFileSync(file, 'utf8')), fm = new FoodMap(rows.map(([name, lat, lon, n]) => ({ name, lat, lon, n })));
+    assert(rows.length > 1000 && rows.every((r) => r.length === 4 && r[3] > 0), 'the shipped index has thousands of rows of four');
+    assert(fm.left({ lat: 51.5, lon: -0.12 }, 1500) > 10, 'and there is food in the middle of London');
+  }
 }
 console.log('food: all checks passed');

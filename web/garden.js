@@ -25,18 +25,20 @@ const round = (x, n = 3) => Math.round(x * 10 ** n) / 10 ** n;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 
-let mode = 'local', playing = true, rate = 1, map = null, timer = null, seed = 7;
-let matrixOn = !EXHIBITION, geo = null, hoverId = null, pinnedId = null, follow = true, faceOn = store.get('face', '0') === '1', selected = null;
+let mode = 'local', playing = true, rate = EXHIBITION ? 3 : 1, map = null, timer = null, seed = 7;
+let matrixOn = false, geo = null, hoverId = null, pinnedId = null, follow = true, faceOn = store.get('face', '0') === '1', selected = null;
 const cam = { x: 0, y: 0, zoom: 1.2 };
 const ghosts = [], pulses = [];
 
 // ---------------------------------------------------------------- where the mind lives
+let foodRows = null;   // where there are facts still to be told (web/data/food_index.json), so that the mind in this page can feel where there is food, as the background mind does
 const io = {
+  foodIndex: async () => { if (!foodRows) { const r = await fetch('data/food_index.json'); if (!r.ok) throw new Error('food index ' + r.status); foodRows = (await r.json()).map(([name, lat, lon, n]) => ({ name, lat, lon, n })); } return foodRows; },
   pois: (pos, r = 400) => poisAround(pos.lon, pos.lat, r),
   knowledge: async (pos) => { const r = await fetch(`/api/knowledge?lat=${pos.lat.toFixed(4)}&lon=${pos.lon.toFixed(4)}&radius=300`); if (!r.ok) throw new Error('knowledge ' + r.status); return r.json(); },
 };
 let local = null;
-function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io }); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
+function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io, sense: 3000, urgency: 1, waitForFacts: true }); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
 function applyLocalSettings() { local.settings.light = $('s-light').value; local.settings.raining = $('c-rain').checked; }
 
 const remote = { es: null, base: '', status: 'off', view: null, lastRowId: 0, dreamN: 0 };
@@ -185,8 +187,7 @@ function layout() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   const root = document.documentElement;
   const bar_ = document.querySelector('.gbar'); root.style.setProperty('--barh', (bar_ ? bar_.offsetHeight : 0) + 'px');
-  const mh = matrixOn ? Math.max(280, Math.round(window.innerHeight * 0.42)) : 0;
-  root.style.setProperty('--mhpx', mh + 'px'); root.style.setProperty('--mh', mh + 'px');
+  root.style.setProperty('--mh', '0px');   // the drawers lie over the dots; the dots are never resized by them
   const r = dots.getBoundingClientRect(); if (r.width < 20 || r.height < 20) return;
   dots.width = Math.round(r.width * dpr); dots.height = Math.round(r.height * dpr);
   lw = Math.max(20, Math.floor(r.width / PITCH)); lh = Math.max(20, Math.floor(r.height / PITCH));
@@ -394,9 +395,7 @@ function setup() {
   $('b-follow').onclick = () => { follow = !follow; $('b-follow').textContent = 'FOLLOW: ' + (follow ? 'ON' : 'OFF'); };
   $('b-glyph').onclick = () => { tidy = !tidy; store.set('tidy', tidy ? '1' : '0'); $('b-glyph').textContent = 'GLYPHS: ' + (tidy ? 'TIDY' : 'TRUE'); };
   $('b-glyph').textContent = 'GLYPHS: ' + (tidy ? 'TIDY' : 'TRUE');
-  $('b-legend').onclick = () => { $('g-legend').hidden = !$('g-legend').hidden; };
   $('b-face').onclick = () => { faceOn = !faceOn; store.set('face', faceOn ? '1' : '0'); renderPanel(); };
-  $('b-matrix').onclick = () => { matrixOn = !matrixOn; document.body.classList.toggle('nomatrix', !matrixOn); bg = null; layout(); };
   $('m-mode').onchange = drawM; $('m-win').onchange = drawM; $('c-span').onchange = drawM;
   document.querySelectorAll('[data-also]').forEach((c) => { c.checked = store.get('also_' + c.dataset.also, '0') === '1'; c.onchange = () => { store.set('also_' + c.dataset.also, c.checked ? '1' : '0'); drawM(); }; });
   $('t-curve').onclick = () => setTab('curve'); $('t-matrix').onclick = () => setTab('matrix');
@@ -457,10 +456,33 @@ function setup() {
   if (wantMind !== 'page' && wantMind !== 'background') { // both pages show the one that runs in the background, when there is one (so that they agree); else each runs its own in the page
     fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
   } else startFlesh();
-  if (EXHIBITION) exhibitionKeys();
+  if (EXHIBITION) exhibitionKeys(); else drawers();
   schedule();
   requestAnimationFrame(frame);
   window.garden = { glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
+}
+// The terminal's drawers: MIND (left), MAP (right), CURVE and MATRIX (bottom), and the MORE sheet of dials. Each is pulled out by its tab on the edge or its button in the bar.
+// On a phone only one is out at a time, and all start in; on a desk the first two start out and what was left out or in is remembered.
+function drawers() {
+  const phone = () => window.matchMedia('(max-width: 760px)').matches, ds = [...document.querySelectorAll('.drawer')], more = document.getElementById('more'), bMore = document.getElementById('b-more');
+  const shown = (d) => d.classList.contains('open');
+  const mark = () => { document.querySelectorAll('.tog[data-drawer]').forEach((b) => b.classList.toggle('on', shown(document.getElementById('d-' + b.dataset.drawer) || document.getElementById(b.dataset.drawer)))); bMore.classList.toggle('on', !more.hidden); bMore.setAttribute('aria-expanded', String(!more.hidden)); };
+  const set = (d, on) => {
+    d.classList.toggle('open', on); if (!phone()) store.set('drawer_' + d.dataset.key, on ? '1' : '0');
+    if (d.dataset.key === 'matrix') { matrixOn = on; document.body.classList.toggle('nomatrix', !on); if (on) drawM(); }
+    if (on && phone()) { for (const o of ds) if (o !== d && shown(o)) set(o, false); more.hidden = true; }
+    mark();
+  };
+  const find = (k) => ds.find((d) => d.dataset.key === k);
+  for (const d of ds) {
+    const dflt = d.dataset.key === 'matrix' ? '0' : '1', on = !phone() && store.get('drawer_' + d.dataset.key, dflt) === '1';
+    d.classList.toggle('open', on); if (d.dataset.key === 'matrix') { matrixOn = on; document.body.classList.toggle('nomatrix', !on); }
+    d.querySelector('.handle').onclick = () => set(d, !shown(d));
+  }
+  document.querySelectorAll('.tog[data-drawer]').forEach((b) => { b.onclick = () => { const d = find(b.dataset.drawer); set(d, !shown(d)); }; });
+  bMore.onclick = () => { more.hidden = !more.hidden; if (!more.hidden && phone()) for (const o of ds) if (shown(o)) set(o, false); mark(); };
+  document.querySelectorAll('details').forEach((el, i) => { const k = 'sec_' + (el.querySelector('summary') || { textContent: i }).textContent.trim(); const v = store.get(k, null); if (v !== null) el.open = v === '1'; el.addEventListener('toggle', () => store.set(k, el.open ? '1' : '0')); });
+  mark();
 }
 // Nobody touches a button in the exhibition; a keyboard does what the footer does in the terminal: F flesh, M map, D dream now, P pause, R reset the camera
 function exhibitionKeys() {
