@@ -102,8 +102,14 @@ export class Engine {
   // spoken right now is allowed to finish.
   interrupt(reason) {
     this.epoch++;
-    this.queue.length = 0;
+    this.drop();
     this.hooks.log(`interrupt: ${reason}`);
+  }
+
+  // what is queued is let go, and so is the audio fetched for it (a clip that is never played still holds its memory until it is released)
+  drop() {
+    for (const item of this.queue) if (item.audio && this.voice.release) this.voice.release(item.audio);
+    this.queue.length = 0;
   }
 
   prepareAudio() {
@@ -160,7 +166,7 @@ export class Engine {
 
   reset() {
     this.epoch++;
-    this.queue.length = 0;
+    this.drop();
     this.recent = [];
     this.thread = '';
   }

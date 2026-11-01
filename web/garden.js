@@ -70,7 +70,7 @@ function emptyView() { return { nodes: [], edges: [], maxAge: 40, winner: null, 
 
 function connect() {
   disconnect();
-  remote.base = daemonBase(); remote.status = 'connecting'; remote.view = emptyView(); remote.lastRowId = 0; remote.dreamN = 0; ghosts.length = 0; pulses.length = 0; selected = null;
+  remote.base = daemonBase(); remote.status = 'connecting'; remote.view = emptyView(); remote.evKeys = new Set(); remote.lastRowId = 0; remote.dreamN = 0; ghosts.length = 0; pulses.length = 0; selected = null;
   renderPanel();
   const es = new EventSource(remote.base + '/events'); remote.es = es;
   es.onopen = () => { remote.status = 'connected'; renderPanel(); pullSeries(); clearInterval(remote.poll); remote.poll = setInterval(pullSeries, 4000); };
@@ -86,10 +86,14 @@ async function pullSeries() {
 
 function onRemote(m) {
   const v = remote.view;
-  if (m.n < remote.lastRowId || (v.seed !== undefined && v.seed !== m.seed)) { v.rows = []; v.events = []; remote.lastRowId = 0; ghosts.length = 0; }
+  if (m.n < remote.lastRowId || (v.seed !== undefined && v.seed !== m.seed)) { v.rows = []; v.events = []; remote.evKeys = new Set(); remote.lastRowId = 0; ghosts.length = 0; }
   const fresh = m.rows.filter((r) => r.id > remote.lastRowId);
   v.rows.push(...fresh); if (fresh.length) remote.lastRowId = fresh[fresh.length - 1].id;
-  const have = new Set(v.events.map((e) => e.id + e.type)); for (const e of m.events || []) if (!have.has(e.id + e.type)) v.events.push(e);
+  // a wall runs for days: what is kept is what the daemon itself keeps (its last 20000 rows), and the events that belong to them; the keys of the events are kept, not rebuilt every window
+  if (v.rows.length > 20000) v.rows.splice(0, v.rows.length - 18000);
+  const keys = remote.evKeys || (remote.evKeys = new Set(v.events.map((e) => e.id + e.type)));
+  for (const e of m.events || []) if (!keys.has(e.id + e.type)) { keys.add(e.id + e.type); v.events.push(e); }
+  if (v.events.length > 30000) { v.events = v.events.slice(-24000); remote.evKeys = new Set(v.events.map((e) => e.id + e.type)); }
   Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, simClock: m.simClock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout });
   v.label = (id) => { const n = v.nodes.find((q) => q.id === id); return n ? n.label : 'something I have not named'; };
   if (m.dream && m.dream.n !== remote.dreamN) { remote.dreamN = m.dream.n; onDream(m.dream); }
@@ -100,16 +104,20 @@ function onRemote(m) {
 }
 
 // ---------------------------------------------------------------- what happens when something new arrives
+// Pulses and ghosts are let go by the drawing (frame), which does not run while the page is hidden; the stream from a background mind does, so they are capped here as well
+const PULSES_MAX = 60, GHOSTS_MAX = 36;
 function onNewRows(rows) {
   const w = V().winner;
   for (const r of rows) {
     if (r.A > 0.6 && w) pulses.push({ id: w, r: 0, col: COL.red });
     if (r.hunger > 0.6 && r.id % 4 === 0 && w) pulses.push({ id: w, r: 0, col: COL.smoke });
   }
+  if (pulses.length > PULSES_MAX) pulses.splice(0, pulses.length - PULSES_MAX);
 }
 function onDream(d) {
   $('g-dream').textContent = d.caption || '';
   for (const it of d.items || []) ghosts.push({ ...it, vec: Float64Array.from(it.vec), born: performance.now(), life: 16000 });
+  if (ghosts.length > GHOSTS_MAX) ghosts.splice(0, ghosts.length - GHOSTS_MAX);
 }
 
 // ---------------------------------------------------------------- the local loop

@@ -77,5 +77,17 @@ const make = (voice, over = {}) => {
   assert(Date.now() - t1 < 1500 && w.stalled === 1 && urls.includes('blob:x'), 'a clip that never ends is let go, and its memory freed');
 }
 
+// ---- audio fetched for sentences that are dropped (she was interrupted) or came too late is let go, not kept for ever
+{
+  const freed = []; globalThis.URL.revokeObjectURL = (u) => freed.push(u);
+  const v = new Voice({ getCode: () => '' });
+  const e = new Engine({ voice: v, getCode: () => '', hooks: { log: () => {}, getContext: () => ({}), applyGo: () => {}, onSentence: () => {} } });
+  e.queue.push({ text: 'One.', audio: Promise.resolve('blob:a') }, { text: 'Two.', audio: Promise.resolve(null) }, { text: 'Three.' });
+  e.interrupt('test'); await sleep(10);
+  assert(e.queue.length === 0 && freed.join() === 'blob:a', 'an interrupt lets go of the clips fetched for what it dropped: ' + freed.join());
+  e.queue.push({ text: 'Four.', audio: Promise.resolve('blob:b') }); e.reset(); await sleep(10);
+  assert(freed.includes('blob:b'), 'and so does a reset');
+}
+
 assert.deepStrictEqual(splitSentences('Mm. The street is wet and the lamp hums.'), ['Mm. The street is wet and the lamp hums.'], 'splitting is as before');
 console.log('engine: all checks passed');

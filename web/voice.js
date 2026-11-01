@@ -85,14 +85,21 @@ export class Voice {
       .catch(() => null);
   }
 
+  // audio fetched for a sentence that will not be played (dropped, or too late): its object URL is let go when it arrives
+  release(preparedPromise) {
+    if (!preparedPromise || typeof preparedPromise.then !== 'function') return;
+    preparedPromise.then((url) => { if (url) URL.revokeObjectURL(url); }, () => {});
+  }
+
   async say(text, preparedPromise) {
     const gen = this.cancelled;
     let url = null;
     if (preparedPromise) {
       const got = await Promise.race([preparedPromise, sleep(REMOTE_WAIT_MS).then(() => 'late')]);
       url = got === 'late' ? null : got;
+      if (got === 'late') this.release(preparedPromise);
     }
-    if (gen !== this.cancelled) return;
+    if (gen !== this.cancelled) { if (url) URL.revokeObjectURL(url); return; }
     if (url) return this.playUrl(url, gen);
     return this.sayLocal(text, gen);
   }
