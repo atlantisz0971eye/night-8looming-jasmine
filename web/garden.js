@@ -456,7 +456,7 @@ function setup() {
   if (wantMind !== 'page' && wantMind !== 'background') { // both pages show the one that runs in the background, when there is one (so that they agree); else each runs its own in the page
     fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
   } else startFlesh();
-  if (EXHIBITION) exhibitionKeys(); else drawers();
+  if (EXHIBITION) { exhibitionKeys(); exhibitionDot(); } else drawers();
   schedule();
   requestAnimationFrame(frame);
   window.garden = { glyphStats() { const ns = V().nodes, m = glyphModel(ns), q = (arr) => arr.map((v) => (v > 0.18 ? Math.round(v * 3) : 0)).join(''); const was = tidy; const out = {}; for (const t of [false, true]) { tidy = t; out[t ? 'tidy' : 'true'] = new Set(ns.map((n) => q(glyphCells(n.w, m)))).size; } tidy = was; out.nodes = ns.length; return out; }, get local() { return local; }, get view() { return V(); }, get mode() { return mode; }, step: localStep, cam, ctl, setMode };
@@ -495,6 +495,24 @@ function showEnter() {
     await f.startCamera();
   };
 }
+// The red dot of the exhibition (top left). Closed: nothing but the dots, the body and the map. Open: the camera's notice, her dreams, and three things to do: switch the camera on or off,
+// switch to the terminal (the same Yasmine, if the background mind is running), and recentre the view of a phone. The dot is a solid, slowly pulsing red while the camera is on, and the notice
+// opens by itself for a few seconds when it starts (a camera must never be on without saying so).
+function exhibitionDot() {
+  const dot = document.getElementById('dot'), panel = document.getElementById('info'), cam = document.getElementById('sw-cam'), term = document.getElementById('sw-term'); let wasOn = false, timer = null;
+  const show = (on, remember = true) => { document.body.classList.toggle('info-on', on); panel.hidden = !on; if (on) document.documentElement.style.setProperty('--infoH', panel.offsetHeight + 'px'); dot.setAttribute('aria-expanded', String(on)); if (remember) store.set('info', on ? '1' : '0'); };
+  show(store.get('info', '0') === '1', false);
+  dot.onclick = () => { clearTimeout(timer); show(panel.hidden); };
+  setInterval(() => {
+    const f = window.fleshBody, on = Boolean(f && f.store.cam.mode !== 'off');
+    dot.classList.toggle('cam-on', on); cam.checked = on;
+    if (on && !wasOn && panel.hidden) { show(true, false); timer = setTimeout(() => show(false, false), 7000); }   // the notice, for a moment
+    wasOn = on;
+  }, 400);
+  cam.onchange = () => { const f = window.fleshBody; if (!f) { cam.checked = false; return; } document.getElementById('enter').hidden = true; if (cam.checked) f.startCamera(); else f.stopCamera(); };
+  term.onchange = () => { if (term.checked) location.href = 'terminal.html' + location.search; };
+  document.getElementById('b-recentre').onclick = () => { if (window.fleshBody) window.fleshBody.recentre(); };
+}
 // Nobody touches a button in the exhibition; a keyboard does what the footer does in the terminal: F flesh, M map, D dream now, P pause, R reset the camera
 function exhibitionKeys() {
   window.addEventListener('keydown', (e) => {
@@ -504,7 +522,7 @@ function exhibitionKeys() {
     else if (k === 'd') ctl({ dream: true });
     else if (k === 'p') $('b-play').click();
     else if (k === 'r') { follow = true; cam.zoom = 1.2; }
-    else if (k === 'h') document.body.classList.toggle('hush');
+    else if (k === 'h') document.getElementById('dot').click();
     else if (k === 'c' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'camera') f.stopCamera(); else f.startCamera(); }
     else if (k === 'v' && window.fleshBody) { const f = window.fleshBody; document.getElementById('enter').hidden = true; if (f.store.cam.mode === 'fake') f.stopCamera(); else f.startFake(); }
     else if (k === 'g' && window.fleshBody) { const f = window.fleshBody; if (f.store.orient.active) f.stopGyro(); else f.startGyro(); }
