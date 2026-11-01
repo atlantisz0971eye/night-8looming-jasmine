@@ -27,6 +27,12 @@ function call(body, headers = { 'x-ants-code': 'test' }) {
   assert.strictEqual(calls[0].body.next_text, 'After.');
   assert(calls[0].body.voice_settings.stability > 0, 'one steady delivery');
 
+  // Jasmine, the one you talk to, has a voice of her own when one is set; otherwise she has the narrator's
+  calls.length = 0; global.fetch = async (url, opts) => { calls.push({ url: String(url) }); return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1]) }; };
+  await call({ text: 'hello', voice: 'jasmine' }); assert(calls[0].url.includes('/voice123?'), 'no voice of her own set: the narrator\'s');
+  process.env.ELEVENLABS_JASMINE_VOICE_ID = 'jas999'; await call({ text: 'hello', voice: 'jasmine' }); await call({ text: 'hello' });
+  assert(calls[1].url.includes('/jas999?') && calls[2].url.includes('/voice123?'), 'her own voice only when she is the one asking'); delete process.env.ELEVENLABS_JASMINE_VOICE_ID;
+
   // a model that refuses the neighbouring text, then the voice settings: it is retried with less each time
   calls.length = 0;
   global.fetch = async (url, opts) => { const b = JSON.parse(opts.body); calls.push(b); return b.previous_text || b.voice_settings ? { ok: false, status: 422 } : { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([9]).buffer }; };

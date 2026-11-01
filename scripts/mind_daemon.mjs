@@ -54,6 +54,7 @@ const pbf = await import(pathToFileURL(path.join(vendor, 'pbf/index.js')).href);
 const { configure, poisAround } = await import('../web/tiles.js');
 configure({ VectorTile: vt.VectorTile || vt.default.VectorTile, Pbf: pbf.default || pbf });
 const { Session, START } = await import('../web/session.js');
+const { distanceM } = await import('../web/heat.js');
 const { toCSV } = await import('../web/affect.js');
 const sup = await import('../web/supervisor.js');
 const parent = await import('../web/parent.js');
@@ -68,13 +69,19 @@ const KFILE = path.resolve(String(arg('knowledge', fs.existsSync(wide) ? wide : 
 let klist = null;
 if (fs.existsSync(KFILE)) { try { klist = JSON.parse(fs.readFileSync(KFILE, 'utf8')).articles; console.log(`facts: ${klist.length} articles from ${path.relative(root, KFILE)} (Wikipedia is not asked)`); } catch (e) { console.error('could not read ' + KFILE + ': ' + e.message); } }
 else console.log('facts: no crawled file (run: node scripts/build_knowledge_cache.mjs); asking Wikipedia gently as she goes');
-const kcache = new Map();
+const kcache = new Map(); let lastLive = 0;
 const io = {
   // the list of articles and how many facts each has, for her sense of where food is
   foodIndex: async () => (klist || []).map((a) => ({ name: a.name, lat: a.lat, lon: a.lon, n: (a.facts || []).length })),
   pois: (pos, r = 400) => poisAround(pos.lon, pos.lat, r),
   knowledge: async (pos) => {
-    if (klist) return { places: knowledge.placesFromList(klist, pos.lat, pos.lon, 300) };
+    // Inside the crawled area she is told from the file. Put down somewhere the file does not reach (Jasmine moves her to Paris, to Edinburgh), there is nothing in it for her,
+    // so there, and only there, Wikipedia is asked (gently: at most one question in 1.5 s, and the answers are kept for a day).
+    if (klist) {
+      const places = knowledge.placesFromList(klist, pos.lat, pos.lon, 300);
+      if (places.length || klist.some((a) => distanceM(pos.lat, pos.lon, a.lat, a.lon) < 20000)) return { places };
+      const wait = 1500 - (Date.now() - lastLive); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); lastLive = Date.now();
+    }
     const k = Math.round(pos.lat * 1000) + ',' + Math.round(pos.lon * 1000), hit = kcache.get(k);
     if (hit && Date.now() - hit.at < 86400000) return hit.value;
     const value = { places: await knowledge.articlesNear(Math.round(pos.lat * 1000) / 1000, Math.round(pos.lon * 1000) / 1000, 300) };
@@ -109,7 +116,7 @@ function load() {
 }
 load();
 if (!fs.existsSync(META)) writeMeta(session.seed);
-let cfg = { paused: false, rate: RATE, llm: LLM, every: EVERY };
+let cfg = { paused: false, rate: RATE, llm: LLM, every: EVERY, can: ['move'] };
 session.walker.speed = PACE;
 
 function save() {

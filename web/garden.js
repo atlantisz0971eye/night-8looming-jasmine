@@ -366,11 +366,12 @@ async function ctl(patch) {
   }
   if (patch.rate != null) { rate = patch.rate; schedule(); }
   if (patch.pace != null) { local.walker.speed = patch.pace; local.pace = patch.pace; }
-  if (patch.move) { const r = local.moveTo(patch.move, { by: 'jasmine', reason: patch.move.reason }); if (!r.ok) throw new Error(r.error); forgetGlide(local.trail[local.trail.length - 1]); }
+  let moved; if (patch.move) { moved = local.moveTo(patch.move, { by: 'jasmine', reason: patch.move.reason }); if (!moved.ok) throw new Error(moved.error); if (!moved.queued) forgetGlide(local.trail[local.trail.length - 1]); }
   if (patch.paused != null) playing = !patch.paused;
   if (patch.dream) { const d = local.dream(); onDream(d); renderPanel(); }
   if (patch.restart) { newLocal(seed + 1); if (map) map.setTrail([]); }
   applyLocalSettings();
+  return { move: moved };
 }
 function syncControls(m) {
   if (mode !== 'remote' || !m.cfg) return;
@@ -486,7 +487,13 @@ function jasmineHost() {
     },
     state: () => { const v = V(), near = nearestName(hereNow()); return stateOf(v, { near: near ? `${near.name}, ${near.km} km away` : '', windows_starving: mode === 'local' && local ? local.starving : null, paused: $('b-play').textContent.trim() !== 'PAUSE' }); },
     apply: async (s) => {
-      if (s.kind === 'move') { const r = await ctl({ move: { ...s.dest, reason: s.why } }); if (r && r.move && r.move.ok === false) throw new Error(r.move.error); return ''; }
+      if (s.kind === 'move') {
+        // a move counts only when the mind says it has made it: a background mind that is an older version ignores what it does not know and still answers ok
+        const r = await ctl({ move: { ...s.dest, reason: s.why } });
+        if (!r || !r.move) throw new Error(mode === 'remote' ? 'the background mind did not take the move (it is an older version: stop it and start mind_daemon.mjs again)' : 'the move was not made');
+        if (r.move.ok === false) throw new Error(r.move.error || 'the move was refused');
+        return r.move.queued ? ' (when this window ends)' : '';
+      }
       if (s.kind === 'light') { $('s-light').value = s.value; $('s-light').dispatchEvent(new Event('change')); }
       else if (s.kind === 'rain') { $('c-rain').checked = s.value; $('c-rain').dispatchEvent(new Event('change')); }
       else if (s.kind === 'pace') { $('s-pace').value = choose($('s-pace'), s.value); $('s-pace').dispatchEvent(new Event('change')); return ` (${$('s-pace').value} m/s)`; }
