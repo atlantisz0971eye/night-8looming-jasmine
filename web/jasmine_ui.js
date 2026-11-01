@@ -55,14 +55,26 @@ export function initJasmine(host) {
     if (!code) { codeRow.hidden = false; setNote('Jasmine needs the access code.'); codeIn.focus(); return; }
     busy = true; talk.disabled = send.disabled = true; setNote('…'); caption('“' + utterance + '”', 3000);
     try {
-      const cands = await host.cands(), twin = host.twin ? await host.twin() : null, r = await askJasmine({ utterance, state: host.state(), cands, history, twin, code });
+      const cands = await host.cands(), twin = host.twin ? await host.twin() : null, visited = host.visited ? await host.visited() : [], r = await askJasmine({ utterance, state: host.state(), cands, history, twin, visited, code });
       if (!r.ok) {
         if (r.status === 401) { codeRow.hidden = false; setNote('The access code is not right.'); }
         else setNote(r.error || 'Jasmine did not answer.');
         return;
       }
       const { steps, notes } = plan(r.actions, cands), did = [], failed = [];
-      for (const s of steps) { try { did.push(describe(s) + (await host.apply(s) || '')); } catch (e) { failed.push(String(e.message || e)); } }
+      for (const s of steps) {
+        try {
+          // a place she chose out of her own knowledge is looked at before Yasmine is put there: not somewhere she has been, and not a place where Wikipedia has almost nothing (host.check)
+          let seen = '';
+          if (s.own && host.check) {
+            const k = await host.check(s.dest);
+            if (k.visited) { failed.push(`${s.dest.name} is somewhere she has already been (${k.why})`); continue; }
+            if (k.thin) { failed.push(`only ${k.count} Wikipedia article${k.count === 1 ? '' : 's'} within 500 m of ${s.dest.name}: she was not put there`); continue; }
+            seen = k.count == null ? ' (the Wikipedia probe did not answer: not checked)' : ` (${k.count} Wikipedia articles within 500 m)`;
+          }
+          did.push(describe(s) + seen + (await host.apply(s) || ''));
+        } catch (e) { failed.push(String(e.message || e)); }
+      }
       // what she says is true of what happened: if she asked for something and none of it was done (or one thing failed), her own words are not spoken, the failure is
       const wanted = r.actions.length + r.dropped.length > 0, why = [...failed, ...(wanted && !steps.length ? [...notes, ...r.dropped.map((d) => d.why || String(d))] : [])];
       const said = why.length ? (CJK.test(utterance) ? '没有做成：' : 'Not done: ') + why.join(CJK.test(utterance) ? '；' : '; ') : r.say;

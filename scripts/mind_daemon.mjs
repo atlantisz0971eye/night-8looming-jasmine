@@ -22,7 +22,7 @@
 // HTTP (CORS open, for the local page):  GET /state  GET /events (live stream)  GET /rows.csv  GET /graph.json
 //   POST /control {paused, rate, pace, light, rain, source, dream, restart, move: {lat, lon, name, reason}}   POST /sense (an ESP window)
 //   GET /twin (everything Jasmine, her twin, is told of her: how she feels, where she has been, what she was told and dreamt)
-//   GET /places (the places Jasmine may choose among, with what her map of facts says about each)
+//   GET /places (the places Jasmine may choose among, with what her map of facts says about each, and where she has been)   GET /visited?lat=&lon= (has she been there?)
 // move: Jasmine (the page's agent, api/jasmine.js) puts her down somewhere; each move is logged in moves.jsonl and marked on the curve. Nothing of her body or mind is touched.
 // With ANTS_ACCESS_CODE set, POST needs the header x-ants-code. Listening on 0.0.0.0 (so the ESP can reach it) without a
 // code is refused.
@@ -256,7 +256,13 @@ const handle = async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/twin') { const near = places.nearestName(session.walker.pos); return send(res, 200, twin.twinContext(session.snapshot(0), { near: near ? `${near.name}, ${near.km} km away` : '' })); }
     if (req.method === 'GET' && url.pathname === '/places') {
       if (places.GAZETTEER.some((p) => !probeFresh(p.id))) await Promise.race([warmProbes(), new Promise((r) => setTimeout(r, 5000))]);
-      return send(res, 200, { here: session.walker.pos, near: places.nearestName(session.walker.pos), places: places.candidates(session.map || null, session.walker.pos, [], { probes, eatenNear: (p) => session.eatenNear(p, 500) }) });
+      const visited = places.visitedPoints(session.moves, session.walker.pos);
+      return send(res, 200, { here: session.walker.pos, near: places.nearestName(session.walker.pos), visited, places: places.candidates(session.map || null, session.walker.pos, [], { probes, eatenNear: (p, r) => session.eatenNear(p, r || 500), visitedPoints: visited }) });
+    }
+    if (req.method === 'GET' && url.pathname === '/visited') {   // has she been at this point? (a place Jasmine chose out of her own knowledge)
+      const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon'));
+      if (url.searchParams.get('lat') === null || url.searchParams.get('lon') === null || !Number.isFinite(lat) || !Number.isFinite(lon)) return send(res, 400, { error: 'lat and lon required' });
+      return send(res, 200, places.visitedAt({ lat, lon }, places.visitedPoints(session.moves, session.walker.pos), (p, r) => session.eatenNear(p, r)));
     }
     if (req.method === 'GET' && url.pathname === '/reports') return send(res, 200, fs.existsSync(REPORTS) ? fs.readFileSync(REPORTS, 'utf8') : '', 'application/x-ndjson');
     if (req.method === 'GET' && url.pathname === '/rows.csv') return send(res, 200, fs.existsSync(ROWS) ? fs.readFileSync(ROWS, 'utf8') : '', 'text/csv');

@@ -22,13 +22,22 @@ module.exports = async (req, res, deps = {}) => {
   let body; try { body = await readBody(req); } catch { return json(res, 400, { error: 'bad json' }); }
   const utterance = agent.clean(body.utterance, 300);
   if (!utterance) return json(res, 400, { error: 'nothing was said' });
-  const candidates = Array.isArray(body.candidates) ? body.candidates.slice(0, 60) : [], fetcher = deps.fetch || timedFetch;
-  let raw;
-  try { raw = await callDeepSeek(agent.SYSTEM, agent.userMessage({ utterance, state: body.state, candidates, history: body.history, twin: body.twin }), fetcher); }
-  catch (e) { return json(res, 502, { error: 'jasmine could not be reached: ' + String((e && e.message) || e) }); }
-  const reply = agent.parseReply(raw);
-  if (!reply.ok) return json(res, 502, { error: 'jasmine did not answer in the form asked: ' + reply.error });
-  const vetted = agent.vet(reply.actions, candidates), resolved = await agent.resolve(vetted.actions, fetcher);
-  json(res, 200, { say: reply.say, actions: resolved.actions, dropped: [...vetted.dropped, ...resolved.dropped], model: process.env.DEEPSEEK_MODEL || 'deepseek-chat' });
+  const candidates = Array.isArray(body.candidates) ? body.candidates.slice(0, 60) : [], fetcher = deps.fetch || timedFetch, visited = agent.cleanVisited(body.visited);
+  // one round: ask, read, check, find the points of the places she named; and which of her own choices are places Yasmine has already been to
+  const round = async (rejected) => {
+    const reply = agent.parseReply(await callDeepSeek(agent.SYSTEM, agent.userMessage({ utterance, state: body.state, candidates, history: body.history, twin: body.twin, visited, rejected }), fetcher));
+    if (!reply.ok) throw Object.assign(new Error(reply.error), { form: true });
+    const vetted = agent.vet(reply.actions, candidates), resolved = await agent.resolve(vetted.actions, fetcher);
+    return { say: reply.say, actions: resolved.actions, dropped: [...vetted.dropped, ...resolved.dropped], hits: agent.visitedHits(resolved.actions, candidates, visited) };
+  };
+  let r;
+  try { r = await round(); }
+  catch (e) { return json(res, 502, { error: e.form ? 'jasmine did not answer in the form asked: ' + e.message : 'jasmine could not be reached: ' + String((e && e.message) || e) }); }
+  // she chose a place that Yasmine has been to: she is told so and asked once more; if she does it again the move is dropped, with the reason
+  let retried = false;
+  if (r.hits.length) { retried = true; try { r = await round(r.hits); } catch { /* the first answer stands, and its hits are dropped below */ } }
+  const actions = r.actions.filter((a) => !r.hits.some((h) => h.action === a)), dropped = [...r.dropped];
+  for (const h of r.hits) dropped.push({ do: h.do, why: `${h.name || 'that place'} is somewhere she has already been: ${h.why}` });
+  json(res, 200, { say: r.say, actions, dropped, retried, model: process.env.DEEPSEEK_MODEL || 'deepseek-chat' });
 };
 module.exports.internals = { callDeepSeek };

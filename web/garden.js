@@ -17,7 +17,7 @@ import { distanceM } from './heat.js';
 import { initJasmine } from './jasmine_ui.js';
 import { stateOf } from './agent.js';
 import { twinContext } from './twin.js';
-import { candidates as placeCands, nearestName, GAZETTEER } from './places.js';
+import { candidates as placeCands, nearestName, GAZETTEER, visitedPoints, visitedAt } from './places.js';
 
 // The terminal page has every control; the exhibition page has almost none. A control that is not on the page is a detached stand-in (with the value the terminal would start with), so the one script serves both.
 const EXHIBITION = document.body.classList.contains('exhibition');   // the mode the page opened in; the page can be switched (setUI)
@@ -506,14 +506,34 @@ async function probesNow() { if (GAZETTEER.some((p) => !probeFresh(p.id))) await
 let jas = null;
 const START_AT = { lat: 51.5102, lon: -0.2446 };
 const hereNow = () => (mode === 'local' && local ? local.walker.pos : V().pos) || START_AT;
+let remoteVisited = []; const thinSpots = [];   // the background mind's list of where she has been; places chosen by Jasmine where Wikipedia has almost nothing (this page only)
+const visitedNow = () => visitedPoints(local ? local.moves : [], hereNow(), thinSpots.map((t) => ({ ...t, why: 'tried: almost nothing written there' })));
 function jasmineHost() {
   const choose = (sel, v) => { const o = [...sel.options].map((x) => Number(x.value)).filter(Number.isFinite); return String(o.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), o[0])); };
   return {
     code: () => store.get('code', ''), setCode: (v) => store.set('code', v),
     done: () => { if (window.matchMedia('(max-width: 760px)').matches) setTimeout(() => { if (!document.getElementById('info').hidden) document.getElementById('dot').click(); }, 3500); },   // on a phone the panel gets out of the way, so that the move is seen
     cands: async () => {
-      if (mode === 'remote') { try { const r = await fetch(remote.base + '/places', { signal: AbortSignal.timeout(6000) }); if (r.ok) return (await r.json()).places; } catch { /* the daemon is out of reach */ } return placeCands(null, hereNow(), [], { probes: await probesNow() }); }
-      return placeCands(local && local.map ? local.map : null, hereNow(), [], { probes: await probesNow(), eatenNear: (p) => (local ? local.eatenNear(p, 500) : 0) });
+      if (mode === 'remote') { try { const r = await fetch(remote.base + '/places', { signal: AbortSignal.timeout(6000) }); if (r.ok) { const j = await r.json(); remoteVisited = j.visited || []; return j.places; } } catch { /* the daemon is out of reach */ } return placeCands(null, hereNow(), [], { probes: await probesNow() }); }
+      return placeCands(local && local.map ? local.map : null, hereNow(), [], { probes: await probesNow(), eatenNear: (p, r) => (local ? local.eatenNear(p, r || 500) : 0), visitedPoints: visitedNow() });
+    },
+    // where Yasmine has been (and the places that were tried and found bare), for Jasmine to keep away from when she chooses; check(): is a place of her own choosing one of those, and what does Wikipedia say is there
+    visited: async () => (mode === 'remote' ? remoteVisited.concat(thinSpots.map((t) => ({ ...t, why: 'tried: almost nothing written there' }))) : visitedNow()),
+    check: async (d) => {
+      let v = { visited: false, why: '' };
+      if (mode === 'remote') { try { const r = await fetch(remote.base + `/visited?lat=${d.lat}&lon=${d.lon}`, { signal: AbortSignal.timeout(4000) }); if (r.ok) v = await r.json(); } catch { /* an older mind: the points Jasmine was given have been checked on the server */ } }
+      else v = visitedAt(d, visitedNow(), (p, r) => (local ? local.eatenNear(p, r) : 0));
+      if (v.visited) return v;
+      const tried = visitedAt(d, thinSpots.map((t) => ({ ...t, why: 'tried: almost nothing written there' })));
+      if (tried.visited) return tried;
+      let count = null;
+      try {
+        const r = await fetch('/api/probe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ radius: 500, points: [{ id: 'dest', lat: d.lat, lon: d.lon }] }), signal: AbortSignal.timeout(15000) });
+        if (r.ok) { const x = ((await r.json()).results || [])[0]; if (x && Number.isFinite(x.count)) count = x.count; }
+      } catch { /* not checked */ }
+      const thin = count !== null && count < 3;
+      if (thin) { thinSpots.push({ name: d.name, lat: d.lat, lon: d.lon }); if (thinSpots.length > 20) thinSpots.shift(); }
+      return { visited: false, why: '', count, thin };
     },
     // everything Jasmine, her twin, is told of Yasmine (web/twin.js); the background mind builds the same from its own session (GET /twin)
     twin: async () => {

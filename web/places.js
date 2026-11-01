@@ -50,19 +50,41 @@ export function foodLabel(left) {
 // An article has about this many facts to tell (London: 4.3 over eleven places, from 2.2 to 7.3). It turns a count of articles (api/probe.js) into an estimate of facts.
 export const FACTS_PER_ARTICLE = 4.3;
 
-// the places for the agent to choose among, each with how far it is and how much there is still to learn there: [{ id, name, kind, lat, lon, km, facts_within_500m, articles_within_500m, basis, food }]
+// Where she has been. Jasmine, asked to feed her or to change her place without saying where, chooses a place she has not been to: not within VISITED_M of a place she was put down at (or stands at), and not
+// where she has already been told VISITED_EATEN facts or more within a kilometre (which is how the places she walked to herself count). A place she was named to be put down at by a person is not held to this.
+export const VISITED_M = 1500, VISITED_EATEN = 30;
+const fin = (v) => v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v));
+// the places she was put down at, and where she stands: [{ name, lat, lon, why }] (moves: Session.moves)
+export function visitedPoints(moves = [], here = null, extra = []) {
+  const out = [];
+  for (const m of moves || []) if (m && fin(m.lat) && fin(m.lon)) out.push({ name: String(m.place || '').slice(0, 80), lat: Number(m.lat), lon: Number(m.lon), why: 'she was put down there' });
+  if (here && fin(here.lat) && fin(here.lon)) out.push({ name: 'where she stands now', lat: Number(here.lat), lon: Number(here.lon), why: 'she is there' });
+  for (const x of extra || []) if (x && fin(x.lat) && fin(x.lon)) out.push({ name: String(x.name || '').slice(0, 80), lat: Number(x.lat), lon: Number(x.lon), why: x.why || 'tried' });
+  return out.slice(-60);
+}
+// has she been at pos? points: visitedPoints(); eatenNear(pos, radiusM): the facts she has been told within a radius of it. { visited, why }
+export function visitedAt(pos, points = [], eatenNear = null) {
+  if (!pos || !fin(pos.lat) || !fin(pos.lon)) return { visited: false, why: '' };
+  for (const v of points || []) if (distanceM(pos.lat, pos.lon, v.lat, v.lon) <= VISITED_M) return { visited: true, why: `${v.why}${v.name ? ' (' + v.name + ')' : ''}` };
+  const n = eatenNear ? Math.round(eatenNear(pos, 1000) || 0) : 0;
+  return n >= VISITED_EATEN ? { visited: true, why: `she has already been told ${n} facts within a kilometre` } : { visited: false, why: '' };
+}
+
+// the places for the agent to choose among, each with how far it is and how much there is still to learn there: [{ id, name, kind, lat, lon, km, facts_within_500m, articles_within_500m, basis, food, visited, visited_why }]
 //   basis 'map': counted on her map of food (web/food.js: her list of articles, or articles found round her), less what she has been told;
 //   basis 'estimate': the Wikipedia articles within 500 m (a probe, in the editions of the place's languages) times FACTS_PER_ARTICLE, less the facts she has been told within 500 m (eatenNear);
 //   basis 'none': nothing is known.
-// food: a FoodMap or null; here: { lat, lon } where she stands now; opts.probes: { [id]: { count, counts, langs } }; opts.eatenNear(place): facts she has been told near a place
+// food: a FoodMap or null; here: { lat, lon } where she stands now; opts.probes: { [id]: { count, counts, langs } }; opts.eatenNear(place, radiusM = 500): facts she has been told near a place;
+// opts.visitedPoints: visitedPoints()
 export function candidates(food, here, extra = [], opts = {}) {
   const out = [], probes = opts.probes || {};
   for (const p of [...GAZETTEER, ...extra]) {
     const km = Math.round(distanceM(here.lat, here.lon, p.lat, p.lon) / 100) / 10, pr = probes[p.id] && Number.isFinite(probes[p.id].count) ? probes[p.id] : null;
     let left = null, basis = 'none';
     if (food && food.knows(p, 500)) { left = food.left(p, 500); basis = 'map'; }
-    else if (pr) { left = Math.max(0, Math.round(pr.count * FACTS_PER_ARTICLE - (opts.eatenNear ? opts.eatenNear(p) : 0))); basis = 'estimate'; }
-    out.push({ id: p.id, name: p.name, kind: p.kind, lat: p.lat, lon: p.lon, km, facts_within_500m: left, articles_within_500m: pr ? pr.count : null, editions: pr ? pr.counts : null, basis, food: foodLabel(left) });
+    else if (pr) { left = Math.max(0, Math.round(pr.count * FACTS_PER_ARTICLE - (opts.eatenNear ? opts.eatenNear(p, 500) : 0))); basis = 'estimate'; }
+    const v = visitedAt(p, opts.visitedPoints, opts.eatenNear);
+    out.push({ id: p.id, name: p.name, kind: p.kind, lat: p.lat, lon: p.lon, km, facts_within_500m: left, articles_within_500m: pr ? pr.count : null, editions: pr ? pr.counts : null, basis, food: foodLabel(left), visited: v.visited, visited_why: v.why });
   }
   return out;
 }
@@ -74,13 +96,13 @@ export function nearestName(here, extra = []) {
   return best ? { name: best.name, km: Math.round(best.d / 100) / 10 } : null;
 }
 
-// "feed her": the nearest place with plenty, and among the poorer ones the one with most; never the place she is at. A place counts for no more than FEED_CAP facts (beyond that it is plenty),
+// "feed her", when Jasmine names no place of her own: the nearest place with plenty, and among the poorer ones the one with most; never the place she is at, nor one she has been to. A place counts for no more than FEED_CAP facts (beyond that it is plenty),
 // and for less the further it is, so that a city on the other side of the world is not chosen for a few hundred facts more.
 export const FEED_CAP = 400;
 export function pickFeed(cands) {
   let top = null;
   for (const c of cands) {
-    if (c.km < 1 || !(c.facts_within_500m > 0) || c.food === 'unknown') continue;
+    if (c.km < 1 || c.visited || !(c.facts_within_500m > 0) || c.food === 'unknown') continue;
     const v = Math.min(c.facts_within_500m, FEED_CAP) / (1 + c.km / 15);
     if (!top || v > top.v) top = { v, c };
   }

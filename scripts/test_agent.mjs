@@ -2,7 +2,7 @@
 // moving Yasmine (and that nothing of her body or mind moves with her), and the endpoint against a stand-in for DeepSeek. No network, no keys. Run: node scripts/test_agent.mjs
 import assert from 'assert';
 import { createRequire } from 'module';
-import { GAZETTEER, candidates, nearestName, pickFeed, pickStarve, findCandidate, foodLabel, FACTS_PER_ARTICLE } from '../web/places.js';
+import { GAZETTEER, candidates, nearestName, pickFeed, pickStarve, findCandidate, foodLabel, FACTS_PER_ARTICLE, visitedPoints, visitedAt, VISITED_M, VISITED_EATEN } from '../web/places.js';
 import { FoodMap } from '../web/food.js';
 import { plan, describe, stateOf, askJasmine } from '../web/agent.js';
 import { Session } from '../web/session.js';
@@ -130,8 +130,8 @@ assert(pk.told_lately.length > 0 && pk.told_lately.every((t) => t.fact.length <=
 assert(st2.dreamLog.length > 0 && pk.dreams.length > 0 && /she recalls/.test(pk.dreams[0].text) && snap.dreams.length > 0, 'her dreams are kept and given');
 assert(pk.strongest_concepts.length > 0 && pk.strongest_concepts.length <= 10 && pk.moved[0].to === 'Paris' && pk.things_that_happened.some((e) => /Jasmine/.test(e.what)), 'her strongest concepts, and that Jasmine put her down in Paris');
 assert(pk.body.gathered_into_a_figure >= 0 && pk.body.gathered_into_a_figure <= 1 && pk.body.loose_and_drifting >= 0 && pk.body.loose_and_drifting <= 1, 'how her body is drawn');
-const um2 = JSON.parse(agent.userMessage({ utterance: 'how is she', twin: pk, candidates: [], history: [] }));
-assert(um2.yasmine.now.energy === pk.now.energy && um2.yasmine.in_words === pk.in_words && JSON.stringify(um2).length < 7500, 'the whole message is a few thousand characters: ' + JSON.stringify(um2).length);
+const umv = JSON.parse(agent.userMessage({ utterance: 'how is she', twin: pk, candidates: [], history: [] }));
+assert(umv.yasmine.now.energy === pk.now.energy && umv.yasmine.in_words === pk.in_words && JSON.stringify(umv).length < 7500, 'the whole message is a few thousand characters: ' + JSON.stringify(umv).length);
 const big = { ...pk, told_lately: Array.from({ length: 12 }, () => ({ place: 'x'.repeat(500), fact: 'y'.repeat(500) })), strongest_concepts: Array.from({ length: 12 }, () => ({ label: 'z'.repeat(500) })), things_that_happened: Array.from({ length: 12 }, () => ({ what: 'w'.repeat(500) })), dreams: Array.from({ length: 12 }, () => ({ text: 'd'.repeat(500) })), extra_field: { a: { b: { c: { d: 1 } } } } };
 assert(agent.userMessage({ utterance: 'x', twin: big }).length < 7500, 'a packet that is too big is cut down');
 assert(JSON.parse(agent.userMessage({ utterance: 'x', twin: { now: { where: 'a\u0001b' + 'q'.repeat(400) } } })).yasmine.now.where.length <= 220, 'strings are cleaned and cut');
@@ -171,5 +171,59 @@ const web = await askJasmine({ utterance: 'hi', state: {}, cands, history: [1, 2
 assert(web.ok && sent.u === '/api/jasmine' && sent.o.headers['x-ants-code'] === 'abc' && sent.b.history.length === 8 && sent.b.candidates.length === cands.length && !('lat' in sent.b.candidates[0]), 'the page sends names and numbers, not coordinates, and only the last eight turns');
 assert((await askJasmine({ utterance: 'hi', state: {}, cands, fetcher: async () => ({ ok: false, status: 401, json: async () => ({ error: 'access code required' }) }) })).status === 401);
 assert((await askJasmine({ utterance: 'hi', state: {}, cands, fetcher: async () => { throw new Error('offline'); } })).ok === false);
+
+// ---- where she has been: Jasmine, choosing for herself, does not send her where she has been
+const pts = visitedPoints([{ place: 'Soho', lat: by('soho').lat, lon: by('soho').lon }, { place: 'bad', lat: null, lon: 0 }], HERE);
+assert(pts.length === 2 && pts[0].why === 'she was put down there' && pts[1].name === 'where she stands now', 'visited points: the places she was put down at, and where she stands; a null is not (0, 0)');
+assert(visitedAt({ lat: by('soho').lat + 0.005, lon: by('soho').lon }, pts).visited && !visitedAt({ lat: by('soho').lat + 0.05, lon: by('soho').lon }, pts).visited, 'within ' + VISITED_M + ' m of where she was put down is visited, a few km away is not');
+assert(visitedAt(by('paris'), [], (p, r) => (r === 1000 ? VISITED_EATEN : 0)).visited && !visitedAt(by('paris'), [], () => VISITED_EATEN - 1).visited, 'told ' + VISITED_EATEN + ' facts or more within a kilometre is visited (this is how the places she walked to herself count)');
+assert(!visitedAt(null, pts).visited && !visitedAt({ lat: null, lon: null }, pts).visited, 'no place, not visited');
+const seen = candidates(food, HERE, [], { probes, visitedPoints: pts });
+assert(seen.find((x) => x.id === 'soho').visited && /put down/.test(seen.find((x) => x.id === 'soho').visited_why) && !seen.find((x) => x.id === 'paris').visited, 'the list of places says which she has been to');
+assert(pickFeed(seen).id !== 'soho' && pickFeed(seen.map((x) => ({ ...x, visited: true }))) === null, 'when the code picks, it keeps away from where she has been');
+
+// what Jasmine may ask for: feed with a place of her own choosing, a move that is her own pick
+const v1 = agent.vet([{ do: 'feed', place: 'Kraków Old Town' }], seen); assert.deepStrictEqual(v1.actions, [{ do: 'feed', query: 'Kraków Old Town' }], 'feed may name a place');
+assert.deepStrictEqual(agent.vet([{ do: 'feed', place: 'Paris' }], seen).actions, [{ do: 'feed', cand: 'paris' }], 'feed may name a place from the list');
+assert.deepStrictEqual(agent.vet([{ do: 'feed' }], seen).actions, [{ do: 'feed' }], 'feed with no place is the code\'s pick');
+assert.deepStrictEqual(agent.vet([{ do: 'move', place: 'Lisbon', own: true }, { do: 'light', value: 'day' }], seen).actions, [{ do: 'move', query: 'Lisbon', own: true }, { do: 'light', value: 'day' }], 'a move that is her own pick says so');
+assert.deepStrictEqual(agent.vet([{ do: 'move', place: 'Lisbon', own: 'yes' }], seen).actions, [{ do: 'move', query: 'Lisbon' }], 'only own:true counts');
+const umvis = JSON.parse(agent.userMessage({ utterance: 'feed her', state: {}, candidates: seen, history: [], visited: pts, rejected: [{ name: 'Soho', why: 'x' }] }));
+assert(umvis.visited.length === 2 && umvis.places.find((x) => x.id === 'soho').visited === true && umvis.rejected[0].place === 'Soho', 'the model is told where she has been and what it chose that she has been to');
+assert(/no fact and no food/.test(agent.SYSTEM) && /not in "visited"/.test(agent.SYSTEM), 'the prompt: she gives no fact and no food, and chooses a place she has not been to');
+const hits = agent.visitedHits([{ do: 'feed', name: 'Near Soho', lat: by('soho').lat + 0.004, lon: by('soho').lon }, { do: 'feed', name: 'Lisbon', lat: 38.7, lon: -9.1 }, { do: 'move', name: 'Soho', lat: by('soho').lat, lon: by('soho').lon }, { do: 'move', own: true, cand: 'soho' }, { do: 'feed', cand: 'paris' }], seen, pts);
+assert(hits.length === 2 && hits[0].name === 'Near Soho' && hits[1].name === 'Soho', 'her own choices that are where she has been are found; a place a person named, or a new one, is not');
+
+// the endpoint: she chooses a place she has been to, is told, and chooses again
+let seq = 0; const asks = [];
+const twice = (answers) => async (url, opts) => {
+  if (/deepseek/.test(url)) { asks.push(JSON.parse(JSON.parse(opts.body).messages[1].content)); const a = answers[Math.min(seq++, answers.length - 1)]; return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(a) } }] }) }; }
+  if (/geocoding/.test(url)) { const q = decodeURIComponent(url.match(/name=([^&]*)/)[1]); const g = { Soho: [51.5136, -0.1337], Lisbon: [38.7167, -9.1333], 'Kraków': [50.0614, 19.9372] }[q]; return { ok: true, json: async () => ({ results: g ? [{ name: q, country: 'x', latitude: g[0], longitude: g[1] }] : [] }) }; }
+  throw new Error('unexpected ' + url);
+};
+const fbody = { utterance: 'feed her', state: {}, candidates: seen, history: [], visited: pts };
+seq = 0; asks.length = 0;
+const f1 = await call(fbody, undefined, { fetch: twice([{ say: 'Soho again.', actions: [{ do: 'feed', place: 'Soho' }] }, { say: 'Kraków, then. My own knowledge: it is thick with writing.', actions: [{ do: 'feed', place: 'Kraków' }] }]) });
+assert(f1.status === 200 && f1.body.retried === true && asks.length === 2 && asks[1].rejected[0].place === 'Soho' && /already/.test(JSON.stringify(asks[1].rejected)) === false, 'asked a second time, with the place she was refused named');
+assert.deepStrictEqual(f1.body.actions, [{ do: 'feed', name: 'Kraków, x', lat: 50.0614, lon: 19.9372 }], 'the second choice stands: ' + JSON.stringify(f1.body.actions));
+assert(f1.body.say.startsWith('Kraków'), 'and her words are those of the second answer');
+seq = 0;
+const f2 = await call(fbody, undefined, { fetch: twice([{ say: 'Soho.', actions: [{ do: 'feed', place: 'Soho' }, { do: 'light', value: 'night' }] }]) });
+assert(f2.body.retried === true && f2.body.actions.length === 1 && f2.body.actions[0].do === 'light' && /already been/.test(f2.body.dropped[0].why), 'if she chooses it again it is dropped, saying why: ' + JSON.stringify(f2.body));
+seq = 0; asks.length = 0;
+const f3 = await call(fbody, undefined, { fetch: twice([{ say: 'Back to Soho, as asked.', actions: [{ do: 'move', place: 'Soho' }] }]) });
+assert(f3.body.retried === false && asks.length === 1 && f3.body.actions.length === 1 && f3.body.actions[0].do === 'move', 'a place a person asked for is not held to it');
+seq = 0; asks.length = 0;
+const f4 = await call({ ...fbody, utterance: 'somewhere else' }, undefined, { fetch: twice([{ say: 'Soho.', actions: [{ do: 'move', place: 'Soho', own: true }] }, { say: 'Lisbon.', actions: [{ do: 'move', place: 'Lisbon', own: true }] }]) });
+assert(f4.body.retried === true && f4.body.actions[0].name.startsWith('Lisbon') && f4.body.actions[0].own === true, 'a move she picked herself is held to it as well');
+
+// the page: a place of her own, and no way to give her anything
+const pw = plan([{ do: 'feed', name: 'Kraków, x', lat: 50.0614, lon: 19.9372 }], seen);
+assert(pw.steps.length === 1 && pw.steps[0].own === true && /own knowledge/.test(pw.steps[0].why) && pw.steps[0].dest.lat === 50.0614, 'feed to a place she chose: the step says it is her own knowledge, not a number: ' + pw.steps[0].why);
+const pv = plan([{ do: 'feed', cand: 'soho' }], seen); assert(pv.steps.length === 0 && /already been/.test(pv.notes[0]), 'the page refuses a place on the list that she has been to');
+assert(plan([{ do: 'move', cand: 'soho' }], seen).steps.length === 1, 'but not a place a person named');
+assert(plan([{ do: 'feed' }], seen).steps[0].dest.name !== 'Soho' && !plan([{ do: 'feed' }], seen).steps[0].own, 'the code\'s pick keeps away from where she has been');
+const nofood = plan([{ do: 'give_fact', fact: 'The moon is cheese.' }, { do: 'feed', facts: ['x'], energy: 1, hunger: 0, name: 'Kraków', lat: 50.0614, lon: 19.9372 }, { do: 'set_energy', value: 1 }, { do: 'teach', text: 'x' }], seen);
+assert(nofood.steps.length === 1 && Object.keys(nofood.steps[0]).sort().join() === 'dest,kind,own,why' && Object.keys(nofood.steps[0].dest).sort().join() === 'lat,lon,name' && nofood.notes.length === 3, 'Jasmine gives her no fact and no food: nothing but a place can be asked of the page: ' + JSON.stringify(nofood));
 
 console.log('agent: all checks passed');
