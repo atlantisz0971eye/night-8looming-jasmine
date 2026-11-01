@@ -176,3 +176,8 @@ body.garden .info #jas-talk:disabled, body.garden .info #jas-send:disabled { opa
 .jsay { position: fixed; z-index: 4; left: 50%; bottom: calc(var(--mapH, 120px) + 26px); transform: translateX(-50%); width: min(88vw, 640px); text-align: center; font: 0.9rem/1.5 var(--mono); color: var(--cream); text-shadow: 0 0 6px #000, 0 0 14px #000; opacity: 0; transition: opacity .6s; pointer-events: none; }
 .jsay.on { opacity: 1; }
 .gmap.off ~ .jsay { bottom: 40px; }
+
+/* the microphone is open: said at the top of the screen whatever else is shown (a press closes it) */
+body.garden .jlive { all: unset; position: fixed; z-index: 6; top: max(18px, calc(env(safe-area-inset-top) + 10px)); left: 58px; font: 0.7rem var(--mono); letter-spacing: 0.22em; color: #e0121f; cursor: pointer; text-shadow: 0 0 6px #000; animation: dotpulse 2.4s ease-in-out infinite; }
+body.garden .jlive[hidden] { display: none; }
+body.garden .jlive::before { content: '● '; }

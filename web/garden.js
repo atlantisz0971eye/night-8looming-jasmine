@@ -16,6 +16,7 @@ import { DIALS } from './supervisor.js';
 import { distanceM } from './heat.js';
 import { initJasmine } from './jasmine_ui.js';
 import { stateOf } from './agent.js';
+import { twinContext } from './twin.js';
 import { candidates as placeCands, nearestName } from './places.js';
 
 // The terminal page has every control; the exhibition page has almost none. A control that is not on the page is a detached stand-in (with the value the terminal would start with), so the one script serves both.
@@ -381,7 +382,8 @@ function syncControls(m) {
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 
 function setMode(m) {
-  mode = m; $('s-source').value = m; $('l-input').hidden = m !== 'remote';
+  mode = m; $('s-source').value = m; $('l-input').hidden = m !== 'remote'; store.set('mind', m);
+  { const sw = document.getElementById('sw-bg'), lb = document.getElementById('mind-label'); if (sw) sw.checked = m === 'remote'; if (lb) lb.textContent = m === 'remote' ? 'MIND: BACKGROUND' : 'MIND: THIS PAGE'; }
   pinnedId = null; hoverId = null; selected = null; ghosts.length = 0; pulses.length = 0; glide = { from: null, to: null, at: 0 };
   if (m === 'remote') connect(); else { disconnect(); }
   if (map) map.setTrail([]);
@@ -393,6 +395,7 @@ function setup() {
   window.addEventListener('resize', layout); layout();
   newLocal();
   $('s-source').onchange = () => setMode($('s-source').value);
+  { const sw = document.getElementById('sw-bg'); if (sw) sw.onchange = () => setMode(sw.checked ? 'remote' : 'local'); }
   $('s-input').onchange = () => ctl({ source: $('s-input').value });
   $('b-play').onclick = () => { if (mode === 'remote') { const paused = $('b-play').textContent === 'PAUSE'; ctl({ paused }); $('b-play').textContent = paused ? 'PLAY' : 'PAUSE'; } else { playing = !playing; $('b-play').textContent = playing ? 'PAUSE' : 'PLAY'; } };
   $('b-step').onclick = () => { if (mode === 'local') { const p = playing; playing = true; localStep().finally(() => { playing = p; }); } };
@@ -462,7 +465,7 @@ function setup() {
   const startFlesh = () => { if (wantFlesh()) setFlesh(true); else $('b-flesh').textContent = 'FLESH: OFF'; };
   const wantMind = new URLSearchParams(location.search).get('mind');
   if (wantMind === 'background') setMode('remote');
-  if (wantMind !== 'page' && wantMind !== 'background') { // both pages show the one that runs in the background, when there is one (so that they agree); else each runs its own in the page
+  if (wantMind !== 'page' && wantMind !== 'background' && store.get('mind', '') !== 'page') { // both pages show the one that runs in the background, when there is one (so that they agree); else each runs its own in the page
     fetch(daemonBase() + '/state', { signal: AbortSignal.timeout(2500) }).then((r) => { if (r.ok) setMode('remote'); }).catch(() => {}).finally(startFlesh);
   } else startFlesh();
   jas = initJasmine(jasmineHost());
@@ -485,12 +488,18 @@ function jasmineHost() {
       if (mode === 'remote') { try { const r = await fetch(remote.base + '/places', { signal: AbortSignal.timeout(4000) }); if (r.ok) return (await r.json()).places; } catch { /* the daemon is out of reach: no map of facts */ } return placeCands(null, hereNow()); }
       return placeCands(local && local.map ? local.map : null, hereNow());
     },
+    // everything Jasmine, her twin, is told of Yasmine (web/twin.js); the background mind builds the same from its own session (GET /twin)
+    twin: async () => {
+      const near = nearestName(hereNow()), nearTxt = near ? `${near.name}, ${near.km} km away` : '';
+      if (mode === 'remote') { try { const r = await fetch(remote.base + '/twin', { signal: AbortSignal.timeout(4000) }); if (r.ok) return await r.json(); } catch { /* an older mind, or out of reach */ } return null; }
+      return local ? twinContext(local.snapshot(0), { near: nearTxt }) : null;
+    },
     state: () => { const v = V(), near = nearestName(hereNow()); return stateOf(v, { near: near ? `${near.name}, ${near.km} km away` : '', windows_starving: mode === 'local' && local ? local.starving : null, paused: $('b-play').textContent.trim() !== 'PAUSE' }); },
     apply: async (s) => {
       if (s.kind === 'move') {
         // a move counts only when the mind says it has made it: a background mind that is an older version ignores what it does not know and still answers ok
         const r = await ctl({ move: { ...s.dest, reason: s.why } });
-        if (!r || !r.move) throw new Error(mode === 'remote' ? 'the background mind did not take the move (it is an older version: stop it and start mind_daemon.mjs again)' : 'the move was not made');
+        if (!r || !r.move) throw new Error(mode === 'remote' ? 'the background mind did not take the move (it is an older version: stop it and start mind_daemon.mjs again, or switch MIND off in the red dot\'s panel to use the Yasmine in this page)' : 'the move was not made');
         if (r.move.ok === false) throw new Error(r.move.error || 'the move was refused');
         return r.move.queued ? ' (when this window ends)' : '';
       }

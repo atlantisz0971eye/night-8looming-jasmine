@@ -21,6 +21,7 @@
 //
 // HTTP (CORS open, for the local page):  GET /state  GET /events (live stream)  GET /rows.csv  GET /graph.json
 //   POST /control {paused, rate, pace, light, rain, source, dream, restart, move: {lat, lon, name, reason}}   POST /sense (an ESP window)
+//   GET /twin (everything Jasmine, her twin, is told of her: how she feels, where she has been, what she was told and dreamt)
 //   GET /places (the places Jasmine may choose among, with what her map of facts says about each)
 // move: Jasmine (the page's agent, api/jasmine.js) puts her down somewhere; each move is logged in moves.jsonl and marked on the curve. Nothing of her body or mind is touched.
 // With ANTS_ACCESS_CODE set, POST needs the header x-ants-code. Listening on 0.0.0.0 (so the ESP can reach it) without a
@@ -59,6 +60,7 @@ const { toCSV } = await import('../web/affect.js');
 const sup = await import('../web/supervisor.js');
 const parent = await import('../web/parent.js');
 const places = await import('../web/places.js');
+const twin = await import('../web/twin.js');
 const require = createRequire(import.meta.url);
 const knowledge = require('../api/knowledge.js');
 
@@ -233,6 +235,7 @@ const handle = async (req, res) => {
       res.write(`data: ${JSON.stringify({ ...session.snapshot(0), cfg })}\n\n`); lastSent = session.n; clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
     if (req.method === 'GET' && url.pathname === '/series') return send(res, 200, { stride: session.stride, cols: ['n', 'energy', 'strength', 'nodes', 'known', 'hunger', 'rumination', 'km_from_start', 'mood_P'], series: session.series, events: session.marks });
+    if (req.method === 'GET' && url.pathname === '/twin') { const near = places.nearestName(session.walker.pos); return send(res, 200, twin.twinContext(session.snapshot(0), { near: near ? `${near.name}, ${near.km} km away` : '' })); }
     if (req.method === 'GET' && url.pathname === '/places') return send(res, 200, { here: session.walker.pos, near: places.nearestName(session.walker.pos), places: places.candidates(session.map || null, session.walker.pos) });
     if (req.method === 'GET' && url.pathname === '/reports') return send(res, 200, fs.existsSync(REPORTS) ? fs.readFileSync(REPORTS, 'utf8') : '', 'application/x-ndjson');
     if (req.method === 'GET' && url.pathname === '/rows.csv') return send(res, 200, fs.existsSync(ROWS) ? fs.readFileSync(ROWS, 'utf8') : '', 'text/csv');

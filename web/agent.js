@@ -13,10 +13,10 @@ export function stateOf(v, extra = {}) {
   return { energy: r3(l.energy), hunger: r3(l.hunger), pleasure: r3(m.P), arousal: r3(m.A), known: l.known ?? null, place: v && v.placeName || '', light: v && v.settings && v.settings.light || '', raining: Boolean(v && v.settings && (v.settings.raining ?? false)), pace: v && v.speed != null ? r3(v.speed) : null, ...extra };
 }
 
-export async function askJasmine({ utterance, state, cands, history = [], code = '', fetcher = (typeof fetch === 'function' ? fetch : null), url = '/api/jasmine' }) {
+export async function askJasmine({ utterance, state, cands, history = [], twin = null, code = '', fetcher = (typeof fetch === 'function' ? fetch : null), url = '/api/jasmine' }) {
   const candidates = cands.map((c) => ({ id: c.id, name: c.name, kind: c.kind, km: c.km, food: c.food, facts_within_500m: c.facts_within_500m }));
   let r;
-  try { r = await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ants-code': code }, body: JSON.stringify({ utterance, state, candidates, history: history.slice(-6) }) }); }
+  try { r = await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ants-code': code }, body: JSON.stringify({ utterance, state, candidates, history: history.slice(-8), twin }) }); }
   catch (e) { return { ok: false, status: 0, error: 'could not reach Jasmine: ' + (e.message || e) }; }
   let j = {}; try { j = await r.json(); } catch { /* not JSON */ }
   if (!r.ok) return { ok: false, status: r.status, error: j.error || 'status ' + r.status };

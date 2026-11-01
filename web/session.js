@@ -63,7 +63,7 @@ export class Session {
     this.pending = null; this.lastDream = null; this.busy = false;
     this.cells = new Set(); this.lastFactN = 0; this.scoutedAt = -1000; this.healthFixes = 0; this.healthLog = []; this.lastScout = null;
     this.lastEcstasy = -1000; this.reports = []; this.paramLog = []; this.series = []; this.stride = 5; this.marks = [];
-    this.moves = []; this.pendingMove = null;
+    this.moves = []; this.pendingMove = null; this.dreamLog = [];
   }
 
   // ---- sensor windows from outside
@@ -344,6 +344,7 @@ export class Session {
     if (!items.length) { this.lastDream = { n: this.n, tired: !!items.tired, items: [], caption: items.tired ? 'DREAM  too tired to dream' : '' }; return this.lastDream; }
     this.events.push({ id: this.n, type: 'dream' });
     const [a, b] = items[0].from;
+    this.dreamLog.push({ n: this.n, text: `she recalls “${this.labelOf(items[0].recalled)}” and imagines something between “${this.labelOf(a)}” and “${this.labelOf(b)}”` }); if (this.dreamLog.length > 8) this.dreamLog.shift();
     this.lastDream = {
       n: this.n, tired: false, caption: `DREAM  she recalls “${this.labelOf(items[0].recalled)}” and imagines something between “${this.labelOf(a)}” and “${this.labelOf(b)}”  (inferred: never seen)`,
       items: items.map((it) => ({ pos: it.pos, vec: Array.from(it.vec, (v) => round(v, 3)), from: it.from, recalled: it.recalled })),
@@ -364,7 +365,7 @@ export class Session {
         edges: [...g.edges.values()].map((e) => [e.a, e.b, e.age]),
       },
       rows, events: this.events.filter((e) => e.id > (sinceId || this.n - rowsLimit)), told: this.told.slice(0, 8), dream: this.lastDream, esp: this.espStatus(), note: this.note || '',
-      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), moves: this.moves.slice(-6), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
+      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), moves: this.moves.slice(-6), dreams: this.dreamLog.slice(-4), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
     };
   }
 
@@ -375,7 +376,7 @@ export class Session {
       walker: { pos: this.walker.pos, speed: this.pace, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
-      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, moves: this.moves, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving },
+      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, moves: this.moves, dreamLog: this.dreamLog, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving },
     };
   }
 
@@ -388,7 +389,7 @@ export class Session {
     s.rnd = rng(j.seed + j.n);
     const x = j.extra || {};
     if (x.params) Object.assign(s.mind.p, x.params);
-    s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || []; s.moves = x.moves || [];
+    s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || []; s.moves = x.moves || []; s.dreamLog = x.dreamLog || [];
     s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000; s.rescues = x.rescues || []; s.lastRescueAt = x.lastRescueAt ?? -1e9; s.starving = x.starving || 0;
     return s;
   }

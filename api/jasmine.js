@@ -8,7 +8,7 @@ async function callDeepSeek(system, user, fetcher) {
   const r = await fetcher((process.env.DEEPSEEK_BASE || 'https://api.deepseek.com') + '/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
-    body: JSON.stringify({ model: process.env.DEEPSEEK_MODEL || 'deepseek-chat', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.4, max_tokens: 400, response_format: { type: 'json_object' } }),
+    body: JSON.stringify({ model: process.env.DEEPSEEK_MODEL || 'deepseek-chat', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.4, max_tokens: 500, response_format: { type: 'json_object' } }),
   }, 25000);
   if (!r.ok) throw new Error('DeepSeek answered ' + r.status);
   const data = await r.json();
@@ -24,7 +24,7 @@ module.exports = async (req, res, deps = {}) => {
   if (!utterance) return json(res, 400, { error: 'nothing was said' });
   const candidates = Array.isArray(body.candidates) ? body.candidates.slice(0, 60) : [], fetcher = deps.fetch || timedFetch;
   let raw;
-  try { raw = await callDeepSeek(agent.SYSTEM, agent.userMessage({ utterance, state: body.state, candidates, history: body.history }), fetcher); }
+  try { raw = await callDeepSeek(agent.SYSTEM, agent.userMessage({ utterance, state: body.state, candidates, history: body.history, twin: body.twin }), fetcher); }
   catch (e) { return json(res, 502, { error: 'jasmine could not be reached: ' + String((e && e.message) || e) }); }
   const reply = agent.parseReply(raw);
   if (!reply.ok) return json(res, 502, { error: 'jasmine did not answer in the form asked: ' + reply.error });
