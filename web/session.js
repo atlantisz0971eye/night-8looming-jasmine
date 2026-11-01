@@ -25,10 +25,14 @@ export function validateSense(body) {
   if (!f || typeof f !== 'object') return { ok: false, error: 'features missing' };
   const features = {};
   for (const k of FEATURES) {
+    // a sensor that has only some of the senses (a camera and no microphone) says so with partial: true and null for the rest: those are taken
+    // as what has been usual lately, so they neither disturb her nor teach her anything
+    if (body.partial === true && (f[k] === null || f[k] === undefined)) { features[k] = null; continue; }
     const v = Number(f[k]);
-    if (!Number.isFinite(v)) return { ok: false, error: `feature ${k} missing or not a number` };
+    if (f[k] === null || f[k] === undefined || !Number.isFinite(v)) return { ok: false, error: `feature ${k} missing or not a number` };
     features[k] = Math.min(1, Math.max(0, v));
   }
+  if (FEATURES.every((k) => features[k] === null)) return { ok: false, error: 'no feature at all' };
   const num = (v, lo, hi) => (Number.isFinite(Number(v)) && v !== null && v !== '' && Number(v) >= lo && Number(v) <= hi ? Number(v) : null);
   return {
     ok: true,
@@ -248,13 +252,13 @@ export class Session {
       this.cells.add(this.cellOf(pos));
       const hour = this.hours(), light = this.lightNow(), raining = this.settings.raining;
       const ctx = placeContext(pos, this.pois, this.walker.visited);
-      const feat = sense ? { ...sense.features, hue_dominant: sense.hue_dominant } : synthFeatures(ctx, { light, lum: this.settings.light === 'auto' ? lightLevel(hour) : undefined, raining, speed: this.walker.speed }, this.rnd);
+      const feat = sense ? { ...Object.fromEntries(FEATURES.map((k) => [k, sense.features[k] === null ? ((this.baselines.s[k] || {}).meanShort ?? 0.5) : sense.features[k]])), hue_dominant: sense.hue_dominant } : synthFeatures(ctx, { light, lum: this.settings.light === 'auto' ? lightLevel(hour) : undefined, raining, speed: this.walker.speed }, this.rnd);
       const z = this.baselines.z(feat); this.baselines.update(feat);
       // what she is told: the next fact of the article she is standing at, one a window
       const art = this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // a place she has eaten dry does not hide a fresh one beside it
       let place = { clear: true }, label = ctx.name || 'street';
       if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.map) this.map.eat(art.name); }
-      const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t, this.food ? { expect: foodHere > 0 ? 1 : 0 } : {});   // with no map of food she expects what she was just given
+      const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t, { ...(this.food ? { expect: foodHere > 0 ? 1 : 0 } : {}), ambient: z.luminance_mean });   // with no map of food she expects what she was just given
       if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
       for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';
       if (out.fresh.length) this.lastFactN = this.n;

@@ -3,6 +3,7 @@
 // in which the concepts were born, and each channel is one of web/grammar.js's. What is chosen for expression (the tower, the pulses) is named as
 // artistic in web/mapping.js.
 import { frameOf, tintOf } from './grammar.js';
+import { glyphCodes } from './dotgarden.js';
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -16,7 +17,8 @@ export function buildReplay(state, rows, { every = 15, source = '' } = {}) {
   const scale = Math.max(1e-9, ...g.nodes.map((n) => Math.hypot(n.pos.x - cx, n.pos.y - cy)));
   const labels = new Map((state.labels || []).map(([id, m]) => [id, m]));
   const top = (id) => { const m = labels.get(id); if (!m) return ''; let best = '', bc = 0; for (const [k, c] of m) if (c > bc && k !== 'street') { bc = c; best = k; } return best; };
-  const nodes = g.nodes.map((n) => ({ id: n.id, t: clamp(num(n.born) / gcount, 0, 1), S: Math.round(n.S * 1000) / 1000, tone: n.tone || 'g', hits: n.hits, label: top(n.id), x: Math.round(((n.pos.x - cx) / scale) * 1000) / 1000, y: Math.round(((n.pos.y - cy) / scale) * 1000) / 1000 }));
+  const codes = g.nodes.every((n) => n.w) ? glyphCodes(g.nodes) : null;   // the 25-dot pattern of each concept, for the garden drawn behind
+  const nodes = g.nodes.map((n, i) => ({ id: n.id, ...(codes ? { g: codes[i] } : {}), t: clamp(num(n.born) / gcount, 0, 1), S: Math.round(n.S * 1000) / 1000, tone: n.tone || 'g', hits: n.hits, label: top(n.id), x: Math.round(((n.pos.x - cx) / scale) * 1000) / 1000, y: Math.round(((n.pos.y - cy) / scale) * 1000) / 1000 }));
   const states = [];
   for (let i = 0; i < rows.length; i += every) { const r = rows[i]; states.push([num(r.id), num(r.energy), num(r.hunger), num(r.frus), num(r.buff), num(r.P), num(r.A), num(r.D), num(r.mood_P), num(r.recalls)]); }
   const last = rows[rows.length - 1]; if (last && states[states.length - 1][0] !== num(last.id)) states.push([num(last.id), num(last.energy), num(last.hunger), num(last.frus), num(last.buff), num(last.P), num(last.A), num(last.D), num(last.mood_P), num(last.recalls)]);

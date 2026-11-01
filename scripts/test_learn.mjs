@@ -214,4 +214,13 @@ const fixed = Mind.fromJSON(old); assert(fixed.gng.nodes.every((n) => n.S >= 0 &
   const { checkMind } = await import('../web/health.js'); sv.aff.frus = 5; sv.aff.phi = NaN;
   assert(checkMind(sv).fixed >= 2 && sv.aff.frus === 1 && Number.isFinite(sv.aff.phi), 'the health check repairs them');
 }
+
+// ---- the light of the room (a chosen law, off by default)
+{
+  const mk = (amb) => { const m = new NewMind({ seed: 41, params: { ambient: amb } }); m.energy = 0.5; return m; };
+  const bright = mk(1).appraise(0, 0, 0.2, 3), dark = mk(1).appraise(0, 0, 0.2, -3), none = mk(1).appraise(0, 0, 0.2, 0);
+  assert(bright.P > dark.P + 0.3 && Math.abs(bright.P - none.P - 0.25) < 1e-3, 'a room brighter than usual lifts the pleasure, a darker one lowers it, by at most ambientGain: ' + bright.P + ' ' + dark.P);
+  assert(mk(0).appraise(0, 0, 0.2, 3).P === mk(0).appraise(0, 0, 0.2, -3).P, 'and with the law off the light does nothing');
+  assert(Number.isFinite(mk(1).appraise(0, 0, 0.2, NaN).P) && Number.isFinite(mk(1).appraise(0, 0, 0.2).P), 'not a number, or no word of the light, is nothing');
+}
 console.log('learn: all checks passed');

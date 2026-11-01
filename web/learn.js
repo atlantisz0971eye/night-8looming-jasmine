@@ -252,7 +252,8 @@ export const MIND_PARAMS = {
   //   frustration: searching builds a frustration (Amsel): each window hungry and not fed adds to it, expecting food and finding none adds more, being fed eases it.
   //     It hurts (a level of pain that grows with the length of the search), it wakes her (arousal, and she hurries), and the more of it there was, the greater the joy when food comes.
   //   arousalMemory: what was felt strongly (the emotional tag) is forgotten more slowly (McGaugh: arousal strengthens consolidation)
-  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1,
+  //   ambient: the light of the room she is in, against what has been usual, lifts or lowers her pleasure (a chosen law, for a room with an audience; off by default: no experiment uses it)
+  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, ambient: 0, ambientGain: 0.25,
   recallSpread: 3, recallNoise: 0.3, entropyForget: 0.5, joyGain: 0.25, buffGain: 0.5, buffDecay: 0.97,
   fSearch: 0.004, fJump: 0.15, fRelief: 0.8, fPain: 0.5, fDrive: 0.3, fEcstasy: 0.4, tagSlow: 0.5,
   // the training signal, were she ever to learn what to do: not what she feels but how much her need (hunger and frustration) has eased since the window before,
@@ -261,6 +262,7 @@ export const MIND_PARAMS = {
   rewardScale: 3,
 };
 
+const num0 = (v) => (Number.isFinite(v) ? v : 0);
 export class Mind {
   constructor({ featureDim = 10, factDim = 32, factWeight = 0.6, seed = 1, gng = {}, params = {} } = {}) {
     this.fd = featureDim; this.kd = factDim; this.factWeight = factWeight; this.seed = seed;
@@ -283,7 +285,7 @@ export class Mind {
   //   not expected, fed: delight, and joy beyond measure if she was hungry (a buff)    not expected, not fed: dull, and sore if she is hungry
   // Arousal is the surprise of it (and a restlessness when hungry), dominance how well she has been predicting the food.
   // A little pleasure comes from recalling widely while hungry, and a little pain from going round the same few memories.
-  appraise(gain, expectGiven, h) {
+  appraise(gain, expectGiven, h, ambient = 0) {
     const p = this.p, a = this.aff, got = gain > 0 ? 1 : 0, e = expectGiven === undefined || expectGiven === null ? this.lastGot : (expectGiven ? 1 : 0);
     this.lastGot = got;
     // frustration: what has built up in the search so far (before this window eases it), then this window's addition or relief
@@ -292,6 +294,7 @@ export class Mind {
     const f = a.frus;
     let P = got ? (e ? 0.3 + 0.4 * h : 0.5 + 0.5 * h) : (e ? -(0.4 + 0.4 * h) : -0.35 * h);
     P -= p.fPain * f;
+    if (p.ambient) P += p.ambientGain * clamp(num0(ambient) / 2, -1, 1);   // z of the room's brightness, from -3 to 3
     const rpe = got - e, surprise = Math.abs(rpe);
     let A = -0.3 + 0.9 * surprise + 0.4 * h + p.fDrive * f;
     if (got || e) a.acc += 0.05 * ((got === e ? 1 : 0) - a.acc);
@@ -343,7 +346,7 @@ export class Mind {
     this.err = err;
     const dyn = this.dynamics.update(err, gain);
     // what she felt about being fed: judged against the hunger she had when it happened, before it was eased
-    const af = p.foodAffect ? this.appraise(gain, opts.expect, this.hungerNow()) : null;
+    const af = p.foodAffect ? this.appraise(gain, opts.expect, this.hungerNow(), opts.ambient) : null;
     // energy: facts bring it (and, in the first mind, learning progress), living spends it; hunger is not having enough
     this.energy = clamp(this.energy + p.eFact * gain + (p.foodAffect ? 0 : p.eProg * Math.max(0, dyn.progress)) - p.eBase, 0, 1);
     const old = { P_old: dyn.P, A_old: dyn.A, D_old: dyn.D, mood_old: dyn.mood };

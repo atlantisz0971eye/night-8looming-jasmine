@@ -23,6 +23,12 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
   assert(v.ok && v.sense.features.loudness_rel === 1 && v.sense.device === 'badnamescript', 'values clipped, device cleaned');
   assert(validateSense({ ...feat(0.5), lat: 999 }).sense.lat === null, 'a position out of range is dropped');
 
+  // a sensor with only some of the senses (a camera and no microphone)
+  const partial = { ...feat(0.5), partial: true, features: { ...feat(0.5).features, loudness_rel: null, centroid_norm: null, flatness: null, onset_norm: null } };
+  const pv = validateSense(partial); assert(pv.ok && pv.sense.features.loudness_rel === null && pv.sense.features.luminance_mean === 0.5, 'partial: the senses it has are kept, the others are null');
+  assert(validateSense({ ...partial, partial: false }).ok === false && validateSense({ ...partial, partial: undefined }).ok === false, 'without partial: true a missing sense is still an error');
+  assert(validateSense({ ...feat(0.5), partial: true, features: Object.fromEntries(FEATURES.map((k) => [k, null])) }).ok === false, 'and a window with no sense at all is refused');
+
   // a simulated walk
   const s = new Session({ seed: 3, io });
   let rows = []; for (let i = 0; i < 120; i++) { const r = await s.step(); if (r) rows.push(r); }

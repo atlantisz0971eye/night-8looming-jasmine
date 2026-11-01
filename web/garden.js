@@ -4,6 +4,7 @@
 // dreams, what she imagines appears as ghosts. The mind can run IN THIS PAGE, or in the BACKGROUND (scripts/mind_daemon.mjs,
 // which keeps going when the page is closed) and this page then shows it live. The senses are simulated from the map unless the
 // ESP sends real windows (INPUT, background only); the facts she is told are real Wikipedia text.
+import { glyphModel, glyphCells as glyphCellsOf } from './dotgarden.js';
 import { createMap } from './map.js';
 import { poisAround } from './tiles.js';
 import { FEATURES, toCSV } from './affect.js';
@@ -200,20 +201,8 @@ function put(x, y, c, a = 1) { x = Math.round(x); y = Math.round(y); if (x < 0 |
 // dimension is above the average concept and dark when it is below: so two concepts that differ look different.
 // TIDY keeps the earlier, cruder encoding (six repeated dimensions) because its regular squares look good on a wall.
 let tidy = store.get('tidy', '0') === '1';
-function glyphModel(nodes) {
-  const dim = nodes[0] ? nodes[0].w.length : 42, n = Math.max(1, nodes.length);
-  const mean = new Float64Array(dim), sd = new Float64Array(dim);
-  for (const nd of nodes) for (let i = 0; i < dim; i++) mean[i] += nd.w[i] / n;
-  for (const nd of nodes) for (let i = 0; i < dim; i++) sd[i] += (nd.w[i] - mean[i]) ** 2 / n;
-  for (let i = 0; i < dim; i++) sd[i] = Math.sqrt(sd[i]);
-  const facts = [...Array(Math.max(0, dim - 10)).keys()].map((i) => i + 10).sort((a, b) => sd[b] - sd[a]).slice(0, 15).sort((a, b) => a - b);
-  return { mean, sd, dims: [...Array(Math.min(10, dim)).keys(), ...facts] };
-}
-// 25 brightnesses, 0..1 (0 = dark)
-function glyphCells(w, m) {
-  if (tidy) return Array.from({ length: 25 }, (_, i) => { const k = (i * 7 + 3) % w.length; return w[k] > m.mean[k] + 0.002 ? 0.9 : 0; });
-  return Array.from({ length: 25 }, (_, i) => { const k = m.dims[i]; if (k === undefined) return 0; const z = (w[k] - m.mean[k]) / (m.sd[k] + 0.02); return Math.min(1, Math.max(0, (z + 1) / 2.6)); });
-}
+// glyphModel and glyphCells are in web/dotgarden.js, shared with the body page
+const glyphCells = (w, m) => glyphCellsOf(w, m, tidy);
 function drawGlyph(x, y, w, m, col, alpha) {
   glyphCells(w, m).forEach((v, i) => { if (v > 0.18) put(x - 2 + (i % 5), y - 2 + Math.floor(i / 5), col, Math.min(1, alpha * (tidy ? 1 : 0.3 + 0.7 * v))); });
 }
