@@ -28,11 +28,13 @@ export function frameOf(s) {
 function lcg(seed) { let x = (seed * 2654435761) >>> 0 || 1; return () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; }; }
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 
+// the colour of the light for a mood from -1 to 1: grey-blue when bad, green at rest, warm gold when good
+export function tintOf(colour) { const warm = [255, 224, 138], cold = [96, 120, 140], mid = [61, 255, 143]; return colour >= 0 ? mix(mid, warm, colour) : mix(mid, cold, -colour); }
+
 export function drawFrame(ctx, W, H, f, seed = 1) {
   const rnd = lcg(seed + 7), cx = W / 2, cy = H / 2, R = Math.min(W, H);
   ctx.fillStyle = '#030605'; ctx.fillRect(0, 0, W, H);
-  const warm = [255, 224, 138], cold = [96, 120, 140], mid = [61, 255, 143];
-  const col = f.colour >= 0 ? mix(mid, warm, f.colour) : mix(mid, cold, -f.colour);
+  const col = tintOf(f.colour);
   const jx = (rnd() - 0.5) * 2 * f.tremor * f.tremor * R * 0.03, jy = (rnd() - 0.5) * 2 * f.tremor * f.tremor * R * 0.03;
   // the light
   const radius = R * (0.06 + 0.34 * f.light);

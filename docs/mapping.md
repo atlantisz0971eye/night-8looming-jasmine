@@ -13,7 +13,7 @@ Every thing in Yasmine's small mind that has a counterpart in real training is l
 
 **Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.
 
-Counts: 13 homologous, 20 functional analogues, 5 artistic. Of the 38, 27 are tested and 16 have a paper behind them.
+Counts: 13 homologous, 20 functional analogues, 9 artistic. Of the 42, 27 are tested and 16 have a paper behind them.
 
 ## H: homologous
 
@@ -414,6 +414,50 @@ Counts: 13 homologous, 20 functional analogues, 5 artistic. Of the 38, 27 are te
 - **Tested:** no
 - **Read in rows.csv:** `hunger`, `frus`, `buff`
 - **Drawn or heard as (an artistic choice):** the soundtrack
+
+### body_graph
+
+- **In Yasmine:** the body page (web/body.html): her concept graph as a building made of flesh: a concept is a room (bigger = stronger), an association a corridor, the floors the order of birth (older below), the tower narrowing and turning as it rises
+- **In real training:** none: the model's representation drawn as architecture. (The nearest real thing is a visualisation of a learned embedding or of a network's units.)
+- **The same:** what is real is the number of rooms, their strength, which are linked, and when each was born; the positions in the building, the tower shape and the twist are chosen
+- **Not the same:** the 2D layout comes from a force-directed layout of the graph, not from anything the data mean; time is the graph's own birth counter, which also counts dream learning, so the floors are approximate
+- **Evidence:** proposal
+- **Tested:** no
+- **Read in rows.csv:** `nodes`, `strength`
+- **Drawn or heard as (an artistic choice):** rooms of veined flesh, corridors between them, the newly born tissue glowing
+
+### body_breath
+
+- **In Yasmine:** the flesh breathes faster and trembles with arousal, and thins with hunger
+- **In real training:** none
+- **The same:** nothing: the rate, the amplitude and the thinning are chosen
+- **Not the same:** breath is not a quantity of the model; it is a way of showing arousal and hunger
+- **Evidence:** proposal
+- **Tested:** no
+- **Read in rows.csv:** `A`, `hunger`
+- **Drawn or heard as (an artistic choice):** the walls swell and sink; in hunger the flesh draws inwards and darkens into the fog
+
+### body_pulses
+
+- **In Yasmine:** each recall sends a pulse of light along a corridor
+- **In real training:** none (replay or retrieval has no visible path in a real network)
+- **The same:** the number of pulses follows the number of recalls; which corridor is chosen at random, among the strong ones that exist, because the data do not say which concept was recalled
+- **Not the same:** the path of a pulse is not the path of a real recall
+- **Evidence:** proposal
+- **Tested:** no
+- **Read in rows.csv:** `recalls`
+- **Drawn or heard as (an artistic choice):** points of light travelling along the corridors
+
+### body_eye
+
+- **In Yasmine:** the eye on top of the tower: the pupil opens with arousal, the eyelid is heavy when energy is low, and it turns to face the viewer
+- **In real training:** none
+- **The same:** nothing: it is the face (web/face.js) given a body
+- **Not the same:** it carries no claim that she sees or feels
+- **Evidence:** proposal
+- **Tested:** no
+- **Read in rows.csv:** `energy`, `A`
+- **Drawn or heard as (an artistic choice):** an eye of flesh at the top of the building
 
 ### pain
 

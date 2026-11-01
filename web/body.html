@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yasmine, body</title>
+<style>
+  :root { --bg:#030605; --fg:#efe6d2; --dim:#8d948c; --red:#e0121f; --line:#1b9a6b; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:12px "Courier New", monospace; overflow:hidden; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #grain { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; mix-blend-mode:screen; }
+  .hud { position:fixed; padding:12px 14px; pointer-events:none; text-shadow:0 0 6px #000; }
+  #title { left:0; top:0; letter-spacing:4px; color:var(--red); font-size:13px; }
+  #read { left:0; top:30px; color:var(--dim); line-height:1.6; white-space:pre; }
+  #legend { right:0; top:0; max-width:330px; color:var(--dim); line-height:1.5; }
+  #legend b { color:var(--fg); font-weight:400; } #legend i { color:var(--red); font-style:normal; }
+  #bar { left:0; right:0; bottom:0; display:flex; gap:10px; align-items:center; pointer-events:auto; background:linear-gradient(transparent,rgba(3,6,5,.85)); }
+  #bar button, #bar select { background:#06100b; color:var(--fg); border:1px solid var(--line); font:inherit; padding:3px 9px; cursor:pointer; }
+  #bar input[type=range] { flex:1; accent-color:#3dff8f; }
+  #name { left:0; right:0; bottom:46px; text-align:center; color:var(--fg); letter-spacing:2px; font-size:13px; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
+</head>
+<body>
+<canvas id="gl"></canvas><canvas id="grain"></canvas>
+<div class="hud" id="title">YASMINE · BODY</div>
+<div class="hud" id="read"></div>
+<div class="hud" id="legend"></div>
+<div class="hud" id="name"></div>
+<div class="hud" id="bar">
+  <button id="play">pause</button>
+  <select id="speed"><option value="40">x1 slow</option><option value="120" selected>x3</option><option value="400">x10</option></select>
+  <input id="scrub" type="range" min="0" max="1000" value="0">
+  <button id="legbtn">legend (L)</button>
+</div>
+<script type="module" src="./body_scene.js"></script>
+</body>
+</html>
