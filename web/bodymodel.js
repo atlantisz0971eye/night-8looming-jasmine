@@ -4,7 +4,7 @@
 // A view: { nodes: [{ id, pos: { x, y }, S, born }], edges: [{ a, b, age }] } (or edges as [a, b, age]).
 import { layoutBuilding } from './body.js';
 import { Human, skeleton, wander } from './human.js';
-import { Audience, EyeSwarm } from './mimic.js';
+import { Audience } from './mimic.js';
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const ease = (dt, rate) => 1 - Math.exp(-dt * rate);
@@ -18,16 +18,16 @@ export class BodyModel {
     // the figure she may grow towards: order (0 = the building, 1 = a walking human) and diffusion (how far every room wanders), both smoothed here so that a change of mood is a slow morphing
     this.human = new Human(roomCap); this.hpts = new Float32Array(roomCap * 3); this.fig = { order: 0, diffusion: 0, vigor: 1, slump: 0, speed: 1.4 };
     this.h = 0; this.ord = 0; this.dif = 0; this.vig = 1; this.slp = 0; this.phase = 0; this.clock = 0; this.joints = null;
-    // the audience: the arms of those in front of her (see mimic.js), how many faces there are (the eyes divide with them), and where the camera looks from (the figure turns to face the people)
-    this.aud = new Audience(); this.eyes = new EyeSwarm(); this.people = []; this.faceCount = 0; this.viewYaw = 0; this.yaw = 0.95;
+    // the audience: the arms of those in front of her (see mimic.js), and where the camera looks from (the figure turns to face the people)
+    this.aud = new Audience(); this.people = []; this.viewYaw = 0; this.yaw = 0.95;
     // for the GPU, by slot
     this.rx = new Float32Array(roomCap); this.ry = new Float32Array(roomCap); this.rz = new Float32Array(roomCap); this.rsize = new Float32Array(roomCap);
     this.rS = new Float32Array(roomCap); this.rseed = new Float32Array(roomCap); this.rgrow = new Float32Array(roomCap);
     this.ea = new Int32Array(edgeCap).fill(-1); this.eb = new Int32Array(edgeCap).fill(-1); this.egrow = new Float32Array(edgeCap); this.eS = new Float32Array(edgeCap); this.eseed = new Float32Array(edgeCap); this.eage = new Float32Array(edgeCap);
   }
 
-  // people: [{ cx, arms: { L: { up, fore, ok }, R: {...} } }] from the camera (mimic.js); faces: how many faces are seen
-  setAudience(people, faces) { this.people = Array.isArray(people) ? people : []; this.faceCount = Number.isFinite(faces) ? faces : this.people.length; }
+  // people: [{ cx, arms: { L: { up, fore, ok }, R: {...} } }] from the camera (mimic.js)
+  setAudience(people) { this.people = Array.isArray(people) ? people : []; }
 
   // order, diffusion, vigor, slump (see figureOf in human.js) and speed (m/s of her walk); what is not given is kept
   setFigure(f) { for (const k of Object.keys(this.fig)) if (f && Number.isFinite(f[k])) this.fig[k] = f[k]; }
@@ -80,7 +80,7 @@ export class BodyModel {
     const f = this.fig; this.clock += dt;
     this.ord += (f.order - this.ord) * ease(dt, 0.4); this.dif += (f.diffusion - this.dif) * ease(dt, 0.4); this.vig += (f.vigor - this.vig) * ease(dt, 0.5); this.slp += (f.slump - this.slp) * ease(dt, 0.5);
     this.phase += dt * 0.9;   // the slow sway of arms at rest
-    this.aud.update(this.people, dt); this.eyes.update(this.faceCount, dt);
+    this.aud.update(this.people, dt);
     this.yaw += ((this.aud.count() > 0 ? this.viewYaw : 0.95) - this.yaw) * ease(dt, 1.5);   // with people there she faces them; alone she stands three-quarters on
     const h = this.ord * this.ord * (3 - 2 * this.ord); this.h = h;   // h: how much of her is the figure, for whatever draws the corridors (thin inside a body)
     if (h > 0.002) { this.joints = skeleton(this.phase, { vigor: this.vig, slump: this.slp, pairs: this.aud.pairs() }); this.human.points(this.joints, this.hpts); this.turn(this.yaw); }

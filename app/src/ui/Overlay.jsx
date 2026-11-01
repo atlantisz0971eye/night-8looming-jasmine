@@ -18,7 +18,7 @@ export default function Overlay({ compact = false }) {
       {legend && <div className="yb-hud yb-legend">
         <b>HOW TO READ IT</b><br />{LEGEND.map(([n, q, d]) => <span key={n}><b>{n}</b> = {q}: {d}<br /></span>)}<br />
         <b>the building</b>: a room is a concept (bigger = stronger), a corridor an association, the floors the order of birth. A new concept grows; a forgotten one shrinks away.<br />
-        <i>chosen, not found:</i> the tower, the breath, the thinning, the pulses (a recall sends one along a corridor picked at random), the human figure she gathers into when she feels well, its arms that follow the people in front of her (one pair more for each person), the eyes that divide with the faces, the phone turning the camera.
+        <i>chosen, not found:</i> the tower, the breath, the thinning, the pulses (a recall sends one along a corridor picked at random), the human figure she gathers into when she feels well, its arms that follow the people in front of her (one pair more for each person), the eye's gaze, the phone turning the camera.
       </div>}
       <div className="yb-hud yb-cam">
         {c.mode !== 'off' && <div><span className="dot" />{c.mode === 'fake' ? 'FAKE CAMERA' : 'CAMERA ON'}: only where faces are and where arms point is used; no picture is kept or sent</div>}

@@ -1,9 +1,8 @@
-// The audience's arms, steadied, and the eyes that divide with their faces. Pure (no drawing, no camera): the camera layer (app/src/camera/camera.js) reads numbers, these make them calm.
+// The audience's arms, steadied. Pure (no drawing, no camera): the camera layer (app/src/camera/camera.js) reads numbers, these make them calm.
 // What is read from the camera, and all that is kept of it: for each person, where they stand across the picture and the direction of each upper arm and forearm. No picture.
 //
 //   Audience: people -> up to three slots; each slot has, for each arm, the direction of the upper arm and of the forearm, low-passed, and a weight that rises when someone is there
 //   (an arm pair is budded) and falls when they have gone. Directions are unit vectors in the figure's frame: x to the viewer's right, y up, z towards the viewer.
-//   EyeSwarm: how many eyes there are, and where each is in its dividing or its merging: one eye per face, a new one buds from the nearest eye, one that has lost its face is taken back.
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const ease = (dt, rate) => 1 - Math.exp(-dt * rate);
@@ -47,48 +46,6 @@ export class Audience {
   pairs() { return this.slots.map((s) => ({ w: s.w, L: { up: s.L.up, fore: s.L.fore, live: s.L.live }, R: { up: s.R.up, fore: s.R.fore, live: s.R.live } })); }
 }
 
-// ---- the eyes
-// faces: how many faces are seen now (0 gives one resting eye). Each eye: { id, x, scale, pinch, age, state: 'in' | 'on' | 'out', from } where x is its place in a row (units of eye widths from the middle),
-// scale 0..1, pinch 0..1 (the squeeze of a dividing cell, for the drawing), from the eye that it budded from or that it is being taken back into.
-export class EyeSwarm {
-  constructor({ max = 6, spacing = 2.1, budSecs = 1.6, mergeSecs = 1.1, gap = 0.9 } = {}) {
-    Object.assign(this, { max, spacing, budSecs, mergeSecs, gap }); this.t = 0; this.nextId = 1; this.lastBud = -1e9;
-    this.eyes = [{ id: this.nextId++, x: 0, scale: 1, pinch: 0, age: 99, state: 'on', from: -1 }];
-  }
-  live() { return this.eyes.filter((e) => e.state !== 'out'); }
-  target(faces) { return clamp(Math.round(Number.isFinite(faces) ? faces : 0), 1, this.max); }
-
-  update(faces, dt) {
-    dt = clamp(dt, 0, 0.25); this.t += dt; const want = this.target(faces);
-    let live = this.live();
-    // too few: one divides (at most one a gap); too many: the one at the end is taken back into its neighbour
-    if (live.length < want && this.t - this.lastBud > this.gap) {
-      const parent = live.reduce((a, b) => (b.x > a.x ? b : a), live[0]); this.lastBud = this.t;
-      this.eyes.push({ id: this.nextId++, x: parent.x, scale: 0.25, pinch: 0, age: 0, state: 'in', from: parent.id }); parent.pinch = 0.001;
-    } else if (live.length > want) {
-      const e = live.filter((x) => x.state === 'on').pop(); if (e) { e.state = 'out'; e.age = 0; const near = live.filter((x) => x !== e).reduce((a, b) => (Math.abs(b.x - e.x) < Math.abs(a.x - e.x) ? b : a), live[0]); e.from = near.id; }
-    }
-    live = this.live();
-    // the row, centred, in the order they are in now
-    const order = [...live].sort((a, b) => a.x - b.x || a.id - b.id), slotX = (i) => (i - (order.length - 1) / 2) * this.spacing;
-    order.forEach((e, i) => { e.tx = slotX(i); });
-    for (const e of this.eyes) {
-      e.age += dt;
-      if (e.state === 'in') {
-        const u = clamp(e.age / this.budSecs, 0, 1), s = u * u * (3 - 2 * u); e.scale = 0.25 + 0.75 * s; e.pinch = Math.sin(Math.PI * u);
-        const p = this.eyes.find((q) => q.id === e.from); if (p && p.state !== 'out') p.pinch = Math.max(p.pinch, 0.8 * Math.sin(Math.PI * u));
-        e.x += (e.tx - e.x) * ease(dt, 1.4 + 2 * u); if (u >= 1) { e.state = 'on'; e.pinch = 0; }
-      } else if (e.state === 'on') { e.x += (e.tx - e.x) * ease(dt, 3); e.scale = 1; if (!this.eyes.some((q) => q.state === 'in' && q.from === e.id)) e.pinch *= Math.exp(-dt * 4); }
-      else {   // out: towards the eye it is merging into, smaller
-        const u = clamp(e.age / this.mergeSecs, 0, 1), p = this.eyes.find((q) => q.id === e.from && q.state !== 'out'); if (p) e.x += (p.x - e.x) * ease(dt, 4);
-        e.scale = 1 - u * u * (3 - 2 * u); e.pinch = Math.sin(Math.PI * u) * 0.7; if (p) p.pinch = Math.max(p.pinch, 0.5 * Math.sin(Math.PI * u));
-      }
-    }
-    this.eyes = this.eyes.filter((e) => !(e.state === 'out' && e.age >= this.mergeSecs));
-    if (!this.eyes.length) this.eyes.push({ id: this.nextId++, x: 0, scale: 1, pinch: 0, age: 99, state: 'on', from: -1 });
-  }
-}
-
 // ---- from the camera's numbers to people
 // poses: MediaPipe's pose landmarks, one list of 33 per person, x and y across and down the picture (0..1), z depth (roughly the scale of x, smaller is nearer the camera), visibility 0..1.
 // Mirrored, as in a mirror: the person's left arm is on the left. Gives [{ cx, arms: { L: { up, fore, ok }, R } }] with unit directions in the figure's frame (x to the viewer's right,
@@ -109,11 +66,6 @@ export function peopleFromPose(poses, { aspect = 4 / 3, minVis = 0.5 } = {}) {
     out.push({ cx: 1 - (sl.x + sr.x) / 2, arms: { L: arm(0), R: arm(1) } });
   }
   return out;
-}
-
-// the face landmarker's faces as gazes, left to right as seen in the mirror: [{ gx, gy, size }], gx and gy in -1..1 (gx to the right, gy up)
-export function gazesFromFaces(faces) {
-  return (faces || []).filter((f) => f && Number.isFinite(f.x) && Number.isFinite(f.y)).map((f) => ({ gx: (1 - f.x - 0.5) * 2, gy: -(f.y - 0.5) * 2, size: Number.isFinite(f.size) ? f.size : 0 })).sort((a, b) => a.gx - b.gx);
 }
 
 // a stand-in for the camera, for trying it with a mouse: n people side by side, each with the left arm pointing to the mouse and the right arm hanging. mouse: { x, y } 0..1 across the window

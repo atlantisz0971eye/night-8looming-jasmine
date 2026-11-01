@@ -13,7 +13,7 @@ Every thing in Yasmine's small mind that has a counterpart in real training is l
 
 **Evidence** is `literature` (a paper was found for it by search, at the level of the abstract; the paper itself is still to be read), `textbook` (standard machine learning, not looked up here) or `proposal` (ours, with nothing behind it yet). **Tested** is `toy` (a toy SGD run), `log` (the training log of a real small network, scripts/real_training), `code` (a unit test of her mind, named), or none; some are tested more than one way.
 
-Counts: 14 homologous, 20 functional analogues, 16 artistic. Of the 50, 34 are tested and 16 have a paper behind them.
+Counts: 14 homologous, 20 functional analogues, 15 artistic. Of the 49, 33 are tested and 16 have a paper behind them.
 
 ## H: homologous
 
@@ -532,16 +532,6 @@ Counts: 14 homologous, 20 functional analogues, 16 artistic. Of the 50, 34 are t
 - **Evidence:** proposal
 - **Tested:** code, test_mimic.mjs
 - **Drawn or heard as (an artistic choice):** a many-armed figure that mirrors the people in front of it; arms at rest sway slowly when nobody is there
-
-### eyes_divide
-
-- **In Yasmine:** one eye floats over her head, and for each face the camera sees another divides from the nearest, pinching; when a face goes an eye is taken back into its neighbour; each eye turns to its own face
-- **In real training:** none: the nearest is the number of attention heads or of parallel workers growing with the load, which nothing here does
-- **The same:** a capacity that grows with the number of observers and shrinks when they leave
-- **Not the same:** it is only a count of faces drawn as eyes; no model has more of anything because it is watched
-- **Evidence:** proposal
-- **Tested:** code, test_mimic.mjs
-- **Drawn or heard as (an artistic choice):** eyes that divide like cells (a squeeze, a bud, a separation) and look at the faces
 
 ### pain
 
