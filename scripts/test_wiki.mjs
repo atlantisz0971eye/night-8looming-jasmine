@@ -25,6 +25,11 @@ const stub = async (url) => {
   if (u.hostname === 'nominatim.openstreetmap.org') { const lat = Number(u.searchParams.get('lat')); return ok({ address: { country_code: lat > 30 && lat < 40 ? 'jp' : lat > 60 ? 'zz' : 'gb' } }); }
   if (u.hostname === 'www.wikidata.org') return ok({ entities: { Q1: { labels: { en: { value: 'Sensō-ji' } }, descriptions: { en: { value: 'Buddhist temple in Tokyo' } } }, Q2: { labels: { en: { value: 'Asakusa Shrine' } }, descriptions: { en: { value: 'Shinto shrine' } } }, Q3: { labels: { en: { value: 'Asakusa Elementary School' } }, descriptions: { en: { value: 'primary school in Taito' } } } } });
   const lang = u.hostname.split('.')[0];
+  if (u.searchParams.get('generator') === 'geosearch') {
+    if (lang === 'xx') return { ok: false, status: 500, headers: { get: () => null }, json: async () => ({}) };
+    const out = {}; for (const h of hits[lang] || []) { const pg = (pages[lang] || {})[h.pageid] || {}; out[h.pageid] = { pageid: h.pageid, title: h.title, coordinates: [{ lat: h.lat, lon: h.lon }], pageprops: pg.pageprops, description: pg.description }; }
+    return ok({ query: { pages: out } });
+  }
   if (u.searchParams.get('list') === 'geosearch') {
     if (lang === 'fr' && busyOnce) { busyOnce = false; return ok({ error: { code: 'cirrussearch-too-busy-error' } }); }
     if (lang === 'xx') return { ok: false, status: 500, headers: { get: () => null }, json: async () => ({}) };
@@ -62,7 +67,8 @@ const ncalls = calls.length; await call(probe, { method: 'POST', body: { points:
 assert.strictEqual((await call(probe, { method: 'GET', url: '/api/probe?lat=35.7148&lon=139.7967&radius=99999' })).body.radius, 2000, 'the radius is bounded');
 const a1 = await call(around, { method: 'GET', url: '/api/around?lat=35.7148&lon=139.7967&radius=3000' });
 assert.strictEqual(a1.status, 200); assert.deepStrictEqual(a1.body.langs, ['ja', 'en']);
-assert.strictEqual(a1.body.items.length, 4, 'three Japanese and two English, the one temple counted once (the same place): ' + a1.body.items.map((i) => i.name));
+assert.strictEqual(a1.body.items.length, 3, 'two Japanese and one English: the one temple is counted once (the same Wikidata item), the primary school is left out as it is not told to her either: ' + a1.body.items.map((i) => i.name));
+assert(!a1.body.items.some((i) => /小学校/.test(i.name)) && a1.body.items.filter((i) => i.name === 'Sensō-ji' || i.name === '浅草寺').length === 1, 'filtered and merged');
 assert.strictEqual((await call(around, { method: 'GET', url: '/api/around?lat=&lon=' })).status, 400); assert.strictEqual((await call(around, { method: 'GET', url: '/api/around' })).status, 400);
 
 // ---- reading a place in another language, and the filter
@@ -101,5 +107,29 @@ let asked2 = 0; const io2 = { ...io, foodIndex: async () => arts.map((a) => ({ n
 const s2 = new Session({ seed: 2, io: io2, sense: 3000, radius: 0 }); s2.walker.pos = { lat: 48.8566, lon: 2.3522 }; s2.walker.home = { ...s2.walker.pos };
 for (let i = 0; i < 10; i++) await s2.step();
 assert.strictEqual(asked2, 0, 'where her list knows the ground, the world is not asked');
+
+// what she expects is what she can know is there: articles only guessed to have facts (found round her, never read) do not make her expect food
+{
+  const here = { lat: 48.8566, lon: 2.3522 };
+  const guessed = Array.from({ length: 5 }, (_, i) => ({ name: 'Guess ' + i, lat: here.lat + i * 0.0003, lon: here.lon }));
+  const ioG = { pois: async () => [], knowledge: async () => ({ places: [] }), foodAround: async () => guessed };
+  const g = new Session({ seed: 3, io: ioG, sense: 3000, radius: 0 }); g.walker.pos = { ...here }; g.walker.home = { ...here };
+  const rowsG = []; for (let i = 0; i < 25; i++) { const r = await g.step(); if (r) rowsG.push(r); }
+  assert(g.map.items.length === 5 && g.map.left(here, 150) === 5 * EST_FACTS, 'five articles are guessed to be there: ' + g.map.left(here, 150));
+  assert(g.map.left(here, 150, { exact: true }) === 0 && rowsG.every((r) => Number(r.food_here) === 0), 'but none was read, so she expects nothing there (a guess is not an expectation)');
+  // and when they are read, what is known replaces the guess
+  const real = guessed.map((a, i) => ({ ...a, facts: i < 2 ? ['Real fact one of ' + a.name + ' here, long enough to count.', 'Real fact two of ' + a.name + ' here, long enough to count.'] : [] }));
+  const ioR = { pois: async () => [], knowledge: async () => ({ places: real }), foodAround: async () => guessed };
+  const r2 = new Session({ seed: 3, io: ioR, sense: 3000, radius: 0, waitForFacts: true }); r2.walker.pos = { ...here }; r2.walker.home = { ...here };
+  const rowsR = []; for (let i = 0; i < 40; i++) { const r = await r2.step(); if (r) rowsR.push(r); }
+  const known = r2.map.items.filter((i) => !i.est);
+  assert(known.length === 2 && known.every((i) => i.rem <= 2), 'the two that have facts are now known (2 facts each, less what was told), the three that have none are not expected to have any: ' + JSON.stringify(known.map((k) => k.rem)));
+  assert(r2.map.items.filter((i) => i.est).length === 3, 'the others stay guesses (they were never read)');
+  const fm = new FoodMap([]); fm.addItems([{ name: 'A', lat: 1, lon: 1 }]); assert(fm.left({ lat: 1, lon: 1 }, 100) === EST_FACTS && fm.left({ lat: 1, lon: 1 }, 100, { exact: true }) === 0);
+  fm.confirm('A', { lat: 1, lon: 1 }, 3); assert(fm.left({ lat: 1, lon: 1 }, 100, { exact: true }) === 3 && fm.items.length === 1, 'reading it makes it exact');
+  fm.confirm('B in another edition', { lat: 1.00001, lon: 1.00001 }, 9); assert(fm.items.length === 1, 'the same place under another title is the same article');
+  fm.confirm('Z', { lat: 2, lon: 2 }, 4); assert(fm.items.length === 2 && fm.left({ lat: 2, lon: 2 }, 100, { exact: true }) === 4, 'an article not in the map is added, exact');
+  const ex = new FoodMap([{ name: 'Index one', lat: 5, lon: 5, n: 7 }]); ex.confirm('Index one', { lat: 5, lon: 5 }, 2); assert(ex.left({ lat: 5, lon: 5 }, 100) === 7, 'a count from her list is not overwritten by a read');
+}
 
 console.log('wiki: all checks passed');

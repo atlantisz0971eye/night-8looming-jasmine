@@ -2,6 +2,7 @@
 // Which editions to ask for a place: the languages of its country (from a country-level reverse geocode, kept for a day) and English. Every edition has its own articles, so a place that is thick
 // with articles in one may be bare in another (Cairo: 2 in the Arabic edition within 500 m, many in English); the editions are asked side by side and nothing is added up across them.
 const { timedFetch, UA } = require('./_util');
+const { offLimits } = require('./_filter');
 
 // ISO country code -> the Wikipedia editions of its main languages (English is always added). A country that is not listed has English only.
 const LANGS = {
@@ -80,14 +81,28 @@ async function probe(lat, lon, radius = 500, langs = null, fetcher) {
   return { counts, count: v.length ? Math.max(...v) : null, langs: ls, failed };
 }
 
-// the articles round a point, for her sense of where there is something to learn: names and places only, the editions merged by place (two articles within about 10 m of one another are one)
+// the articles round a point, for her sense of where there is something to learn: names and places only. One request to each edition gives the Wikidata item, the place and the short description
+// of up to 500 articles; an article written in two editions is one (the same item), and what is never told to her (schools, clinics: see api/_filter.js) is left out here as well, so that she
+// does not smell food that she will not be given. Without an item, two articles within about 10 m of one another are taken for one.
 async function around(lat, lon, radius = 3000, langs = null, fetcher) {
-  const ls = langs || (await languagesFor(lat, lon, fetcher)), seen = new Set(), items = [];
+  const ls = langs || (await languagesFor(lat, lon, fetcher)), seenQ = new Set(), seenP = new Set(), items = [], failed = [];
   for (const l of ls) {
-    let hits = []; try { hits = await geosearch(l, lat, lon, radius, 500, fetcher); } catch { continue; }
-    for (const h of hits) { const k = h.lat.toFixed(4) + ',' + h.lon.toFixed(4); if (seen.has(k)) continue; seen.add(k); items.push({ name: h.title, lat: h.lat, lon: h.lon, lang: l }); }
+    let pages = [];
+    try {
+      const u = new URL(wikiApi(l));
+      u.search = new URLSearchParams({ action: 'query', generator: 'geosearch', ggscoord: `${lat}|${lon}`, ggsradius: String(Math.min(10000, Math.max(10, Math.round(radius)))), ggslimit: '500', prop: 'coordinates|pageprops|description', ppprop: 'wikibase_item', colimit: 'max', format: 'json' });
+      pages = Object.values(((await getJson(u, fetcher)).query || {}).pages || {});
+    } catch { failed.push(l); continue; }
+    for (const p of pages) {
+      const c = p.coordinates && p.coordinates[0]; if (!c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon)) continue;
+      const q = p.pageprops && p.pageprops.wikibase_item, k = c.lat.toFixed(4) + ',' + c.lon.toFixed(4);
+      if (q ? seenQ.has(q) : seenP.has(k)) continue;
+      if (offLimits(p.title, p.description)) continue;
+      if (q) seenQ.add(q); seenP.add(k);
+      items.push({ name: p.title, lat: c.lat, lon: c.lon, lang: l });
+    }
   }
-  return { items, langs: ls };
+  return { items, langs: ls, failed };
 }
 
 module.exports = { LANGS, langsFromCountry, countryOf, languagesFor, cleanLangs, getJson, geosearch, probe, around, wikiApi, clearCache: () => countryCache.clear() };

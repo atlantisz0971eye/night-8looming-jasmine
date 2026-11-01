@@ -19,13 +19,13 @@ export class FoodMap {
     }
   }
 
-  // facts not yet told, from articles within r metres of pos
-  left(pos, r) {
+  // facts not yet told, from articles within r metres of pos. exact: only articles whose facts are known (her list, or read), not the ones only expected to have a few (found by asking what lies round her)
+  left(pos, r, { exact = false } = {}) {
     const dLat = r / 111200, dLon = r / (111200 * Math.max(0.2, Math.cos((pos.lat * Math.PI) / 180)));
     let sum = 0;
     for (let i = Math.floor((pos.lat - dLat) / CLAT); i <= Math.floor((pos.lat + dLat) / CLAT); i++) {
       for (let j = Math.floor((pos.lon - dLon) / CLON); j <= Math.floor((pos.lon + dLon) / CLON); j++) {
-        for (const a of this.grid.get(i + ',' + j) || []) if (a.rem > 0 && distanceM(pos.lat, pos.lon, a.lat, a.lon) <= r) sum += a.rem;
+        for (const a of this.grid.get(i + ',' + j) || []) if (a.rem > 0 && !(exact && a.est) && distanceM(pos.lat, pos.lon, a.lat, a.lon) <= r) sum += a.rem;
       }
     }
     return sum;
@@ -50,6 +50,18 @@ export class FoodMap {
     const dLat = r / 111200, dLon = r / (111200 * Math.max(0.2, Math.cos((pos.lat * Math.PI) / 180)));
     for (let i = Math.floor((pos.lat - dLat) / CLAT); i <= Math.floor((pos.lat + dLat) / CLAT); i++) for (let j = Math.floor((pos.lon - dLon) / CLON); j <= Math.floor((pos.lon + dLon) / CLON); j++) for (const a of this.grid.get(i + ',' + j) || []) if (distanceM(pos.lat, pos.lon, a.lat, a.lon) <= r) return true;
     return false;
+  }
+
+  // An article has been read: how many facts it has is now known. An article that was only expected to have a few becomes exact (found by its name, or by its place when another edition's title was
+  // the one in the map); one that is not in the map is added. An exact one from her list is left as it is.
+  confirm(name, at, n, told = 0) {
+    let a = this.byName.get(name);
+    if (!a && at && Number.isFinite(at.lat) && Number.isFinite(at.lon)) for (const b of this.grid.get(cellOf(at.lat, at.lon)) || []) if (Math.abs(b.lat - at.lat) < 2e-4 && Math.abs(b.lon - at.lon) < 2e-4) { a = b; break; }
+    if (a) { if (a.est) { a.rem = Math.max(0, n - told); a.est = false; } return a; }
+    if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lon)) return null;
+    const it = { name, lat: at.lat, lon: at.lon, rem: Math.max(0, n - told) }, k = cellOf(it.lat, it.lon);
+    this.items.push(it); this.byName.set(name, it); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(it);
+    return it;
   }
 
   // one fact of this article has been told (by its name; or, when it is told under another name, the article of the map at its place: an edition's title is not another's)

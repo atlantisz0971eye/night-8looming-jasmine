@@ -97,7 +97,7 @@ export class Session {
     this.kfetching.add(key); this.kLastAt = now;
     try {
       const j = await this.io.knowledge(pos);
-      for (const p of (j && j.places) || []) if (p.facts.length && !this.articles.has(p.name)) this.articles.set(p.name, { name: p.name, lat: p.lat, lon: p.lon, facts: p.facts, idx: 0 });
+      for (const p of (j && j.places) || []) if (p.facts.length && !this.articles.has(p.name)) { this.articles.set(p.name, { name: p.name, lat: p.lat, lon: p.lon, facts: p.facts, idx: 0 }); if (this.map) this.map.confirm(p.name, p, p.facts.length); }   // read: now it is known how many facts it has
       this.kcells.add(key); this.note = '';
     } catch (e) {
       const fails = (this.kfails.get(key) || 0) + 1; this.kfails.set(key, fails);
@@ -144,6 +144,7 @@ export class Session {
     try {
       const rows = await this.io.foodAround(pos, r);
       this.map.addItems(rows, new Map([...this.articles].map(([k, a]) => [k, a.idx || 0])));
+      for (const a of this.articles.values()) this.map.confirm(a.name, a, a.facts.length, a.idx);   // what she has already read is not a guess
     } catch (e) { this.note = 'could not ask what lies round her: ' + e.message; this.aroundAt = null; }
     finally { this.busyAround = false; }
   }
@@ -285,7 +286,7 @@ export class Session {
       await this.initFood();
       if (!sense && this.needsScout()) await this.scout();
       // what she expects before she moves: food within reach of where she stands (a fact a window, from an article within 150 m)
-      const foodHere = this.food ? this.food.left(this.walker.pos, 150) : 0;
+      const foodHere = this.food ? this.food.left(this.walker.pos, 150, { exact: true }) : 0;   // what she expects is what she can know there: not the articles that are only guessed to have a few facts
       // hunger makes her hurry
       this.walker.speed = this.pace * Math.min(2.5, 1 + this.urgency * ((this.mind.state.hunger || 0) + 0.5 * (this.mind.aff.frus || 0)));   // frustration energizes (Amsel) on top of hunger
       const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
