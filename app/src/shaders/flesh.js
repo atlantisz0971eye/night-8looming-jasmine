@@ -72,15 +72,25 @@ export const fragmentShader = /* glsl */ `${NOISE}
     float vein = smoothstep(0.80, 0.97, 1.0 - abs(vnoise(q) * 2.0 - 1.0));
     float pulse = 0.5 + 0.5 * sin(uTime * (2.0 + 4.0 * uBreath) - dot(vWP, vec3(0.7, 1.0, 0.4)) * 1.8 + vSeed * 6.28);
     albedo = mix(albedo, mix(vec3(0.18, 0.02, 0.05), vec3(0.55, 0.04, 0.07), pulse * (1.0 - 0.7 * uThin)), vein * 0.85);
-    // light: wrapped diffuse with red scatter, and a little through thin walls
-    float wrap = clamp((dot(N, L) + 0.5) / 1.5, 0.0, 1.0);
-    vec3 col = albedo * (0.10 + 0.9 * pow(wrap, 1.4)) * mix(vec3(1.0), vec3(1.15, 0.7, 0.6), 1.0 - wrap);
-    col += vec3(0.9, 0.22, 0.14) * pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * (1.0 - (0.35 + 0.65 * vS) * 0.5) * 0.6;
-    // wet sheen, which dries with hunger, and the room's reflection
-    float wet = 1.0 - 0.85 * uThin;
-    vec3 H = normalize(L + V); float nh = clamp(dot(N, H), 0.0, 1.0);
-    col += (pow(nh, 90.0) * 0.9 + pow(nh, 14.0) * 0.12) * wet * vec3(1.0, 0.9, 0.85);
-    float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+    // light. Diffuse is wrapped further for red than for green and blue (red light scatters furthest under the skin), which puts a warm band along the terminator.
+    float ndl = dot(N, L), ndv = clamp(dot(N, V), 0.0, 1.0);
+    vec3 wrap = clamp((vec3(ndl) + vec3(0.7, 0.45, 0.3)) / (1.0 + vec3(0.7, 0.45, 0.3)), 0.0, 1.0);
+    vec3 col = albedo * (0.10 + 0.9 * pow(wrap, vec3(1.4))) * mix(vec3(1.0), vec3(1.08, 0.82, 0.76), 1.0 - wrap.g);
+    // light through thin tissue: where the path is short (towards the rim) and the light is behind, red gets through and blue does not
+    float thick = mix(0.12, 1.0, pow(ndv, 0.7)) * (0.45 + 0.55 * vS) * (1.0 - 0.5 * uThin);
+    col += exp(-vec3(1.6, 4.5, 7.0) * thick) * pow(clamp(dot(V, -L) * 0.5 + 0.5, 0.0, 1.0), 2.0) * vec3(0.95, 0.5, 0.4) * 0.5;
+    // a cold light from behind her, and the warm bounce of flesh on flesh from below
+    vec3 Lr = normalize(vec3(-0.6, 0.35, -0.7)), Lf = normalize(vec3(0.1, -1.0, 0.15));
+    vec3 rimCol = mix(vec3(0.16, 0.30, 0.36), uTint * 0.5, 0.25);
+    col += rimCol * pow(1.0 - ndv, 3.0) * smoothstep(-0.2, 0.6, dot(N, Lr)) * 0.7;
+    col += albedo * vec3(1.0, 0.25, 0.18) * pow(clamp(dot(N, Lf) * 0.5 + 0.5, 0.0, 1.0), 2.0) * 0.18;
+    // wet sheen, which dries with hunger, lies unevenly (a film that is thick in one place and thin in another), and the room's reflection
+    float film = smoothstep(0.25, 0.75, vnoise(vWP * 3.1 + vSeed * 3.0 + vec3(0.0, uTime * 0.05, 0.0)));
+    float wet = (1.0 - 0.85 * uThin) * mix(0.3, 1.0, film);
+    vec3 H = normalize(L + V); float nh = clamp(dot(N, H), 0.0, 1.0), nr = clamp(dot(N, normalize(Lr + V)), 0.0, 1.0);
+    col += (pow(nh, mix(40.0, 140.0, film)) * 0.9 + pow(nh, 14.0) * 0.12) * wet * vec3(1.0, 0.9, 0.85);
+    col += pow(nr, 60.0) * 0.4 * wet * rimCol * 2.0;
+    float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     col += envColor(reflect(-V, N)) * (fres * 1.2 + 0.03) * wet;
     // the mind's glow from within, and new tissue
     col += uTint * (pow(1.0 - clamp(dot(N0, V), 0.0, 1.0), 2.4) * 0.5 + 0.04) * uGlow * (0.3 + 0.5 * vS);

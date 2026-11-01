@@ -10,3 +10,5 @@ export const EU = { uPupil: { value: 0.5 }, uLid: { value: 1 }, uTime: U.uTime, 
 export const eyeMaterial = new THREE.ShaderMaterial({ uniforms: EU, vertexShader: eye.vertexShader, fragmentShader: eye.fragmentShader });
 export const bloomState = { strength: 0.2 };
 export const HEIGHT = 16;
+// a phone (or any small touch screen) draws with fewer pixels and fewer samples; the shading itself is the same on both
+export const lite = typeof window !== 'undefined' && window.matchMedia ? (window.matchMedia('(pointer: coarse)').matches || Math.min(window.screen.width, window.screen.height) < 700) : false;
