@@ -1,7 +1,7 @@
 // Offline test of web/affect.js, web/simsense.js and web/gardenmap.js. Run: node scripts/test_affect.mjs
 import assert from 'assert';
 import { PARAMS, FEATURES, Baselines, fastArousal, Needs, Requests, NEED_DEFS, appraise, Mood, makeRow, importance, toCSV, reflect } from '../web/affect.js';
-import { rng, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker, trafficProxy } from '../web/simsense.js';
+import { rng, solarHour, utcClock, lightPhaseAt, lightLevel, placeContext, synthFeatures, Walker, trafficProxy } from '../web/simsense.js';
 
 const feat = (o = {}) => ({ luminance_mean: 0.5, luminance_contrast: 0.3, saturation_mean: 0.3, hue_dominant: 100, hue_variety: 0.3, edge_density: 0.3, frame_change: 0.2, loudness_rel: 0.3, centroid_hz: 1000, centroid_norm: 0.25, flatness: 0.3, onset_rate: 1, onset_norm: 0.25, ...o });
 
@@ -86,6 +86,7 @@ assert(fb.loudness_rel > fp.loudness_rel && fb.edge_density > fp.edge_density &&
 assert(synthFeatures(busy, { ...env, light: 'night' }, rng(1)).luminance_mean < fb.luminance_mean, 'night is darker');
 assert(synthFeatures(busy, { ...env, raining: true }, rng(1)).flatness > fb.flatness, 'rain makes the sound flatter');
 for (const f of [fb, fp, fe]) for (const k of FEATURES) assert(f[k] >= 0 && f[k] <= 1, k + ' ' + f[k]);
+assert(solarHour(Date.UTC(2026, 10, 1, 12, 30), 0) === 12.5 && Math.abs(solarHour(Date.UTC(2026, 10, 1, 12, 0), 15) - 13) < 1e-9 && solarHour(Date.UTC(2026, 10, 1, 23, 0), 30) === 1 && utcClock(Date.UTC(2026, 10, 1, 9, 5, 7)) === '09:05' && utcClock(Date.UTC(2026, 10, 1, 9, 5, 7), true) === '09:05:07', 'real time: UTC clock, and the hour by the sun at a longitude');
 assert(lightPhaseAt(3) === 'night' && lightPhaseAt(12) === 'day' && lightPhaseAt(19) === 'dusk' && trafficProxy(51.5, -0.2) >= 0 && trafficProxy(51.5, -0.2) <= 1);
 
 // ---- the walker goes somewhere real, at walking pace, and does not go back

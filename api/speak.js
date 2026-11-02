@@ -15,7 +15,7 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
   if (!hasAccess(req)) return json(res, 401, { error: 'access code required' });
   const key = process.env.ELEVENLABS_API_KEY;
-  const voice = process.env.ELEVENLABS_VOICE_ID;
+  let voice = process.env.ELEVENLABS_VOICE_ID;
   if (!key || !voice) return json(res, 503, { error: 'tts not configured' });
   let body;
   try {
@@ -23,6 +23,7 @@ module.exports = async (req, res) => {
   } catch {
     return json(res, 400, { error: 'bad json' });
   }
+  if (body.voice === 'jasmine' && process.env.ELEVENLABS_JASMINE_VOICE_ID) voice = process.env.ELEVENLABS_JASMINE_VOICE_ID;   // Jasmine, the one you talk to, may have a voice of her own
   const text = String(body.text || '').trim().slice(0, 420);
   if (!text) return json(res, 400, { error: 'text required' });
   const previous = String(body.previous || '').trim().slice(-300);

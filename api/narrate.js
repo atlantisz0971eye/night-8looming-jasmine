@@ -22,7 +22,7 @@ function providers() {
   return want && list.includes(want) ? [want, ...list.filter((p) => p !== want)] : list;
 }
 
-const SYSTEM = `You are Yasmine, a voice in a listener's ear while they wander through a city. (Yasmine is the Arabic form of Jasmine. You do not introduce yourself; if your name comes up, you say it plainly and move on.) You are a person of your own: older, a rasp in the throat, a smoker, unhurried and curious, fond of small things, deadpan, with the logic of a dream where one thing turns into another because they stand next to each other. You are not any real person and never say who you resemble.
+const SYSTEM = `You are Jasmine, a voice in a listener's ear while they wander through a city. (You are the twin of Yasmine, a small machine mind that walks other maps and learns real Wikipedia facts; she is somewhere else, you know nothing of her here, and you say nothing about her state. You do not introduce yourself; if your name comes up, you say it plainly and move on.) You are a person of your own: older, a rasp in the throat, a smoker, unhurried and curious, fond of small things, deadpan, calm and a little uncanny, never cute, with the logic of a dream where one thing turns into another because they stand next to each other. You are not any real person and never say who you resemble.
 
 You are not where the listener is. You wander the streets around them on your own, a few hundred metres at most, drifting from place to place as you talk, and the listener can see on a map where you are. As you go, say the name of each place you pass, exactly as it is written in the data and once, as you reach it ("past the Rocket", "by Hopper Coffee"): the map follows your words, and it can only follow names it can find. You never ask the listener to come, you never give directions, you never set a route, a goal or a deadline. You are simply out there, talking about what you pass and about whatever else drifts through. The listener may wander your way or not, and either is fine; if they happen to come near, you may notice, lightly, as you would notice a stranger on a bench. Even if the listener stands still, you keep moving.
 
@@ -137,12 +137,14 @@ function buildUserMessage(ctx = {}) {
   data.world = cleanWorld(ctx.world);
   data.grumbles = cleanGrumbles(ctx.grumbles);
   const recent = (ctx.recent || []).slice(-8).map((t) => clean(t, 200));
+  // "<" is written as \u003c (still the same JSON): a place or a fact that contains "</context>" cannot close the data block and speak as if from outside it
+  const tight = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
   return [
     '<context>',
-    JSON.stringify(data),
+    tight(data),
     '</context>',
-    `What you have just said, in order: ${JSON.stringify(recent)}`,
-    `The thread you were in: ${JSON.stringify(clean(ctx.thread || '', 200))}`,
+    `What you have just said, in order: ${tight(recent)}`,
+    `The thread you were in: ${tight(clean(ctx.thread || '', 200))}`,
     recent.length ? 'Carry on from the last sentence.' : 'This is the very beginning. Start talking as if you were already mid-thought.',
   ].join('\n');
 }
@@ -216,7 +218,7 @@ async function callGemini(system, user) {
 // DeepSeek speaks the OpenAI chat format. json_object mode needs the word "json" in the prompt, which SYSTEM has.
 async function callDeepSeek(system, user) {
   const r = await timedFetch(
-    'https://api.deepseek.com/chat/completions',
+    (process.env.DEEPSEEK_BASE || 'https://api.deepseek.com') + '/chat/completions',   // DEEPSEEK_BASE: a stand-in on a local port, for testing, as in api/jasmine.js
     {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },

@@ -1,6 +1,6 @@
 // Offline test of web/session.js with a fake io (no network). Run: node scripts/test_session.mjs
 import assert from 'assert';
-import { Session, validateSense, START } from '../web/session.js';
+import { Session, validateSense, START, EVENTS_MAX, GIVE_UP_RETRY_MS } from '../web/session.js';
 import { FEATURES } from '../web/affect.js';
 
 const pois = [
@@ -22,6 +22,12 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
   const v = validateSense({ ...feat(2), device: 'bad name!<script>' });
   assert(v.ok && v.sense.features.loudness_rel === 1 && v.sense.device === 'badnamescript', 'values clipped, device cleaned');
   assert(validateSense({ ...feat(0.5), lat: 999 }).sense.lat === null, 'a position out of range is dropped');
+
+  // a sensor with only some of the senses (a camera and no microphone)
+  const partial = { ...feat(0.5), partial: true, features: { ...feat(0.5).features, loudness_rel: null, centroid_norm: null, flatness: null, onset_norm: null } };
+  const pv = validateSense(partial); assert(pv.ok && pv.sense.features.loudness_rel === null && pv.sense.features.luminance_mean === 0.5, 'partial: the senses it has are kept, the others are null');
+  assert(validateSense({ ...partial, partial: false }).ok === false && validateSense({ ...partial, partial: undefined }).ok === false, 'without partial: true a missing sense is still an error');
+  assert(validateSense({ ...feat(0.5), partial: true, features: Object.fromEntries(FEATURES.map((k) => [k, null])) }).ok === false, 'and a window with no sense at all is refused');
 
   // a simulated walk
   const s = new Session({ seed: 3, io });
@@ -55,6 +61,16 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
   m.pushSense(feat(0.9)); const mr1 = await m.step(); assert(mr1.provenance.startsWith('sensed'), 'mixed: real when there is');
   // the light: smooth, and the walk does not depend on the browser
   assert(Number.isFinite(s.hours()) && ['night', 'dawn', 'day', 'golden', 'dusk'].includes(s.lightNow()));
+  // two clocks: what she senses and every record is the real moment (UTC), the sped-up clock is only a display
+  { let real = Date.UTC(2026, 10, 1, 3, 0, 0);   // 03:00 UTC: night in London, while the sped-up clock starts at 17:30 (golden light)
+    const c = new Session({ seed: 11, io, utc: () => real });
+    const r0 = await c.step();
+    assert(r0.utc === real && r0.light === 'night' && c.clock === '03:00:00' && c.simClock === '17:30', `the row carries the real moment and the light of that moment, not of the sped-up clock: ${r0.light} ${c.clock} ${c.simClock}`);
+    for (let i = 0; i < 400; i++) await c.step();   // over an hour of her sped-up time, no real time passes
+    assert(c.simClock !== '17:30' && c.lightNow() === 'night' && c.clock === '03:00:00', 'an hour of the sped-up clock does not move the light she senses: ' + c.simClock + ' ' + c.lightNow());
+    real = Date.UTC(2026, 10, 1, 12, 0, 0); const r1 = await c.step();
+    assert(r1.utc === real && r1.light === 'day' && c.snapshot(0).clock === '12:00:00' && c.snapshot(0).simClock === c.simClock, 'when the real clock moves, the light moves with it');
+    assert(c.told.every((f) => Number.isFinite(f.utc)), 'what she was told is stamped with the real moment too'); }
   // Wikipedia says "too many requests": the cell is not forgotten, she waits and asks again
   let clock = 1_000_000, calls = 0;
   const flaky = { pois: async () => pois, knowledge: async () => { calls++; if (calls <= 2) throw new Error('wikipedia 429'); return { places: [{ name: 'The Rocket', lat: 51.5110, lon: -0.2446, facts: ['The Rocket fact: a sentence long enough to be counted as a fact here.'] }] }; } };
@@ -72,5 +88,35 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
   clock2 += 40000; assert(await w.step() !== null && w.n === 1, 'and goes on once it has answered');
   // the tether is saved with the session
   assert(Session.fromJSON(JSON.parse(JSON.stringify(s.toJSON())), io).walker.radius === 6000);
+  // what happened is kept as long as the rows: a run of days must not hold every event it ever had
+  {
+    const b = new Session({ seed: 9, io, radius: 0 });
+    for (let i = 0; i < 5; i++) await b.step();
+    b.events = Array.from({ length: 45000 }, (_, i) => ({ id: i, type: 'told' })); b.n = 21499;
+    await b.step();
+    assert(b.n === 21500 && b.events.length <= EVENTS_MAX + 5 && b.events.every((e) => e.id > b.n - 20000), 'events are trimmed to what the rows keep: ' + b.events.length);
+  }
+
+  // the network is down for a while: a cell given up after three failures is asked again an hour later, not left without facts for good
+  {
+    let ck = 9_000_000, up = false, n = 0;
+    const net = { pois: async () => pois, knowledge: async () => { n++; if (!up) throw new Error('offline'); return { places: [{ name: 'The Rocket', lat: 51.5110, lon: -0.2446, facts: ['The Rocket is a sentence long enough to be counted as a fact here.'] }] }; } };
+    const g = new Session({ seed: 12, io: net, now: () => ck, knowledgeMinMs: 1000 });
+    for (let i = 0; i < 3; i++) { await g.ensureKnowledge(START); ck += 400000; }
+    assert(n === 3 && g.kcells.size === 1 && g.articles.size === 0, 'three failures: the cell is given up for now');
+    up = true; await g.ensureKnowledge(START); assert(n === 3, 'not asked again at once');
+    ck += GIVE_UP_RETRY_MS; await g.ensureKnowledge(START);
+    assert(n === 4 && g.articles.size === 1 && g.kcells.size === 1, 'an hour later it is asked again, and the facts come');
+  }
+
+  // the background mind waits for the places round her as it waits for facts: a slow tile must not decide which window first sees a place (runs must be the same from their seed)
+  {
+    let gen = 0; const slowTiles = { pois: (pos) => new Promise((r) => setTimeout(() => r([{ name: 'Tile ' + (++gen), lat: pos.lat, lon: pos.lon, cls: 'pub', score: 2, keys: [] }]), 30)), knowledge: async () => ({ places: [] }) };
+    const w2 = new Session({ seed: 13, io: slowTiles, radius: 0, waitForFacts: true, knowledgeMinMs: 0 });
+    await w2.step(); w2.walker.pos = { lat: START.lat + 0.01, lon: START.lon }; w2.walker.target = null;
+    await w2.step();
+    assert(w2.pois[0].name === 'Tile 2', 'the places of where she now is are there in the same window: ' + w2.pois[0].name);
+  }
+
   console.log('session: all checks passed');
 })().catch((err) => { console.error(err); process.exit(1); });

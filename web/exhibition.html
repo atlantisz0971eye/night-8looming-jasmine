@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#020403">
+<title>Night, 8looming Jasmine</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="garden.css">
+<script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.js"></script>
+</head>
+<body class="garden exhibition">
+<script>(function () { try { var q = new URLSearchParams(location.search), ui = q.get('ui') || localStorage.getItem('ui') || 'exhibition'; document.body.className = 'garden ' + (ui === 'terminal' ? 'terminal' : 'exhibition') + (q.get('kiosk') === '1' ? ' kiosk' : ''); } catch (e) { /* the stage alone */ } })();</script>
+<!-- One page, one Yasmine: a STAGE and a TERMINAL. The red ring (top left) is the one control: it opens and closes the terminal (the key T does the same). The stage is what is seen: the dots and her body (#stage), the map (a card that is pulled out and in), and what Jasmine says (a line of words at the top).
+     The terminal is a drawer from the bottom edge, its height set by dragging the grip on its top edge, that holds every word, number and dial: TALK (Jasmine), MIND, RUN (the curve and the matrix), WORLD (time, light, rain, pace, where she lives) and SYSTEM
+     (camera, gyroscope, exports, how to read it). Pulled in, nothing is left but the body, the background, the map and her last words. While the drawer is out, the stage moves up to sit in the space that is left.
+     Keys: T the terminal · F body · M map · D dream now · P pause · R recentre the dots · C camera · V fake camera (the mouse; 1 2 3 people) · G gyroscope · J talk to Jasmine · L legend of the body.
+     ?ui=terminal opens the terminal at once; ?kiosk=1 dims the ring; ?mind=page runs her in this page instead of the background daemon; ?daemon=http://host:8766 names the daemon;
+     ?flesh=0 leaves the body out; ?camera=1 starts the camera at once. -->
+<div id="stage" class="stage">
+  <canvas id="dots" aria-label="Yasmine's concepts and associations, drawn as a dot matrix"></canvas>
+  <div id="body3d" class="body3d" aria-label="Her body, grown from the same graph"></div>
+</div>
+
+<div class="caps"><p id="jas-say" class="jsay" aria-live="polite"></p><p id="g-dream" class="gdream"></p></div>
+
+<!-- the map card: a card that is pulled out and in (tab, card, wide). It shows the map, or her face; the two take turns (the face comes up for three seconds when her expression changes) unless the lock is on, and wide shows both -->
+<section id="mapcard" class="mapcard" data-state="card" data-view="map">
+  <header id="map-head" class="maphead" title="tap to switch between the map and her face">
+    <button type="button" id="map-lock" class="mbtn mlock" aria-pressed="false" aria-label="lock the map or the face on show" title="lock: keep what is shown">
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="3" y="7.2" width="10" height="7" fill="currentColor"/><path class="shut" d="M5.2 7.2V5.2a2.8 2.8 0 0 1 5.6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="open" d="M5.2 7.2V5.2a2.8 2.8 0 0 1 5.4-1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
+    <span class="msp"></span><button type="button" id="map-less" class="mbtn" aria-label="smaller" title="smaller">&#9662;</button><button type="button" id="map-more" class="mbtn" aria-label="larger" title="larger">&#9652;</button>
+  </header>
+  <div class="mapbody">
+    <div id="gmap" class="gmap" role="img" aria-label="Where she is on the map"></div>
+    <div class="faceview" aria-label="Her face: her mood, in dots"><canvas id="g-face" class="face"></canvas></div>
+  </div>
+</section>
+
+<div id="enter" class="enter" hidden>
+  <button type="button" id="b-enter">ENTER</button>
+  <p>She watches where faces are and where arms point, and a phone's turning moves the view. Numbers only: no picture is kept, and nothing leaves this device.</p>
+</div>
+<button type="button" id="dot" class="reddot" aria-label="the terminal" aria-expanded="false"></button>
+<button type="button" id="jas-live" class="jlive" hidden aria-label="the microphone is open: press to close it">MIC OPEN</button>
+
+<!-- the terminal -->
+<section id="term" class="term" data-state="closed" aria-label="Terminal">
+  <div id="t-grip" class="tgrip" role="separator" aria-label="drag to make the terminal taller or shorter"><span class="grip" aria-hidden="true"></span></div>
+  <nav class="ttabs" id="t-tabs" role="tablist">
+    <button type="button" role="tab" data-tab="talk">TALK</button>
+    <button type="button" role="tab" data-tab="mind">MIND</button>
+    <button type="button" role="tab" data-tab="run">RUN</button>
+    <button type="button" role="tab" data-tab="world">WORLD</button>
+    <button type="button" role="tab" data-tab="system">SYSTEM</button>
+  </nav>
+  <div class="tpanes">
+
+    <div class="tpane talk" data-pane="talk">
+      <pre id="jas-note" class="jnote" aria-live="polite">Ask Jasmine anything, or tell her what to do: “take her to Camden Town”, “let her go hungry a while”.</pre>
+      <div class="jrow" id="jas-code-row" hidden><input id="jas-code" type="password" placeholder="access code, then Enter" autocomplete="off"></div>
+      <div class="jrow jtype">
+        <button type="button" id="jas-talk" title="speak to Jasmine (J)">TALK</button>
+        <input id="jas-text" type="text" maxlength="300" placeholder="take her to Camden Town…" autocomplete="off" enterkeyhint="send" aria-label="say something to Jasmine">
+        <button type="button" id="jas-send">SEND</button>
+      </div>
+      <div class="jrow jopts">
+        <label title="she answers whatever the room says, at most six times a minute">OPEN MIC <span class="sw"><input type="checkbox" id="jas-open"><i></i></span></label>
+        <label>LANGUAGE <select id="jas-lang" aria-label="language you speak"><option value="zh-CN">中文</option><option value="en-GB">EN</option></select></label>
+      </div>
+      <p class="jfine">Jasmine is Yasmine's twin: she sees all of her (how she feels, where she has been, what she was told and dreamt) and answers whatever is said. She can move Yasmine and change the weather; she cannot touch her body or her mind, and she gives her no fact and no food. The microphone is on only while it says LISTENING or MIC OPEN. The browser's own speech service hears the sound; the words you say go to her model (DeepSeek) with what she knows of Yasmine.</p>
+    </div>
+
+    <div class="tpane" data-pane="mind" hidden>
+      <div class="cols">
+        <section class="blk"><h3>NOW</h3>
+          <p id="g-clock" class="gline">--:--</p>
+          <p id="g-place" class="gline strong">starting...</p>
+          <p id="g-env" class="gline dim"></p>
+          <pre id="g-mood" class="bars"></pre>
+        </section>
+        <section class="blk"><h3>THINKING OF</h3><p id="g-think" class="gline">-</p></section>
+        <section class="blk"><h3>TOLD LATELY</h3><div id="g-told" class="told"></div></section>
+      </div>
+      <p id="g-note" class="gline dim"></p>
+    </div>
+
+    <div class="tpane run" data-pane="run" hidden>
+      <div class="mhead">
+        <span class="tabs"><button type="button" id="t-curve" class="tab on">ENERGY CURVE</button><button type="button" id="t-matrix" class="tab">MEMORY MATRIX</button></span>
+        <span id="mh-curve" class="mh">
+          <span>green: her energy over the whole run · ▶ sets out to find food · ◆ supervisor changed a dial · ! repaired a number · ☾ a dream the audience asked for, via Jasmine</span>
+          <label>SPAN <select id="c-span"><option value="360">last hour (360)</option><option value="2160">last 6 hours</option><option value="all" selected>all</option></select></label>
+          <label>ALSO <label class="chk"><input type="checkbox" data-also="strength">strength</label> <label class="chk"><input type="checkbox" data-also="rumination">rumination</label> <label class="chk"><input type="checkbox" data-also="facts">facts</label> <label class="chk"><input type="checkbox" data-also="concepts">concepts</label> <label class="chk"><input type="checkbox" data-also="distance">km from start</label> <label class="chk"><input type="checkbox" data-also="mood">mood (food)</label> <label class="chk"><input type="checkbox" data-also="moodOld">mood (old probe)</label></label>
+        </span>
+        <span id="mh-matrix" class="mh" hidden>
+          <span>one column per 10 s window · green above, red below · ▲ told ◆ dream ● new concept ✕ forgot</span>
+          <label>SHOW <select id="m-mode"><option value="z" selected>deviations (z)</option><option value="raw">raw values</option></select></label>
+          <label>WINDOWS <select id="m-win"><option value="60">last 60</option><option value="120" selected>last 120</option><option value="240">last 240</option><option value="all">all</option></select></label>
+        </span>
+      </div>
+      <canvas id="mcanvas" hidden></canvas>
+      <canvas id="ccanvas"></canvas>
+      <p id="m-detail" class="mdetail">Hover the curve to read it.</p>
+    </div>
+
+    <div class="tpane" data-pane="world" hidden>
+      <div class="cols">
+        <section class="blk"><h3>RUN</h3>
+          <div class="btns"><button type="button" id="b-play">PAUSE</button><button type="button" class="alt" id="b-step" title="one window forward (use while paused)">STEP</button><button type="button" class="alt" id="b-dream">DREAM NOW</button></div>
+          <label title="how fast the page runs her sped-up clock; what she senses and every record use the real time (UTC), whatever this says">SPEED <select id="s-speed"><option value="0.1">x1 real time</option><option value="0.5">x5</option><option value="1" selected>x10</option><option value="3">x30</option><option value="10">x100</option><option value="40">x400</option></select></label>
+          <label>PACE <select id="s-pace"><option value="0.8">slow 0.8 m/s</option><option value="1.4" selected>walk 1.4 m/s</option><option value="2">brisk 2 m/s</option></select></label>
+        </section>
+        <section class="blk"><h3>HER WORLD</h3>
+          <label>LIGHT <select id="s-light"><option value="auto" selected>by the real sun</option><option>night</option><option>dawn</option><option>day</option><option>golden</option><option>dusk</option></select></label>
+          <label class="chk"><input type="checkbox" id="c-rain"> RAIN</label>
+          <label>MAP <span class="sw"><input type="checkbox" id="sw-map" checked><i></i></span></label>
+          <label id="mind-row" title="on: the Yasmine that runs in the background on this machine (mind_daemon); off: the one in this page"><span id="mind-label">MIND: THIS PAGE</span> <span class="sw"><input type="checkbox" id="sw-bg"><i></i></span></label>
+          <label id="l-input" hidden>INPUT <select id="s-input"><option value="sim" selected>simulated</option><option value="mixed">real when there is</option><option value="esp">real only (ESP)</option></select></label>
+        </section>
+        <section class="blk"><h3>HOW IT IS DRAWN</h3>
+          <div class="btns"><button type="button" class="alt" id="b-follow">FOLLOW: ON</button><button type="button" class="alt" id="b-glyph">GLYPHS: TRUE</button><button type="button" class="alt" id="b-flesh" title="her body, grown from the same concepts, over the dots">FLESH: ON</button></div>
+          <p class="gline dim">Follow keeps the dots centred on what she thinks of; glyphs show each concept's own vector or a tidier pattern; flesh draws her body over the dots.</p>
+        </section>
+      </div>
+    </div>
+
+    <div class="tpane" data-pane="system" hidden>
+      <div class="cols">
+        <section class="blk"><h3>CAMERA AND GYROSCOPE</h3>
+          <div class="btns"><button type="button" class="alt" id="sw-cam-btn" aria-pressed="false">CAMERA</button><button type="button" class="alt" id="b-fakecam" aria-pressed="false">FAKE CAMERA</button><button type="button" class="alt" id="b-gyro" aria-pressed="false">GYRO</button><button type="button" class="alt" id="b-orbit" aria-pressed="false">ORBIT</button><button type="button" class="alt" id="b-recentre">RECENTRE</button><button type="button" class="alt" id="b-legend">LEGEND (L)</button></div>
+          <p class="gline dim">Only where faces are and where arms point is used: numbers, no picture kept or sent. The red ring at the top left is solid while the camera is on.</p>
+        </section>
+        <section class="blk"><h3>SUPERVISOR</h3><div id="g-sup" class="sup">-</div></section>
+        <section class="blk"><h3>SENSOR INPUT</h3><div id="g-esp" class="esp"></div></section>
+        <section class="blk"><h3>DATA</h3>
+          <div class="btns"><button type="button" class="alt" id="b-csv">EXPORT CSV</button><button type="button" class="alt" id="b-graph">EXPORT GRAPH</button><button type="button" class="alt" id="b-reset">RESTART</button></div>
+          <p class="gline dim"><a href="./">THE MAP PAGE</a> (Jasmine's)</p>
+          <p class="gline dim">Map and places: &copy; OpenStreetMap contributors (ODbL). Tiles: OpenFreeMap, OpenMapTiles. Facts: Wikipedia contributors (CC BY-SA). Weather: Open-Meteo.</p>
+        </section>
+        <section class="blk wide"><h3>HOW TO READ</h3>
+          <div id="g-legend" class="glegend">
+            <p>What Yasmine thinks. Each glyph is a concept she grew; each line an association. <b>The senses are simulated</b>; the Wikipedia facts are real.</p>
+            <p><span class="lg g">▮</span> green: the concept was born when she felt well · <span class="lg r">▮</span> red: when she did not</p>
+            <p>brightness = strength. Dim means it is fading and may be forgotten; bright means stable or just recalled.</p>
+            <p>the cream dot in the middle is the concept itself; a frame round it is what she is thinking of now.</p>
+            <p>the 5 x 5 pattern is the concept's vector: the top two rows are the ten sensed features (brightness, contrast, saturation, colour variety, edges / frame change, loudness, pitch, noisiness, onsets), the three rows below are the facts she knows about the place. A brighter cell is above the average concept.</p>
+            <p>teal dotted lines are associations (fainter = older). Cream ghosts are things she imagined, joined to the two concepts they came from. Red rings: surprise. Grey rings: hunger.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<script type="module" src="garden.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Yasmine, look around</title>
+<style>
+  :root { --bg:#030605; --fg:#efe6d2; --dim:#8d948c; --red:#e0121f; --line:#1b9a6b; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px "Courier New", monospace; }
+  main { padding:24px 20px; max-width:480px; margin:0 auto; }
+  h1 { color:var(--red); letter-spacing:4px; font-weight:400; font-size:17px; margin:0 0 16px; }
+  p { line-height:1.55; color:var(--dim); } b { color:var(--fg); font-weight:400; }
+  button { background:#06100b; color:var(--fg); border:1px solid var(--line); font:inherit; padding:14px 18px; width:100%; margin:8px 0; letter-spacing:2px; }
+  button.go { border-color:var(--red); color:var(--red); }
+  pre { color:var(--dim); font-size:13px; white-space:pre-wrap; }
+  .warn { color:var(--red); }
+</style>
+</head>
+<body>
+<main>
+  <h1>LOOK AROUND</h1>
+  <p>Point the phone at her and turn: the camera on the screen turns with you, as a window onto her body. Only three numbers (how the phone is turned) leave this page, about twenty times a second. No sound, no picture, nothing is kept.</p>
+  <button class="go" id="go">START</button>
+  <button id="re">RECENTRE (the way you face now is the front)</button>
+  <pre id="out"></pre>
+  <p class="warn" id="warn"></p>
+</main>
+<script>
+  // The address of the mind: where this page was served from, or ?daemon=... ; ?code=... is the access code, if the mind has one.
+  const q = new URLSearchParams(location.search), base = (q.get('daemon') || location.origin).replace(/\/$/, ''), code = q.get('code') || '';
+  const out = document.getElementById('out'), warn = document.getElementById('warn');
+  const post = (body) => fetch(base + '/orient', { method: 'POST', headers: { 'content-type': 'application/json', ...(code ? { 'x-ants-code': code } : {}) }, body: JSON.stringify(body) }).then((r) => r.ok);
+  if (!window.isSecureContext) warn.textContent = 'This page is not in a secure context (it is not HTTPS), and a phone only gives sensors to those: it will not work. See docs/phone_gyro.md.';
+  let last = 0, sent = 0, fails = 0;
+  function onOrient(e) {
+    const now = performance.now(); if (now - last < 50 || e.alpha === null) return; last = now;
+    post({ alpha: e.alpha, beta: e.beta, gamma: e.gamma }).then((ok) => { if (ok) { sent++; fails = 0; } else fails++; });
+    out.textContent = `alpha ${e.alpha.toFixed(0)}  beta ${e.beta.toFixed(0)}  gamma ${e.gamma.toFixed(0)}\nsent ${sent}${fails ? '  ·  cannot reach the mind (' + fails + ')' : ''}`;
+  }
+  document.getElementById('go').onclick = async () => {
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') { warn.textContent = 'The phone refused the sensors.'; return; } }
+      addEventListener('deviceorientation', onOrient); out.textContent = 'turn the phone...'; document.getElementById('go').textContent = 'RUNNING';
+    } catch (e) { warn.textContent = 'No sensors: ' + e.message; }
+  };
+  document.getElementById('re').onclick = () => post({ recentre: true });
+</script>
+</body>
+</html>

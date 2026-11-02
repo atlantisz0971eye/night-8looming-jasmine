@@ -5,6 +5,10 @@ import { localTurn } from './fallback.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const REFILL_AT = 2; // ask for more when this few sentences are left
+// Nothing may hold her up for ever: a request that does not answer is given up, a sentence the voice does not finish is cut off, a request is never made more often than every 0.7 s, and an error in one turn of the loop does not end it.
+const MODEL_TIMEOUT_MS = 25000, MIN_REFILL_GAP_MS = 700;
+const speechBudget = (text) => 8000 + String(text).length * 170;   // longer than this to say one sentence and it is not being said
+const timeoutSignal = (ms) => { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) return AbortSignal.timeout(ms); const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 
 // Split speech into sentences, folding very short ones ("Mm.") into the next so they do not become tiny requests.
 export function splitSentences(text) {
@@ -37,6 +41,17 @@ export class Engine {
     this.running = false;
     this.token = 0;
     this.useModel = false;
+    this.modelTimeoutMs = MODEL_TIMEOUT_MS; // these three may be changed (the tests do)
+    this.speechBudget = speechBudget;
+    this.minRefillGapMs = MIN_REFILL_GAP_MS;
+    this.lastRefill = 0;
+    this.lastSentenceAt = 0;
+    this.stuck = 0; // how many sentences the voice did not finish
+  }
+
+  // what is going on, for looking at from the console when she is silent (ants.diag() in the page)
+  status() {
+    return { running: this.running, queue: this.queue.length, inflight: Boolean(this.inflight), epoch: this.epoch, useModel: this.useModel, stuck: this.stuck, secondsSinceASentence: this.lastSentenceAt ? Math.round((Date.now() - this.lastSentenceAt) / 1000) : null };
   }
 
   // Ask the server's model for the next stretch. Resolves to { say, go_to, thread } or null.
@@ -46,6 +61,7 @@ export class Engine {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
         body: JSON.stringify({ context }),
+        signal: timeoutSignal(this.modelTimeoutMs),
       });
       if (r.ok) {
         const data = await r.json();
@@ -54,21 +70,24 @@ export class Engine {
       }
       this.hooks.log(`narrate ${r.status}, using offline lines`);
     } catch (e) {
-      this.hooks.log(`narrate failed: ${e.message}, using offline lines`);
+      this.hooks.log(`narrate ${e && e.name === 'TimeoutError' || e && e.name === 'AbortError' ? 'did not answer in time' : 'failed: ' + e.message}, using offline lines`);
     }
     return null;
   }
 
   refill() {
-    if (this.inflight) return;
+    if (this.inflight || Date.now() - this.lastRefill < this.minRefillGapMs) return;
+    this.lastRefill = Date.now();
     const epoch = this.epoch;
     const ctx = this.hooks.getContext();
     ctx.recent = [...this.recent.slice(-8), ...this.queue.map((q) => q.text)].slice(-10);
     ctx.thread = this.thread;
     this.inflight = (async () => {
-      let turn = this.useModel ? await this.callModel(ctx) : null;
+      let turn = null;
+      try { turn = this.useModel ? await this.callModel(ctx) : null; } catch (e) { this.hooks.log(`narrate failed: ${e.message}`); }
+      if (turn && !splitSentences(turn.say).length) { this.hooks.log('the model said nothing: offline lines'); turn = null; }
       const source = turn ? 'model' : 'offline';
-      if (!turn) turn = localTurn(ctx);
+      if (!turn) { try { turn = localTurn(ctx); } catch (e) { this.hooks.log(`offline lines failed: ${e.message}`); turn = { say: 'Mm. I am still here.', go_to: 'keep', thread: this.thread }; } }
       if (epoch !== this.epoch) return; // things changed while we waited: this answer is about a situation that is gone
       this.thread = turn.thread || this.thread;
       splitSentences(turn.say).forEach((text, i) =>
@@ -83,8 +102,14 @@ export class Engine {
   // spoken right now is allowed to finish.
   interrupt(reason) {
     this.epoch++;
-    this.queue.length = 0;
+    this.drop();
     this.hooks.log(`interrupt: ${reason}`);
+  }
+
+  // what is queued is let go, and so is the audio fetched for it (a clip that is never played still holds its memory until it is released)
+  drop() {
+    for (const item of this.queue) if (item.audio && this.voice.release) this.voice.release(item.audio);
+    this.queue.length = 0;
   }
 
   prepareAudio() {
@@ -101,21 +126,35 @@ export class Engine {
     this.running = true;
     const token = ++this.token;
     while (this.running && token === this.token) {
-      if (this.queue.length <= REFILL_AT) this.refill();
-      if (!this.queue.length) {
-        if (this.inflight) await this.inflight;
-        else await sleep(200);
-        continue;
+      try {
+        if (this.queue.length <= REFILL_AT) this.refill();
+        if (!this.queue.length) {
+          if (this.inflight) await this.inflight;
+          else await sleep(200);
+          continue;
+        }
+        this.prepareAudio();
+        const item = this.queue.shift();
+        if (item.go) this.hooks.applyGo(item.go.go_to, item.go.candidates, item.source);
+        this.hooks.onSentence(item.text, { source: item.source });
+        this.lastSentenceAt = Date.now();
+        this.recent.push(item.text);
+        if (this.recent.length > 30) this.recent.shift();
+        // the watchdog: a sentence that the voice has not finished in good time is cut off, and she goes on
+        const said = this.voice.say(item.text, item.audio);
+        said.catch(() => {});
+        const outcome = await Promise.race([said.then(() => 'done'), sleep(this.speechBudget(item.text)).then(() => 'stuck')]);
+        if (token !== this.token) return;
+        if (outcome === 'stuck') {
+          this.stuck++;
+          this.hooks.log('the voice did not finish a sentence in time: cut it off and went on');
+          this.voice.stop();
+        }
+        await sleep(/[.!?…]["')\]]*$/.test(item.text) ? 280 : 160);
+      } catch (e) {
+        this.hooks.log(`talking loop: ${e && e.message}: went on`);
+        await sleep(500);
       }
-      this.prepareAudio();
-      const item = this.queue.shift();
-      if (item.go) this.hooks.applyGo(item.go.go_to, item.go.candidates, item.source);
-      this.hooks.onSentence(item.text, { source: item.source });
-      this.recent.push(item.text);
-      if (this.recent.length > 30) this.recent.shift();
-      await this.voice.say(item.text, item.audio);
-      if (token !== this.token) return;
-      await sleep(/[.!?…]["')\]]*$/.test(item.text) ? 280 : 160);
     }
   }
 
@@ -127,7 +166,7 @@ export class Engine {
 
   reset() {
     this.epoch++;
-    this.queue.length = 0;
+    this.drop();
     this.recent = [];
     this.thread = '';
   }

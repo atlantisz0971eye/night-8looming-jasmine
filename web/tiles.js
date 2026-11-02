@@ -7,7 +7,7 @@ const TILEJSON = 'https://tiles.openfreemap.org/planet';
 const VT_URL = 'https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0.4/+esm';
 const PBF_URL = 'https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm';
 const Z = 14;
-const MAX_TILES = 24;
+const MAX_TILES = 64;
 
 let setup = null; // { VectorTile, Pbf, template }
 const tiles = new Map(); // "x/y" -> Promise<pois[]>

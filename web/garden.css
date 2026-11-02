@@ -1,52 +1,175 @@
-/* The Quiet Garden: a dot-matrix screen with the numbers beside it. */
-body.garden { overflow: hidden; background: #020403; }
-#dots { position: fixed; top: 0; left: 0; width: 100vw; height: calc(100vh - var(--barh, 70px) - var(--mh, 0px)); display: block; }
-.gtop { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 16px; right: 16px; z-index: 3; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; pointer-events: none; }
-.gtop > * { pointer-events: auto; }
-.gtop h1 { margin: 0; font: 400 clamp(1.2rem, 4vw, 1.8rem)/1 var(--display); letter-spacing: 0.12em; color: var(--neon); text-shadow: 0 0 8px rgba(61,255,143,.7); }
-.gtop p { margin: 0; font-size: 0.75rem; color: var(--smoke); max-width: 36rem; }
-.gtop b { color: var(--red); }
-.gpanel { position: fixed; z-index: 3; left: 16px; top: 74px; width: min(340px, 46vw); overflow-x: hidden; background: rgba(5,6,6,.78); border: 2px solid #1b6b45; padding: 8px 10px; font-size: 0.74rem; max-height: calc(100vh - var(--barh, 70px) - var(--mh, 0px) - 90px); overflow: auto; }
-.gpanel h2 { margin: 10px 0 2px; font: 400 0.9rem/1 var(--display); letter-spacing: 0.14em; color: var(--red); }
-.gline { margin: 2px 0; }
-.gline.strong { color: var(--cream); font-size: 0.9rem; }
-.gline.dim { color: var(--smoke); }
-.gline.ask { color: var(--red); min-height: 1.2em; }
-.bars { margin: 0; font: inherit; color: var(--neon); line-height: 1.35; white-space: pre; }
-.gbtns { display: flex; gap: 8px; margin: 6px 0; }
-.gmap { position: fixed; z-index: 3; right: 16px; top: 74px; width: min(300px, 44vw); height: min(200px, 28vh); border: 2px solid #1b6b45; background: #050606; }
-.gdream { position: fixed; z-index: 3; left: 16px; right: 16px; bottom: calc(var(--barh, 70px) + var(--mh, 0px) + 10px); margin: 0; text-align: center; color: var(--cream); font-size: 0.9rem; text-shadow: 0 0 6px #000; min-height: 1.4em; }
-.gbar { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: center; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: rgba(5,6,6,.88); border-top: 3px solid var(--red); font-size: 0.72rem; }
-.gbar button { min-height: 34px; padding: 4px 12px; font-size: 0.8rem; }
-.gbar select { background: #0c1210; color: var(--cream); border: 2px solid #1b6b45; font: inherit; padding: 3px; }
-@media (max-width: 640px) { .gpanel { top: 112px; width: 48vw; max-height: 44vh; } .gmap { top: 112px; width: 46vw; height: 22vh; } }
+/* The Quiet Garden page: a STAGE and a TERMINAL.
+   One palette, one weight of line: ink black, a green rule, cream text, neon green for Yasmine and what is alive, a cold blue for Jasmine, red only for what hurts, what listens and what is chosen.
+   The stage (#stage: the dots and her body, the map card, Jasmine's last words) is all that is seen with the terminal pulled in. The terminal is a drawer from the bottom edge: every word, number and dial.
+   Type: nothing under 12px; touch targets 44px on a phone. */
+:root { --th: 0px; --mapres: 0px; --inset: calc(var(--th) + var(--mapres)); }   /* set on the root by the page: the height of the terminal, and what the map takes from the stage */
+body.garden { overflow: hidden; background: #020403; --rule: #1b6b45; --ink: rgba(4, 8, 6, .96); --jas: #7fd8ff; }
+a { color: var(--neon); }
 
-.gmatrix { position: fixed; z-index: 3; left: 0; right: 0; bottom: var(--barh, 70px); height: var(--mhpx, 38vh); background: #030605; border-top: 2px solid #1b6b45; display: flex; flex-direction: column; }
-body.nomatrix .gmatrix { display: none; }
-.mhead { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; padding: 3px 10px; font-size: 0.7rem; color: var(--smoke); }
-.mhead b { color: var(--red); font-family: var(--display); letter-spacing: 0.14em; font-weight: 400; font-size: 0.85rem; }
-.mhead select { background: #0c1210; color: var(--cream); border: 2px solid #1b6b45; font: inherit; padding: 1px; }
-#mcanvas { flex: 1; width: 100%; min-height: 0; cursor: crosshair; display: block; }
-.mdetail { margin: 0; padding: 2px 10px 4px; font-size: 0.72rem; color: var(--cream); min-height: 1.3em; }
-
-.told { font-size: 0.68rem; color: var(--cream); line-height: 1.3; max-height: 22vh; overflow: auto; }
-.told p { margin: 0 0 5px; color: var(--smoke); }
-.told b { color: var(--neon); font-weight: 400; }
-#dots { cursor: grab; touch-action: none; }
+/* ---- the stage: the dots and the body fill the screen; with the drawer out (or a wide map), the whole stage is moved up, by half of what is covered, so that her body sits in the middle of the space that is left */
+.stage { position: fixed; inset: 0; z-index: 1; transform: translateY(calc(var(--inset) / -2)); transition: transform .28s ease; pointer-events: none; }
+body.dragging .stage, body.dragging .term, body.dragging .mapcard { transition: none; }
+#dots { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; pointer-events: auto; }
 #dots.drag { cursor: grabbing; }
+.body3d { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+body.body-on #dots { opacity: 0; }
+/* the body's own buttons are in the terminal now (SYSTEM); what stays on the stage is the camera's notice, at the top left, which must be seen whenever the camera is on */
+body.garden .body3d .yb-bar { display: none; }
+body.garden .body3d .yb-cam { position: fixed; left: 14px; top: calc(max(8px, env(safe-area-inset-top)) + 48px); right: auto; bottom: auto; text-align: left; width: min(86vw, 340px); font-size: 0.75rem; transform: translateY(calc(var(--inset) / 2)); transition: transform .28s ease; }
+body.garden .body3d .yb-legend { top: 80px; max-width: min(86vw, 340px); font-size: 0.75rem; pointer-events: auto; max-height: 60vh; overflow: auto; }
 
-.bars { white-space: pre-wrap; word-break: break-word; font-size: 0.7rem; }
-.tiny { min-height: 0; padding: 1px 8px; font-size: 0.65rem; vertical-align: middle; margin-left: 6px; }
-.face { width: 100%; max-width: 260px; aspect-ratio: 32 / 22; display: block; margin: 2px 0 6px; background: #020403; border: 2px solid #1b6b45; }
-.face[hidden], #g-mood[hidden] { display: none; }
-.esp { font-size: 0.68rem; color: var(--smoke); line-height: 1.35; }
-.esp b { color: var(--neon); font-weight: 400; }
-.esp .row { display: flex; gap: 4px; align-items: center; }
-.esp .meter { display: inline-block; height: 5px; background: #1b6b45; margin-right: 3px; vertical-align: middle; }
-#l-input[hidden] { display: none; }
+/* ---- words on the stage: Jasmine's last words, and under them what she dreamt, at the top (never over her body, and never under the drawer) */
+.caps { position: fixed; z-index: 4; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 4px); transform: translateX(-50%); width: min(80vw, 640px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.jsay { margin: 0; text-align: center; font: 0.95rem/1.5 var(--mono); color: var(--cream); text-shadow: 0 0 6px #000, 0 0 14px #000; opacity: 0; max-height: 0; overflow: hidden; transition: opacity .6s; }
+.jsay.on { opacity: 1; max-height: 9em; }
+.jsay::before { content: '◇ '; color: var(--jas); }
+.gdream { margin: 0; text-align: center; color: var(--smoke); font-size: 0.8rem; line-height: 1.45; text-shadow: 0 0 6px #000, 0 0 2px #000; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.gdream:empty { display: none; }
+/* with the terminal pulled in, no words are left on the stage but the ones that are being said (what she said, and what was said to her): the dream is in MIND, the camera's notice shows for a moment when the camera starts */
+body:not(.term-open) .gdream { display: none; }
+body:not(.term-open):not(.cam-notice) .body3d .yb-cam, body:not(.term-open) .body3d .yb-legend { display: none; }
 
-.glegend { position: fixed; z-index: 3; right: 16px; top: calc(74px + min(200px, 28vh) + 8px); width: min(300px, 44vw); background: rgba(5,6,6,.88); border: 2px solid #1b6b45; padding: 6px 8px; font-size: 0.66rem; line-height: 1.3; color: var(--cream); max-height: 34vh; overflow: auto; }
-.glegend[hidden] { display: none; }
-.glegend b { color: var(--red); font-family: var(--display); letter-spacing: 0.1em; font-weight: 400; }
-.glegend p { margin: 4px 0; }
+/* ---- the red ring, top left: the one thing always shown (it opens the terminal). Solid and pulsing while the camera is on; the microphone says MIC OPEN beside it */
+body.garden .reddot { all: unset; position: fixed; z-index: 7; top: max(8px, env(safe-area-inset-top)); left: 8px; width: 44px; height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+body.garden .reddot::after { content: ''; position: absolute; inset: 13px; border-radius: 50%; border: 2px solid #c4121e; transition: background .3s, box-shadow .3s; }
+body.garden .reddot.cam-on::after { background: #e0121f; animation: dotpulse 2.4s ease-in-out infinite; }
+body.garden.term-open .reddot::after { box-shadow: 0 0 0 5px rgba(224, 18, 31, .22); }
+body.kiosk:not(.cam-live) .reddot { opacity: .35; }
+@keyframes dotpulse { 50% { opacity: 0.45; } }
+body.garden .jlive { all: unset; position: fixed; z-index: 7; top: max(18px, calc(env(safe-area-inset-top) + 10px)); left: 58px; font: 0.75rem var(--mono); letter-spacing: 0.22em; color: #e0121f; cursor: pointer; text-shadow: 0 0 6px #000; animation: dotpulse 2.4s ease-in-out infinite; }
+body.garden .jlive[hidden] { display: none; }
+body.garden .jlive::before { content: '● '; }
+
+/* ---- the one button of the exhibition, for a visitor or a phone: it asks for the camera and the gyroscope (a phone wants a tap for the second) */
+.enter { position: fixed; z-index: 5; left: 50%; bottom: calc(var(--inset) + 44px); transform: translateX(-50%); width: min(92vw, 430px); text-align: center; transition: bottom .28s ease; }
+.enter[hidden], body.term-open .enter { display: none; }
+.enter button { font: 0.8rem var(--mono); letter-spacing: 0.3em; color: #020403; background: var(--neon); border: 0; border-radius: 0; box-shadow: none; text-shadow: none; transform: none; padding: 14px 34px; min-height: 48px; }
+.enter p { margin: 10px 0 0; font-size: 0.75rem; line-height: 1.4; color: var(--smoke); text-shadow: 0 0 4px #000; }
+
+/* ---- the map: a card that is pulled out and in. Drag its top edge, or use the two arrows: tab, card, wide */
+.mapcard { position: fixed; z-index: 4; left: 12px; bottom: calc(var(--th) + 12px); display: flex; flex-direction: column; background: #050606; border: 1px solid var(--rule); transition: bottom .28s ease, width .28s ease, height .28s ease; --mw: min(320px, 40vw); --mh: min(200px, 26vh); }
+.mapcard[data-state="card"] { width: var(--mw); height: var(--mh); }
+.mapcard[data-state="wide"] { width: calc(100vw - 24px); height: min(36vh, 320px); }
+.mapcard[data-state="tab"] { width: 112px; height: 30px; }
+.mapcard[data-state="tab"] .gmap { display: none; }
+.maphead { flex: none; height: 32px; display: flex; align-items: center; gap: 4px; padding: 0 4px; cursor: pointer; touch-action: none; border-bottom: 1px solid #12301f; color: var(--smoke); user-select: none; }
+.mapcard[data-state="tab"] .maphead { border-bottom: 0; cursor: pointer; }
+.maphead .msp { flex: 1; align-self: stretch; }
+.mapbody { flex: 1; min-height: 0; display: flex; }
+.mapcard[data-state="tab"] .mapbody { display: none; }
+.gmap { position: relative; flex: 1; min-height: 0; min-width: 0; width: auto; background: #050606; opacity: 0.95; }
+.faceview { display: none; flex: 0 0 40%; min-width: 0; background: #020403; border-left: 1px solid #12301f; }
+.mapcard[data-state="wide"] .faceview { display: block; }
+.mapcard[data-state="card"][data-view="face"] .faceview { display: block; flex: 1; border-left: 0; }
+.mapcard[data-state="card"][data-view="face"] .gmap { display: none; }
+.faceview .face { width: 100%; height: 100%; max-width: none; margin: 0; aspect-ratio: auto; border: 0; object-fit: contain; display: block; }
+body.garden .mbtn { all: unset; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; color: var(--smoke); font-size: 0.8rem; flex: none; }
+body.garden .mbtn:hover { color: var(--neon); }
+/* on a touch screen a 30 px button is hard to hit: the area that takes the touch is 44 px tall (and a little wider), the button drawn the same */
+@media (pointer: coarse) { body.garden .mbtn { position: relative; } body.garden .mbtn::after { content: ''; position: absolute; inset: -7px -4px; } }
+body.garden .mlock[aria-pressed="true"] { color: var(--neon); }
+.mlock .open { display: block; } .mlock .shut { display: none; }
+.mlock[aria-pressed="true"] .open { display: none; } .mlock[aria-pressed="true"] .shut { display: block; }
+.mapcard .maplibregl-ctrl-bottom-right { bottom: 0 !important; }
+@media (max-width: 760px) { .mapcard { left: 8px; --mw: 42vw; --mh: 18vh; } .mapcard[data-state="wide"] { width: calc(100vw - 16px); height: 34vh; } }
+
+/* ---- the terminal: a drawer from the bottom edge. Its height is set by the page (closed, half, full), and drawn smoothly; the handle sits on its top edge and stays when it is closed */
+.term { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; height: var(--th); display: flex; flex-direction: column; background: var(--ink); border-top: 1px solid var(--rule); transition: height .28s ease; contain: layout; }
+.term[data-state="closed"] .ttabs, .term[data-state="closed"] .tpanes, .term[data-state="closed"] .tgrip { visibility: hidden; }
+.tgrip { flex: none; height: 22px; display: flex; align-items: center; justify-content: center; cursor: ns-resize; touch-action: none; }
+.tgrip .grip { width: 44px; height: 4px; background: var(--smoke); opacity: .55; border-radius: 2px; }
+.tgrip:hover .grip { background: var(--neon); opacity: 1; }
+.ttabs { flex: none; display: flex; overflow-x: auto; border-bottom: 1px solid #12301f; scrollbar-width: none; }
+.ttabs::-webkit-scrollbar { display: none; }
+.tpanes { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); scrollbar-width: thin; scrollbar-color: #1b6b45 #020403; }
+.tpane[hidden] { display: none; }
+.tpane.talk:not([hidden]), .tpane.run:not([hidden]) { display: flex; flex-direction: column; height: 100%; }
+
+/* one look for every control of the terminal */
+.term button, .term select, .term input[type=text], .term input[type=password] { font: 0.75rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cream); background: #08110d; border: 1px solid var(--rule); border-radius: 0; box-shadow: none; text-shadow: none; transform: none; min-height: 36px; padding: 0 12px; width: auto; }
+.term button:hover, .term select:hover, .term input:hover { border-color: var(--neon); }
+.term button:active:not(:disabled) { transform: none; box-shadow: none; }
+.term button:disabled { background: #08110d; color: #4c554f; border-color: #1a2a22; box-shadow: none; }
+.term button.on, .term #b-play, .term #jas-send { color: #020403; background: var(--neon); border-color: var(--neon); }
+.term #jas-talk { color: #020403; background: var(--jas); border-color: var(--jas); }
+.term #jas-talk.on { background: var(--neon); border-color: var(--neon); }
+.term button.alt { color: var(--neon); }
+.term button.tiny { min-height: 28px; padding: 0 8px; margin: 4px 0; font-size: 0.7rem; }
+.term input[type=text], .term input[type=password] { text-transform: none; letter-spacing: 0.02em; font-size: 0.85rem; }
+.term input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--neon); }
+.term label { font-size: 0.75rem; letter-spacing: 0.08em; color: var(--smoke); display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.term label.chk { justify-content: flex-start; }
+.sw { position: relative; width: 44px; height: 24px; flex: none; }
+.sw input { position: absolute; inset: 0; width: 100% !important; height: 100% !important; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.sw i { position: absolute; inset: 0; border: 1px solid var(--rule); background: #08110d; transition: background .2s; }
+.sw i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--smoke); transition: transform .2s, background .2s; }
+.sw input:checked + i { background: #123222; }
+.sw input:checked + i::after { transform: translateX(20px); background: var(--neon); }
+.term a { letter-spacing: 0.1em; font-size: 0.75rem; }
+.ttabs button { flex: 1 0 auto; min-height: 42px; padding: 0 18px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--smoke); letter-spacing: 0.16em; }
+.ttabs button:hover { border-color: transparent; color: var(--cream); }
+.ttabs button[aria-selected="true"] { color: var(--neon); border-bottom-color: var(--neon); background: none; }
+
+/* blocks in a tab: as many columns as there is room for */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 28px; align-items: start; }
+.blk h3 { margin: 0 0 8px; font: 400 0.75rem var(--mono); letter-spacing: 0.2em; color: var(--cream); padding-bottom: 4px; border-bottom: 1px solid #12301f; }
+.blk.wide { grid-column: 1 / -1; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.gline { margin: 3px 0; font-size: 0.8rem; line-height: 1.45; }
+.gline.strong { color: var(--cream); font-size: 1rem; }
+.gline.dim { color: var(--smoke); }
+.bars { margin: 0; max-height: none; overflow: visible; font: inherit; color: var(--neon); line-height: 1.4; white-space: pre-wrap; word-break: break-word; font-size: 0.78rem; }
+.face { width: 100%; max-width: 260px; aspect-ratio: 32 / 22; display: block; margin: 2px 0 6px; background: #020403; border: 1px solid var(--rule); }
+.face[hidden], #g-mood[hidden], #l-input[hidden] { display: none; }
+.told { font-size: 0.78rem; color: var(--cream); line-height: 1.4; max-height: 36vh; overflow: auto; }
+.told p { margin: 0 0 6px; color: var(--smoke); }
+.told b { color: var(--neon); font-weight: 400; }
+.esp, .sup { font-size: 0.78rem; color: var(--smoke); line-height: 1.4; }
+.esp b, .sup b { color: var(--neon); font-weight: 400; }
+.esp .meter { display: inline-block; height: 5px; background: var(--rule); margin-right: 3px; vertical-align: middle; }
+.sup .ch { color: var(--cream); }
+.sup .no { color: var(--red); }
+.sup p { margin: 3px 0; }
+.glegend { font-size: 0.78rem; line-height: 1.45; color: var(--cream); }
+.glegend p { margin: 5px 0; }
+.glegend b { color: var(--neon); font-weight: 400; }
 .lg.g { color: var(--neon); } .lg.r { color: var(--red); }
+
+/* RUN: the curve and the matrix fill what is left of the drawer */
+.mhead { flex: none; display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; padding: 0 0 8px; font-size: 0.75rem; color: var(--smoke); }
+.mhead select { min-height: 30px !important; }
+.tabs { display: inline-flex; }
+.tab { min-height: 30px !important; font-size: 0.7rem !important; }
+.tab.on { color: var(--cream) !important; background: #123222 !important; border-color: var(--rule) !important; }
+.mh { display: contents; }
+.mh[hidden], #mcanvas[hidden], #ccanvas[hidden] { display: none; }
+.chk { display: inline-flex; gap: 4px; align-items: center; margin-right: 6px; color: var(--cream); }
+#mcanvas, #ccanvas { flex: 1; width: 100%; min-height: 120px; cursor: crosshair; display: block; }
+.mdetail { flex: none; margin: 0; padding: 6px 0 0; font-size: 0.75rem; color: var(--cream); min-height: 1.4em; }
+
+/* TALK: Jasmine's side of it is a scrollback with a prompt line under it */
+.jnote { flex: 1; min-height: 64px; margin: 0 0 10px; padding: 0; max-height: none; overflow: auto; white-space: pre-wrap; font: 0.8rem/1.55 var(--mono); color: var(--smoke); }
+.jnote .dim { color: #6d776f; } .jnote .you { color: var(--cream); } .jnote .her { color: var(--jas); } .jnote .did { color: var(--neon); } .jnote .bad { color: #e0121f; }
+.jrow[hidden] { display: none; }
+.jrow { flex: none; display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+.jtype input { flex: 1; min-width: 0; min-height: 40px; }
+.jtype button { min-height: 40px; }
+.jopts { gap: 22px; flex-wrap: wrap; }
+.jopts label { margin: 0; gap: 10px; justify-content: flex-start; }
+.jfine { flex: none; margin: 4px 0 0; font-size: 0.72rem; line-height: 1.45; color: #6d776f; letter-spacing: 0.02em; }
+body.garden #jas-talk:disabled, body.garden #jas-send:disabled { opacity: .4; }
+
+/* a phone: the same drawer, bigger things to touch */
+@media (max-width: 760px) {
+  .term button, .term select, .term input[type=text], .term input[type=password] { min-height: 44px; }
+  .term button.tiny { min-height: 34px; }
+  .tab { min-height: 36px !important; }
+  .tgrip { height: 28px; }
+  .ttabs button { padding: 0 10px; flex: 1 1 0; letter-spacing: 0.08em; }
+  .tpanes { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .cols { grid-template-columns: 1fr; }
+  .mh > span:first-child { display: none; }
+  .caps { width: min(78vw, 640px); top: calc(max(14px, env(safe-area-inset-top)) + 40px); }
+  .jsay { font-size: 0.85rem; }
+  .gdream { font-size: 0.75rem; }
+}

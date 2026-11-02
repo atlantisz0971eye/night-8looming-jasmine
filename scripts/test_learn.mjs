@@ -1,6 +1,11 @@
 // Offline test of web/learn.js. Run: node scripts/test_learn.mjs
 import assert from 'assert';
-import { rng, hashVector, normText, Predictor, GNG, Knowledge, Dynamics, Mind } from '../web/learn.js';
+import { rng, hashVector, normText, dedupeKey, otherScript, Predictor, GNG, Knowledge, Dynamics, Mind as Adapting } from '../web/learn.js';
+// the five laws before adaptation (hedonic) are tested without it; the adaptation has its own checks at the end
+class NewMind extends Adapting { constructor(o = {}) { super({ ...o, params: { hedonic: 0, ...(o.params || {}) } }); } }
+// the checks up to the one on what hunger does are of the first mind (learning progress as feeling, no hunger effects on recall): the new laws are switched off for them
+const FIRST = { foodAffect: 0, entropyRecall: 0, buff: 0, frustration: 0, arousalMemory: 0 };
+class Mind extends NewMind { constructor(o = {}) { super({ ...o, params: { ...FIRST, ...(o.params || {}) } }); } }
 
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 const gauss = (r) => { let u = 0, v = 0; while (!u) u = r(); v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.28318 * v); };
@@ -11,6 +16,28 @@ assert(Math.abs(Math.sqrt(dot(v1, v1)) - 1) < 1e-9, 'unit length');
 assert(dot(v1, v2) > dot(v1, v3) + 0.2, 'similar texts are nearer: ' + dot(v1, v2).toFixed(2) + ' vs ' + dot(v1, v3).toFixed(2));
 assert.deepStrictEqual(Array.from(hashVector('same')), Array.from(hashVector('same')), 'deterministic');
 assert(hashVector('').every((x) => x === 0) && normText('  Café  Rocket! ') === 'cafe rocket');
+// the encoder is script-independent, and for Latin letters it is exactly what it was (every English number of the earlier runs stands)
+{
+  const fnv = (x) => { let h = 2166136261; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const oldHash = (text, dim = 32) => { const v = new Float64Array(dim), t = normText(text); if (!t) return v; for (const w of t.split(' ')) { if (w.length < 3) continue; v[fnv('w' + w) % dim] += 1; for (let i = 0; i + 3 <= w.length; i++) v[fnv('t' + w.slice(i, i + 3)) % dim] += 0.35; } let n = 0; for (let i = 0; i < dim; i++) n += v[i] * v[i]; n = Math.sqrt(n) || 1; for (let i = 0; i < dim; i++) v[i] /= n; return v; };
+  for (const t of ['A Grade II listed Victorian public house on Acton High Street', 'Café Rocket: crème brûlée, naïve façade, Zürich — Ångström', '', '  ', '12 34 5', 'Tokyo (東京) is the capital']) {
+    const o = oldHash(t.replace(/[^\u0000-\u024f\s\p{P}\p{N}\p{S}]/gu, ' ')), nw = hashVector(t.replace(/[^\u0000-\u024f\s\p{P}\p{N}\p{S}]/gu, ' '));
+    assert.deepStrictEqual(Array.from(nw), Array.from(o), 'Latin text is encoded as before: ' + t);
+  }
+  assert.deepStrictEqual(otherScript('A Grade II listed Victorian pub, Café, Zürich'), [], 'no other script in Latin text');
+  const norm = (v) => Math.abs(Array.from(v).reduce((s, x) => s + x * x, 0) - 1) < 1e-9;
+  const jp = hashVector('東京は日本の首都である。人口は約1400万人で、世界最大級の都市圏を形成している。'), jp2 = hashVector('東京は日本の首都であり、世界最大級の都市圏である。'), jp3 = hashVector('大阪は関西地方の中心都市で、食文化で知られている。');
+  const cos = (a, b) => Array.from(a).reduce((s, x, i) => s + x * b[i], 0);
+  assert(norm(jp) && norm(jp2), 'Japanese is encoded (it used to be all zeros)');
+  assert(cos(jp, jp2) > cos(jp, jp3), 'two sentences about the same city are nearer than one about another: ' + cos(jp, jp2).toFixed(2) + ' vs ' + cos(jp, jp3).toFixed(2));
+  for (const t of ['Москва — столица России и крупнейший город страны.', 'Η Αθήνα είναι η πρωτεύουσα της Ελλάδας και η μεγαλύτερη πόλη της.', 'القاهرة هي عاصمة مصر وأكبر مدنها.', '서울은 대한민국의 수도이자 최대 도시이다.', 'दिल्ली भारत की राजधानी है और एक बड़ा शहर है।', 'กรุงเทพมหานครเป็นเมืองหลวงของประเทศไทย', 'ירושלים היא עיר הבירה של ישראל']) assert(norm(hashVector(t)), 'encoded: ' + t);
+  { const ru = hashVector('Москва — столица России и крупнейший город страны.'), ru2 = hashVector('Москва является столицей России и крупнейшим городом страны.'), ru3 = hashVector('Санкт-Петербург основан Петром Первым на берегу Невы.'), en = hashVector('Moscow is the capital of Russia and the largest city of the country.');
+    assert(cos(ru, ru2) > cos(ru, ru3) && cos(ru, ru2) > cos(ru, en) + 0.2, 'within a script, a rewording is near; across scripts the same fact is no nearer than an unrelated one (no cross-lingual alignment): ' + [cos(ru, ru2), cos(ru, ru3), cos(ru, en)].map((x) => x.toFixed(2))); }
+  assert(Array.from(hashVector('Tokyo 東京 is the capital of Japan')).some((x) => x > 0) && !Array.from(hashVector('Tokyo is the capital of Japan')).every((x, i) => x === hashVector('Tokyo 東京 is the capital of Japan')[i]), 'a mixed text carries both');
+  assert(dedupeKey('東京は日本の首都である。') !== dedupeKey('大阪は関西地方の中心都市である。') && dedupeKey('東京は日本の首都である。') === dedupeKey('東京は日本の首都である。') && dedupeKey('Café Rocket!') === 'cafe rocket' && dedupeKey('東京は日本の首都である。').length >= 12, 'facts in another script are told apart (they used to all read as the same empty fact)');
+  const kn = new Knowledge(); kn.add('place', ['東京は日本の首都である。人口は約1400万人である。', '大阪は関西地方の中心都市で、食文化で知られている。'], 1, 'wikipedia');
+  assert(kn.items.length === 2, 'both Japanese facts are kept: ' + kn.items.length);
+}
 
 // ---- predictor learns a drifting signal
 const r = rng(3); const A = [[0.9, 0.1], [-0.1, 0.9]];
@@ -143,4 +170,110 @@ assert(dr.gng.count > dr.count + 100, 'the two clocks have drifted apart: ' + dr
 assert(dr.gng.nodes.every((n) => n.S >= 0 && n.S <= 1 && n.reinf >= 0 && Number.isFinite(n.S + n.reinf + n.heat)), 'strength, reinforcement and heat stay in range');
 const old = JSON.parse(JSON.stringify(dr.toJSON())); old.gng.nodes[0].S = 1e22; old.gng.nodes[1].reinf = -5000; old.gng.nodes[2].S = null;
 const fixed = Mind.fromJSON(old); assert(fixed.gng.nodes.every((n) => n.S >= 0 && n.S <= 1 && n.reinf >= 0), 'an old, corrupted save is brought back into range');
+
+// ---- what hunger does to her mind (the new laws; the first mind above is all three switched off)
+{
+  const mk = (e) => { const m = new NewMind({ seed: 21 }); m.energy = e; return m; };
+  const cell = (expect, got, e) => { const m = mk(e); return m.appraise(got ? 0.8 : 0, expect, m.hungerNow()); };
+  const yy = cell(1, 1, 0.1), yn = cell(1, 0, 0.1), ny = cell(0, 1, 0.1), nn = cell(0, 0, 0.1), nnFed = cell(0, 0, 0.9);
+  assert(ny.P > yy.P && yy.P > 0, 'delight at what she did not expect beats content at what she did: ' + ny.P + ' ' + yy.P);
+  assert(yn.P < nn.P && nn.P < 0 && yn.P < -0.5, 'expecting food and not getting it is the sharpest pain, worse than dull: ' + yn.P + ' ' + nn.P);
+  assert(nnFed.P === 0, 'fed and nothing happening is neutral, not sad: ' + nnFed.P);
+  assert(ny.A > yy.A && yn.A > nn.A && ny.A > nnFed.A, 'a surprise is arousal');
+  assert(ny.ecstasy > 0 && yy.ecstasy === 0 && cell(0, 1, 0.9).ecstasy === 0, 'only food she did not expect, while hungry, is ecstasy');
+  const b = mk(0.1); b.appraise(0.8, 0, b.hungerNow()); assert(b.aff.buff > 0.4, 'ecstasy leaves a buff: ' + b.aff.buff);
+  const buffed = b.aff.buff; for (let i = 0; i < 200; i++) b.appraise(0, 0, 0); assert(b.aff.buff < 0.01 && buffed > b.aff.buff, 'the buff fades');
+  // she judges food by what she was told to expect; without being told, by what she was given a moment ago
+  const g = mk(0.1); g.appraise(0.8, undefined, 0.8); assert(g.appraise(0.8, undefined, 0.8).P < 0.8 && g.lastGot === 1, 'with no word of what to expect she expects what she just got');
+  // the old feeling is still there to be read, and is the same as before when the new one is off
+  const a = new NewMind({ seed: 22 }), f = new Mind({ seed: 22 }); let oa, of;
+  for (let i = 0; i < 200; i++) { const x = sig(0.2 + 0.6 * ((i >> 5) % 2))(i); oa = a.perceive(x, { name: 'Q', facts: i % 9 === 0 ? [`Another fact ${i} with enough words in it to count`] : [] }, (i + 1) * 10); of = f.perceive(x, { name: 'Q', facts: i % 9 === 0 ? [`Another fact ${i} with enough words in it to count`] : [] }, (i + 1) * 10); }
+  assert(Number.isFinite(oa.P_old) && Number.isFinite(oa.mood_old.P) && of.P === of.P_old && of.mood.P === of.mood_old.P, 'the old appraisal is recorded, and is the feeling when the new one is off');
+  // energy: in the new mind learning progress no longer feeds her, only facts do
+  const e0 = new NewMind({ seed: 23 }); const before = e0.energy; const o1 = e0.perceive(sig(0.5)(0), { name: 'Z', facts: [] }, 10); assert(Math.abs(e0.energy - (before - e0.p.eBase)) < 1e-12, 'no facts, no progress income: ' + (e0.energy - before));
+  // recall: scattered when hungry, and she can still recall when empty
+  const train = (M) => { const m = new M({ seed: 5 }); stream(m, 150, (i) => sig(i % 2 ? 0.2 : 0.8)(i)); return m; };
+  const spread = (e) => { const m = train(NewMind), ids = new Set(); for (let i = 0; i < 80; i++) { m.energy = e; const r = m.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 1, random: rng(i + 7) }); for (const it of r.items) ids.add(it.id); } return ids.size; };
+  assert(spread(0.05) > spread(0.9), 'hungry recall wanders over more of what she knows: ' + spread(0.05) + ' vs ' + spread(0.9));
+  const em = train(NewMind); em.energy = 0; assert(em.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 2, random: rng(3) }).tired === false, 'empty, she still recalls');
+  const em0 = train(Mind); em0.energy = 0; assert(em0.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 2, random: rng(3) }).tired === true, 'in the first mind she did not');
+  // the cost of recalling falls as she gets hungrier, so the last flash cannot be what finishes her off
+  const cost = (e, M) => { const m = train(M); m.energy = e; const before = m.energy; m.recall([...sig(0.8)(0), ...new Array(32).fill(0)], { k: 2, random: rng(9) }); return before - m.energy; };
+  assert(cost(0.9, NewMind) > 0.019 && cost(0.3, NewMind) < cost(0.9, NewMind) * 0.6 && cost(0.0, NewMind) === 0, 'recalling costs less the hungrier she is: ' + [0.9, 0.3, 0].map((e) => cost(e, NewMind).toFixed(4)));
+  assert(Math.abs(cost(0.3, Mind) - 0.02) < 1e-9, 'and the full price in the first mind');
+  // forgetting: faster when hungry
+  const wear = (e, M) => { const m = train(M); for (let i = 0; i < 400; i++) { m.energy = e; m.forget(); } return m.gng.nodes.reduce((s, n) => s + n.S, 0); };
+  assert(wear(0, NewMind) < wear(0.9, NewMind) - 0.5, 'memories wear faster when hungry: ' + wear(0, NewMind).toFixed(2) + ' vs ' + wear(0.9, NewMind).toFixed(2));
+  assert(Math.abs(wear(0, Mind) - wear(0.9, Mind)) < 1e-9, 'and not at all in the first mind');
+  // save and load keep the feelings about food
+  const sv = new NewMind({ seed: 24 }); sv.energy = 0.1; sv.appraise(0.8, 0, sv.hungerNow()); const rl = NewMind.fromJSON(JSON.parse(JSON.stringify(sv.toJSON())));
+  assert(rl.aff.buff === sv.aff.buff && rl.aff.acc === sv.aff.acc && rl.lastGot === 1, 'the buff and how well she predicts food survive a save');
+}
+
+// ---- searching hurts more the longer it goes (frustration), the strongly felt is kept longer, and the training signal is a difference of potentials
+{
+  const mk = (e = 0.1) => { const m = new NewMind({ seed: 31 }); m.energy = e; return m; };
+  const m = mk(); const first = m.appraise(0, 0, m.hungerNow()); let last;
+  for (let i = 0; i < 200; i++) last = m.appraise(0, 0, m.hungerNow());
+  assert(m.aff.frus > 0.4 && m.aff.frus <= 1 && last.P < first.P - 0.2 && last.A > first.A && last.D < first.D, 'a long search builds frustration, which hurts more, wakes her, and takes away her sense of control: frus ' + m.aff.frus.toFixed(2) + ' P ' + first.P + ' -> ' + last.P);
+  assert(last.mood.P < -0.1, 'and the mood sinks with it: ' + last.mood.P);
+  const dis = mk(); const d0 = dis.aff.frus; dis.appraise(0, 1, dis.hungerNow()); assert(dis.aff.frus - d0 >= dis.p.fJump, 'expecting food and finding none adds a jump of frustration');
+  const fed = mk(); fed.aff.frus = 0.8; const eased = fed.appraise(0.8, 0, fed.hungerNow()); const fresh = mk().appraise(0.8, 0, 0.83);
+  assert(fed.aff.frus < 0.8 * 0.81 && eased.ecstasy > fresh.ecstasy + 0.2, 'food eases it, and the more there was, the greater the joy: ' + eased.ecstasy.toFixed(2) + ' vs ' + fresh.ecstasy.toFixed(2));
+  const off = new NewMind({ seed: 31, params: { frustration: 0 } }); off.energy = 0.1; for (let i = 0; i < 200; i++) off.appraise(0, 0, off.hungerNow()); assert.strictEqual(off.aff.frus, 0, 'frustration is switched off by 0');
+  // the training signal: over any stretch it adds up to rewardScale x (the change in need), so being hungry earns nothing
+  const rm = new NewMind({ seed: 32 }); const rr = rng(5); let sum = 0, p0 = rm.aff.phi, n = 0;
+  for (let i = 0; i < 600; i++) { const o = rm.perceive(sig(0.4)(i), { name: 'R', facts: (i % 90 < 6 && rr() < 0.9) ? [`Reward fact ${i} written with enough words to be counted as one`] : [] }, (i + 1) * 10, { expect: i % 90 === 0 ? 1 : 0 }); sum += o.reward; n++; }
+  const want = rm.p.rewardScale * (rm.aff.phi - p0);
+  assert(Math.abs(sum - want) < n * 1e-4 + 1e-6 && Number.isFinite(sum), 'rewards telescope: sum ' + sum.toFixed(3) + ' vs ' + want.toFixed(3));
+  assert(rm.aff.phi <= 0 && rm.aff.phi >= -2 && Math.abs(rm.aff.phi + rm.hungerNow() + rm.aff.frus) < 1e-9, 'the potential is minus (hunger + frustration)');
+  // arousal makes memories last
+  const train = (M) => { const mm = new M({ seed: 5 }); stream(mm, 150, (i) => sig(i % 2 ? 0.2 : 0.8)(i)); return mm; };
+  const wear = (tag, M) => { const mm = train(M); for (const nd of mm.gng.nodes) nd.tag = tag; for (let i = 0; i < 400; i++) { mm.energy = 0.9; mm.forget(); } return mm.gng.nodes.reduce((t, nd) => t + nd.S, 0); };
+  assert(wear(1, NewMind) > wear(0, NewMind) + 0.5, 'what was felt strongly is forgotten more slowly: ' + wear(1, NewMind).toFixed(2) + ' vs ' + wear(0, NewMind).toFixed(2));
+  assert(Math.abs(wear(1, Mind) - wear(0, Mind)) < 1e-9, 'and not in the first mind');
+  // save, load, and the health check
+  const sv = mk(); for (let i = 0; i < 50; i++) sv.appraise(0, 0, sv.hungerNow()); const rl = NewMind.fromJSON(JSON.parse(JSON.stringify(sv.toJSON())));
+  assert(Math.abs(rl.aff.frus - sv.aff.frus) < 1e-12 && Math.abs(rl.aff.phi - sv.aff.phi) < 1e-12, 'frustration and the potential survive a save');
+  const { checkMind } = await import('../web/health.js'); sv.aff.frus = 5; sv.aff.phi = NaN;
+  assert(checkMind(sv).fixed >= 2 && sv.aff.frus === 1 && Number.isFinite(sv.aff.phi), 'the health check repairs them');
+}
+
+// ---- the light of the room (a chosen law, off by default)
+{
+  const mk = (amb) => { const m = new NewMind({ seed: 41, params: { ambient: amb } }); m.energy = 0.5; return m; };
+  const bright = mk(1).appraise(0, 0, 0.2, 3), dark = mk(1).appraise(0, 0, 0.2, -3), none = mk(1).appraise(0, 0, 0.2, 0);
+  assert(bright.P > dark.P + 0.3 && Math.abs(bright.P - none.P - 0.25) < 1e-3, 'a room brighter than usual lifts the pleasure, a darker one lowers it, by at most ambientGain: ' + bright.P + ' ' + dark.P);
+  assert(mk(0).appraise(0, 0, 0.2, 3).P === mk(0).appraise(0, 0, 0.2, -3).P, 'and with the law off the light does nothing');
+  assert(Number.isFinite(mk(1).appraise(0, 0, 0.2, NaN).P) && Number.isFinite(mk(1).appraise(0, 0, 0.2).P), 'not a number, or no word of the light, is nothing');
+}
+// ---- adaptation: the pleasure of the moment against the level she has grown used to (hedonic)
+{
+  const mk = (par = {}) => { const m = new Adapting({ seed: 51, params: { hedonic: 1, ...par } }); m.energy = 0.1; return m; };
+  const off = mk({ hedonic: 0 }), on = mk();
+  let lo = 0, ln = 0; for (let i = 0; i < 1500; i++) { lo = off.appraise(0, 0, off.hungerNow()); ln = on.appraise(0, 0, on.hungerNow()); }
+  assert(lo.P_raw === lo.P && ln.P_raw === lo.P_raw, 'with the law off the felt pleasure is the raw one: ' + lo.P);
+  assert(ln.P > lo.P + 0.3 && ln.P < 0, 'a famine of an hour and more is felt less and less, though not forgotten: raw ' + lo.P + ' felt ' + ln.P);
+  assert(on.aff.base < -0.5, 'the level she is used to follows it down: ' + on.aff.base);
+  // after the famine, food she did not expect is a greater joy than it is to one who was never starved
+  const fed = new Adapting({ seed: 52, params: { hedonic: 1 } }); fed.energy = 0.1; const fresh = new Adapting({ seed: 52, params: { hedonic: 1 } }); fresh.energy = 0.1;
+  for (let i = 0; i < 1500; i++) fed.appraise(0, 0, fed.hungerNow());
+  const jf = fed.appraise(0.8, 0, fed.hungerNow()), jn = fresh.appraise(0.8, 0, fresh.hungerNow());
+  assert(jf.P >= jn.P, 'the same meal after a famine is felt at least as high: ' + jf.P + ' vs ' + jn.P);
+  // and a long plenty makes a missed meal a loss that stands out
+  const plenty = mk(); plenty.energy = 0.9; for (let i = 0; i < 1500; i++) plenty.appraise(0.8, 1, 0);
+  const miss = plenty.appraise(0, 1, 0), miss0 = mk(); miss0.energy = 0.9; const m0 = miss0.appraise(0, 1, 0);
+  assert(miss.P < m0.P - 0.1, 'after a long plenty a missed meal hurts more: ' + miss.P + ' vs ' + m0.P);
+  // it survives a save
+  const rl = Adapting.fromJSON(JSON.parse(JSON.stringify(on.toJSON()))); assert(Math.abs(rl.aff.base - on.aff.base) < 1e-9, 'the level she is used to survives a save');
+  assert(Number.isFinite(on.appraise(0, 0, 1).P), 'and it stays a number');
+}
+// ---- curiosity: learning itself pleases, a plateau bores
+{
+  const mk = (par) => { const m = new Adapting({ seed: 53, params: { hedonic: 0, curiosity: 1, ...par } }); m.energy = 0.9; return m; };
+  const on = mk({}), off = mk({ curiosity: 0 });
+  const up = on.appraise(0, 0, 0, 0, 0.8).P - off.appraise(0, 0, 0, 0, 0.8).P, dn = mk({}).appraise(0, 0, 0, 0, -0.8).P - mk({ curiosity: 0 }).appraise(0, 0, 0, 0, -0.8).P;
+  assert(Math.abs(up - 0.4) < 2e-3 && Math.abs(dn + 0.4) < 2e-3, 'fast learning lifts what she feels by curGain x the progress, going backwards lowers it: ' + up + ' ' + dn);
+  assert(mk({}).appraise(0, 0, 0).P === mk({ curiosity: 0 }).appraise(0, 0, 0).P && Number.isFinite(mk({}).appraise(0, 0, 0, 0, NaN).P), 'with no word of progress it does nothing, and not a number is nothing');
+}
 console.log('learn: all checks passed');

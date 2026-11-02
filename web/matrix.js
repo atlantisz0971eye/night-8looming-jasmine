@@ -117,7 +117,7 @@ export function drawMatrix(ctx, W, H, rows, { window = 120, mode = 'z', pinned =
       lastPlace = r.place;
     }
   });
-  const EV = { forgot: ['#8a0d16', '✕'], told: ['#efe6d2', '▲'], concept: ['#3dff8f', '●'], dream: ['#efe6d2', '◆'], ask: ['#e0121f', '▲'], answered: ['#3dff8f', '●'], denied: ['#8a0d16', '✕'] };
+  const EV = { forgot: ['#8a0d16', '✕'], told: ['#efe6d2', '▲'], concept: ['#3dff8f', '●'], dream: ['#efe6d2', '◆'], ask: ['#e0121f', '▲'], answered: ['#3dff8f', '●'], denied: ['#8a0d16', '✕'], scout: ['#e0121f', '▶'], tuned: ['#efe6d2', '■'], health: ['#ffd23d', '!'] };
   for (const e of events) {
     const ci = cols.findIndex((c) => rows[c.from] && e.id >= rows[c.from].id && e.id <= rows[Math.min(rows.length, c.to) - 1].id);
     if (ci < 0 || !EV[e.type]) continue;
@@ -128,7 +128,7 @@ export function drawMatrix(ctx, W, H, rows, { window = 120, mode = 'z', pinned =
   let lastT = -999;
   cols.forEach((c, ci) => {
     const x = labelW + ci * cw;
-    if (x - lastT > 90) { const r = rows[c.from]; ctx.fillText(clockOf(r.t), x, H - 3); lastT = x; }
+    if (x - lastT > 90) { const r = rows[c.from]; ctx.fillText(rowClock(r), x, H - 3); lastT = x; }
   });
   // hover and pinned windows
   const mark = (id, color) => {
@@ -141,6 +141,12 @@ export function drawMatrix(ctx, W, H, rows, { window = 120, mode = 'z', pinned =
   ctx.fillStyle = '#3dff8f'; ctx.fillRect(labelW + areaW, topH, 2, y - topH); // now
   geo.bottom = y;
   return geo;
+}
+
+// the time on a row: the real moment it was collected (UTC); rows from before the real clock fall back to the sped-up one
+export function rowClock(r) {
+  if (r && Number.isFinite(r.utc)) { const d = new Date(r.utc); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); }
+  return clockOf(r ? r.t : 0);
 }
 
 export function clockOf(t, hour0 = 17.5) {

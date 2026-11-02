@@ -9,3 +9,11 @@ __pycache__/
 deploy/
 data/daemon/
 data/knowledge/
+data/runs/
+data/compare/
+
+# the body app (app/): installed packages, the files `npm run prepare-all` fetches, and what `npm run build` writes
+app/node_modules/
+app/public/mediapipe/
+app/public/replay/
+web/body-app/

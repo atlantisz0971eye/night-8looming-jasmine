@@ -313,6 +313,16 @@ export class Blues {
     return fixed;
   }
 
+  // leaving the page: the clock stops, the sound is shut and the audio context is closed (stop() only fades it, and its timer does not run once a page is frozen)
+  dispose() {
+    this.wanted = false;
+    this.playing = false;
+    if (!this.T) return;
+    try { this.T.Transport.stop(); this.T.Transport.cancel(); } catch { /* not running */ }
+    try { this.out.gain.value = 0; } catch { /* gone */ }
+    try { this.T.getContext().rawContext.close(); } catch { /* already closed */ }
+  }
+
   stop() {
     this.wanted = false;
     this.playing = false;

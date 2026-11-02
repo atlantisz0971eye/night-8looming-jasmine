@@ -26,18 +26,40 @@ export function rng(seed) {
 }
 
 // ---------- text -> vector, with no model: hashed words and letter triples, so similar texts land near each other ----------
+// Latin letters go the way they always went (so that every English number is the same as in the runs that were made). Any other script adds its own features:
+// scripts written without spaces (Han, kana, Thai, Khmer, Lao, Myanmar) and Korean by letter pairs, the rest (Cyrillic, Greek, Arabic, Hebrew, Devanagari...) by word and letter triples.
+// There is no model and no word list, so nothing here knows a language; a text in one script lands near texts that share its letters, and not near a text in another (no cross-lingual alignment).
 function fnv(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 export function normText(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+const NONLATIN = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
+const BIGRAM_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Khmer}\p{Script=Lao}\p{Script=Myanmar}]/u;
+// the runs of letters that are not Latin, lower-cased and composed: [] for any text in Latin letters
+export function otherScript(text) {
+  const out = []; for (const w of String(text).normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []) if (NONLATIN.test(w)) out.push(w);
+  return out;
+}
+// what two facts must differ in to be two facts (the first 160 letters), whatever the script
+export function dedupeKey(text) { const k = normText(text), o = otherScript(text); return (o.length ? k + '~' + o.join(' ') : k).slice(0, 160); }
 export function hashVector(text, dim = 32) {
   const v = new Float64Array(dim), t = normText(text);
-  if (!t) return v;
-  for (const w of t.split(' ')) {
+  for (const w of t ? t.split(' ') : []) {
     if (w.length < 3) continue;
     v[fnv('w' + w) % dim] += 1;
     for (let i = 0; i + 3 <= w.length; i++) v[fnv('t' + w.slice(i, i + 3)) % dim] += 0.35;
   }
+  for (const w of otherScript(text)) {
+    const chars = Array.from(w);
+    if (BIGRAM_SCRIPT.test(w)) {
+      if (chars.length === 1) v[fnv('u' + w) % dim] += 0.5;
+      for (let i = 0; i + 2 <= chars.length; i++) v[fnv('b' + chars[i] + chars[i + 1]) % dim] += 1;
+    } else if (chars.length >= 2) {
+      v[fnv('w' + w) % dim] += 1;
+      for (let i = 0; i + 3 <= chars.length; i++) v[fnv('t' + chars[i] + chars[i + 1] + chars[i + 2]) % dim] += 0.35;
+    }
+  }
   let n = 0; for (let i = 0; i < dim; i++) n += v[i] * v[i];
-  n = Math.sqrt(n) || 1; for (let i = 0; i < dim; i++) v[i] /= n;
+  if (!n) return v;
+  n = Math.sqrt(n); for (let i = 0; i < dim; i++) v[i] /= n;
   return v;
 }
 
@@ -192,7 +214,7 @@ export class Knowledge {
   add(place, facts, t = 0, source = 'told') {
     let gain = 0; const fresh = [];
     for (const f of facts || []) {
-      const key = normText(f).slice(0, 160); if (key.length < 12 || this.seen.has(key)) continue;
+      const key = dedupeKey(f); if (key.length < 12 || this.seen.has(key)) continue;
       this.seen.add(key);
       const item = { id: this.items.length + 1, place, text: f, t, source, vec: hashVector(f) };
       this.items.push(item); fresh.push(item);
@@ -239,12 +261,35 @@ export class Dynamics {
 // attention: a cue is matched against all concepts (nearness, emotional weight, heat), a few are chosen by softmax,
 // and what is recalled is strengthened again and drifts a little towards the cue (it is rebuilt, not replayed). Recall
 // and dreaming cost energy; energy comes from learning facts and is spent by living; hunger is low energy.
+// the most a concept's reinforcement can count for (forgetting then takes tau0 x (1 + reinfGain x 50) windows: in practice never)
+const REINF_MAX = 50;
 export const MIND_PARAMS = {
   tau0: 500, reinfGain: 0.8, pruneBelow: 0.04, spacingG: 30, habit: 0.25, heatDecay: 0.92, gainS: 0.35,
   recallGain: 0.25, reconsolidate: 0.02, recallTemp: 0.15, recallTop: 12,
   eFact: 0.04, eProg: 0.01, eBase: 0.004, eRecall: 0.01, eMin: 0.05, eStart: 0.6, eHungry: 0.6,
+  // What hunger does to her mind. Not dials for the supervisor: laws of the mind, each switched off by 0 (all seven at 0 is the first mind; hedonic and curiosity are 0 in the new mind too: tried, see README, they changed nothing that could be measured).
+  //   foodAffect: her feelings come from what she expected to be fed and what she was fed (the old sense of learning progress is kept as P_old, A_old, D_old, only recorded)
+  //   entropyRecall: the hungrier, the more her recalling scatters (a higher temperature, a muddled cue), the faster it goes, and it no longer stops when she is empty
+  //   buff: being fed when she expected nothing and was hungry is joy, and for a while she learns and recalls better
+  //   frustration: searching builds a frustration (Amsel): each window hungry and not fed adds to it, expecting food and finding none adds more, being fed eases it.
+  //     It hurts (a level of pain that grows with the length of the search), it wakes her (arousal, and she hurries), and the more of it there was, the greater the joy when food comes.
+  //   arousalMemory: what was felt strongly (the emotional tag) is forgotten more slowly (McGaugh: arousal strengthens consolidation)
+  //   hedonic: adaptation (Helson's adaptation level; Solomon & Corbit's opponent process; Frederick & Loewenstein 1999). What she feels is the pleasure of the moment against the level she has grown used to
+  //     (a slow average of it, over about forty minutes of her time, taken in part: hedGain). A long famine stops feeling like the whole world, a feast after it is a great joy, and a meal missed after a long plenty is a real loss.
+  //     The raw pleasure, before this, is kept as P_raw.
+  //   curiosity: the pleasure of learning itself (Oudeyer & Kaplan: learning progress as intrinsic reward; Berlyne: boredom when nothing is new). The old sense of learning progress, which the first mind
+  //     lived on, is let into what she feels, at curGain: a time of learning fast is a high even when she is fed, a plateau is boredom, a time of going backwards is a low. It is what keeps a well-fed mind from being flat.
+  //   ambient: the light of the room she is in, against what has been usual, lifts or lowers her pleasure (a chosen law, for a room with an audience; off by default: no experiment uses it)
+  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, hedonic: 0, hedTau: 0.004, hedGain: 0.7, curiosity: 0, curGain: 0.5, ambient: 0, ambientGain: 0.25,
+  recallSpread: 3, recallNoise: 0.3, entropyForget: 0.5, joyGain: 0.25, buffGain: 0.5, buffDecay: 0.97,
+  fSearch: 0.004, fJump: 0.15, fRelief: 0.8, fPain: 0.5, fDrive: 0.3, fEcstasy: 0.4, tagSlow: 0.5,
+  // the training signal, were she ever to learn what to do: not what she feels but how much her need (hunger and frustration) has eased since the window before,
+  // R = rewardScale x (Phi' - Phi) with Phi = -(hunger + frustration): a difference of potentials (Ng, Harada, Russell 1999), so that over any stretch it sums to
+  // rewardScale x (the change in her need) and nothing is to be gained by being hungry. Nothing reads it yet; it is recorded.
+  rewardScale: 3,
 };
 
+const num0 = (v) => (Number.isFinite(v) ? v : 0);
 export class Mind {
   constructor({ featureDim = 10, factDim = 32, factWeight = 0.6, seed = 1, gng = {}, params = {} } = {}) {
     this.fd = featureDim; this.kd = factDim; this.factWeight = factWeight; this.seed = seed;
@@ -256,10 +301,47 @@ export class Mind {
     this.placeVec = new Float64Array(factDim); this.recent = []; this.t = 0; this.count = 0;
     this.err = 0.1; this.state = { P: 0, A: 0, D: 0, hunger: 0, mood: { P: 0, A: 0, D: 0 } };
     this.energy = this.p.eStart; this.recallLog = []; this.recallTotal = 0; this.forgotTotal = 0;
+    this.aff = { mood: { P: 0, A: 0, D: 0 }, acc: 0.5, buff: 0, frus: 0, base: 0, phi: -clamp(1 - this.energy / this.p.eHungry, 0, 1) }; this.lastGot = 0; this.rt = 0;   // the feelings about food: mood, how well she predicts being fed, the joy that lingers
+  }
+
+  // how hungry she is now, 0 (fed) to 1 (empty): the same number as the hunger in her state
+  hungerNow() { return clamp(1 - this.energy / this.p.eHungry, 0, 1); }
+
+  // What she feels about food, as pleasure, arousal and dominance. She expects to be fed or not, and is or is not:
+  //   expected, fed: content (more so the hungrier she was)       expected, not fed: disappointment, the sharpest feeling
+  //   not expected, fed: delight, and joy beyond measure if she was hungry (a buff)    not expected, not fed: dull, and sore if she is hungry
+  // Arousal is the surprise of it (and a restlessness when hungry), dominance how well she has been predicting the food.
+  // A little pleasure comes from recalling widely while hungry, and a little pain from going round the same few memories.
+  appraise(gain, expectGiven, h, ambient = 0, progressP = 0) {
+    const p = this.p, a = this.aff, got = gain > 0 ? 1 : 0, e = expectGiven === undefined || expectGiven === null ? this.lastGot : (expectGiven ? 1 : 0);
+    this.lastGot = got;
+    // frustration: what has built up in the search so far (before this window eases it), then this window's addition or relief
+    const fBefore = a.frus;
+    if (p.frustration) a.frus = got ? a.frus * p.fRelief : Math.min(1, a.frus + p.fSearch * h + (e ? p.fJump : 0));
+    const f = a.frus;
+    let P = got ? (e ? 0.3 + 0.4 * h : 0.5 + 0.5 * h) : (e ? -(0.4 + 0.4 * h) : -0.35 * h);
+    P -= p.fPain * f;
+    if (p.ambient) P += p.ambientGain * clamp(num0(ambient) / 2, -1, 1);   // z of the room's brightness, from -3 to 3
+    const rpe = got - e, surprise = Math.abs(rpe);
+    let A = -0.3 + 0.9 * surprise + 0.4 * h + p.fDrive * f;
+    if (got || e) a.acc += 0.05 * ((got === e ? 1 : 0) - a.acc);
+    let D = 2 * a.acc - 1 - 0.5 * h - 0.3 * f;
+    const rec = this.recallTotal - this.rt; this.rt = this.recallTotal;
+    if (rec > 0 && p.entropyRecall) { const rum = this.rumination(); P += p.joyGain * h * (1 - rum) - 0.2 * Math.max(0, rum - 0.6); }
+    if (p.curiosity) P += p.curGain * num0(progressP);
+    P = clamp(P, -1, 1); A = clamp(A, -1, 1); D = clamp(D, -1, 1);
+    const pRaw = P;
+    if (p.hedonic) { P = clamp(P - p.hedGain * a.base, -1, 1); a.base += p.hedTau * (pRaw - a.base); }
+    a.buff *= p.buffDecay; let ecstasy = 0;
+    if (p.buff && got && !e && h >= 0.3) { ecstasy = 0.6 * h + p.fEcstasy * fBefore; a.buff = Math.min(1, a.buff + ecstasy); }
+    const k = this.dynamics.p.mood, m = a.mood; m.P += k * (P - m.P); m.A += k * (A - m.A); m.D += k * (D - m.D);
+    const r3 = (x) => Math.round(x * 1000) / 1000;
+    return { P: r3(P), P_raw: r3(pRaw), A: r3(A), D: r3(D), mood: { P: r3(m.P), A: r3(m.A), D: r3(m.D) }, expect: e, rpe, ecstasy };
   }
 
   // One moment. features: array in 0..1 (length featureDim). place: { name, facts: [string] } (facts she can be told here).
-  perceive(features, place = {}, t = this.t + 10) {
+  // opts.expect: whether she expected to be fed this moment (1 or 0); when it is not given she expects what she was given a moment ago
+  perceive(features, place = {}, t = this.t + 10, opts = {}) {
     this.t = t; this.count++;
     const p = this.p;
     let gain = 0, fresh = [];
@@ -283,8 +365,8 @@ export class Mind {
     if (w) {
       // the gap is measured on the mind's own clock; it can never be negative (that once made strength explode)
       const gap = Math.max(0, this.count - (w.lastHit ?? this.count - 1000)), spacing = clamp(1 - Math.exp(-gap / p.spacingG), 0, 1);
-      w.S = clamp(w.S + p.gainS * (1 - w.S) * (0.2 + 0.8 * spacing) * hab, 0, 1);
-      w.reinf += spacing; w.heat += 1; w.lastHit = this.count;
+      w.S = clamp(w.S + p.gainS * (1 + p.buffGain * this.aff.buff) * (1 - w.S) * (0.2 + 0.8 * spacing) * hab, 0, 1);
+      w.reinf = Math.min(REINF_MAX, w.reinf + spacing); w.heat = Math.min(50, w.heat + 1); w.lastHit = this.count;
       w.tag = 0.9 * w.tag + 0.1 * (Math.abs(this.state.P) + Math.abs(this.state.A));
     }
     const forgot = this.forget(l.winner);
@@ -293,16 +375,22 @@ export class Mind {
     const err = predErr === null ? this.err : Math.sqrt((predErr * predErr + l.quant * l.quant) / 2);
     this.err = err;
     const dyn = this.dynamics.update(err, gain);
-    // energy: facts and learning bring it, living spends it; hunger is not having enough
-    this.energy = clamp(this.energy + p.eFact * gain + p.eProg * Math.max(0, dyn.progress) - p.eBase, 0, 1);
-    this.state = { ...dyn, hunger: Math.round(clamp(1 - this.energy / p.eHungry, 0, 1) * 1000) / 1000, intakeHunger: dyn.hunger };
-    return { ...this.state, energy: Math.round(this.energy * 1000) / 1000, predErr, quant: l.quant, inserted: l.inserted, winner: l.winner, gain, fresh, forgot, nodes: this.gng.nodes.length, edges: this.gng.edges.size, known: this.knowledge.total() };
+    // what she felt about being fed: judged against the hunger she had when it happened, before it was eased
+    const af = p.foodAffect ? this.appraise(gain, opts.expect, this.hungerNow(), opts.ambient, dyn.P) : null;
+    // energy: facts bring it (and, in the first mind, learning progress), living spends it; hunger is not having enough
+    this.energy = clamp(this.energy + p.eFact * gain + (p.foodAffect ? 0 : p.eProg * Math.max(0, dyn.progress)) - p.eBase, 0, 1);
+    const old = { P_old: dyn.P, A_old: dyn.A, D_old: dyn.D, mood_old: dyn.mood };
+    this.state = { ...dyn, ...(af ? { P: af.P, A: af.A, D: af.D, mood: af.mood } : {}), ...old, hunger: Math.round(clamp(1 - this.energy / p.eHungry, 0, 1) * 1000) / 1000, intakeHunger: dyn.hunger };
+    const phi = -(this.hungerNow() + this.aff.frus), reward = p.rewardScale * (phi - this.aff.phi); this.aff.phi = phi;
+    return { ...this.state, energy: Math.round(this.energy * 1000) / 1000, predErr, quant: l.quant, inserted: l.inserted, winner: l.winner, gain, fresh, forgot, nodes: this.gng.nodes.length, edges: this.gng.edges.size, known: this.knowledge.total(),
+      expect: af ? af.expect : null, P_raw: af ? af.P_raw : this.state.P, rpe: af ? af.rpe : 0, buff: Math.round(this.aff.buff * 1000) / 1000, ecstasy: af ? af.ecstasy : 0, frus: Math.round(this.aff.frus * 1000) / 1000, reward: Math.round(reward * 10000) / 10000 };
   }
 
   // time weakens every concept, more slowly the more it has been reinforced; the weakest fall away
   forget(keepId = null) {
-    const p = this.p, gone = [];
-    for (const n of this.gng.nodes) { n.S = clamp(n.S * Math.exp(-1 / Math.max(1, p.tau0 * (1 + p.reinfGain * Math.max(0, n.reinf)))), 0, 1); if (n.S < p.pruneBelow && n.id !== keepId) gone.push(n.id); }
+    const p = this.p, gone = [], rate = 1 + (p.entropyRecall ? p.entropyForget * this.hungerNow() : 0);   // scattered, hungry recalling wears memories faster
+    for (const n of this.gng.nodes) { const slow = p.arousalMemory ? 1 + p.tagSlow * Math.min(1, Math.max(0, n.tag)) : 1;   // what was felt strongly lasts longer
+      n.S = clamp(n.S * Math.exp(-rate / (Math.max(1, p.tau0 * (1 + p.reinfGain * Math.max(0, n.reinf))) * slow)), 0, 1); if (n.S < p.pruneBelow && n.id !== keepId) gone.push(n.id); }
     if (this.gng.nodes.length - gone.length < 3) return 0;
     for (const id of gone) this.gng.remove(id);
     this.forgotTotal += gone.length;
@@ -312,27 +400,29 @@ export class Mind {
   // Attention recall: match a cue against all concepts, choose k by softmax, strengthen and rebuild what is chosen.
   recall(cue, { k = 3, random = Math.random } = {}) {
     const p = this.p;
-    if (this.energy < p.eMin) return { items: [], tired: true };
+    if (this.energy < p.eMin && !p.entropyRecall) return { items: [], tired: true };   // in the first mind she cannot recall when empty; now she can, and it is wild
     const nodes = this.gng.nodes; if (!nodes.length) return { items: [], tired: false };
+    const ent = p.entropyRecall ? this.hungerNow() : 0, temp = p.recallTemp * (1 + p.recallSpread * ent);
+    const q = ent > 0 ? cue.map((v) => v + (random() - 0.5) * p.recallNoise * ent) : cue;   // the cue is muddled
     const scored = nodes.map((n) => {
-      const sim = 1 / (1 + Math.sqrt(d2(n.w, cue)) * 4);
+      const sim = 1 / (1 + Math.sqrt(d2(n.w, q)) * 4);
       const rescue = 1 + Math.max(0, 0.5 - n.S);               // what is fading is easier to catch
       return { n, score: sim * sim * (0.5 + n.tag) * (0.5 + Math.min(1, n.heat / 3)) * rescue };
     }).sort((a, b) => b.score - a.score).slice(0, p.recallTop);
     const mx = scored[0].score || 1;
-    const w = scored.map((s) => Math.exp((s.score / mx - 1) / p.recallTemp));
+    const w = scored.map((s) => Math.exp((s.score / mx - 1) / temp));
     const items = [];
     for (let i = 0; i < Math.min(k, scored.length); i++) {
       let tot = w.reduce((a, b) => a + b, 0), r = random() * tot, j = 0;
       for (; j < w.length - 1; j++) { r -= w[j]; if (r <= 0) break; }
       const n = scored[j].n; w[j] = 0;
-      n.S = clamp(n.S + p.recallGain * (1 - n.S), 0, 1); n.reinf += 0.5; n.heat += 0.5; n.recalls++;
+      n.S = clamp(n.S + p.recallGain * (1 + p.buffGain * this.aff.buff) * (1 - n.S), 0, 1); n.reinf = Math.min(REINF_MAX, n.reinf + 0.5); n.heat = Math.min(50, n.heat + 0.5); n.recalls++;
       for (let q = 0; q < n.w.length; q++) n.w[q] += p.reconsolidate * (cue[q] - n.w[q]);   // rebuilt towards the present
       items.push({ id: n.id, score: scored[j].score, S: n.S });
       this.recallLog.push(n.id); this.recallTotal++;
     }
     if (this.recallLog.length > 100) this.recallLog.splice(0, this.recallLog.length - 100);
-    this.energy = clamp(this.energy - p.eRecall * items.length, 0, 1);
+    this.energy = clamp(this.energy - p.eRecall * items.length * (1 - ent), 0, 1);   // the hungrier, the cheaper: a last flash of memory must not be what finishes her off
     return { items, tired: false };
   }
 
@@ -371,7 +461,7 @@ export class Mind {
     const g = this.gng;
     return {
       v: 1, fd: this.fd, kd: this.kd, factWeight: this.factWeight, seed: this.seed, t: this.t, count: this.count, energy: this.energy, err: this.err, state: this.state,
-      recallLog: this.recallLog, recallTotal: this.recallTotal, forgotTotal: this.forgotTotal, placeVec: Array.from(this.placeVec),
+      recallLog: this.recallLog, recallTotal: this.recallTotal, forgotTotal: this.forgotTotal, aff: this.aff, lastGot: this.lastGot, rt: this.rt, placeVec: Array.from(this.placeVec),
       predictor: { dim: this.predictor.dim, mu: this.predictor.mu, W: this.predictor.W.map((r) => Array.from(r)), last: this.predictor.last ? Array.from(this.predictor.last) : null },
       gng: { dim: g.dim, o: g.o, count: g.count, nextId: g.nextId, nodes: g.nodes.map((n) => ({ ...n, w: Array.from(n.w), f: undefined })), edges: [...g.edges.values()] },
       knowledge: this.knowledge.items.map((i) => ({ id: i.id, place: i.place, text: i.text, t: i.t, source: i.source })),
@@ -382,6 +472,7 @@ export class Mind {
   static fromJSON(j, opts = {}) {
     const m = new Mind({ featureDim: j.fd, factDim: j.kd, factWeight: j.factWeight, seed: j.seed, ...opts });
     m.t = j.t; m.count = j.count; m.energy = j.energy; m.err = j.err; m.state = j.state; m.recallLog = j.recallLog || []; m.recallTotal = j.recallTotal || 0; m.forgotTotal = j.forgotTotal || 0;
+    if (j.aff) { m.aff = { mood: { ...j.aff.mood }, acc: j.aff.acc, buff: j.aff.buff, frus: Number.isFinite(j.aff.frus) ? j.aff.frus : 0, base: Number.isFinite(j.aff.base) ? j.aff.base : 0, phi: Number.isFinite(j.aff.phi) ? j.aff.phi : -clamp(1 - j.energy / m.p.eHungry, 0, 1) }; m.lastGot = j.lastGot || 0; m.rt = j.rt || 0; }
     m.placeVec = Float64Array.from(j.placeVec);
     m.predictor.W = j.predictor.W.map((r) => Float64Array.from(r)); m.predictor.last = j.predictor.last ? Float64Array.from(j.predictor.last) : null;
     const g = m.gng; g.o = j.gng.o; g.count = j.gng.count; g.nextId = j.gng.nextId; g.random = rng((j.seed ?? 1) + j.gng.count);
@@ -389,7 +480,7 @@ export class Mind {
     const fin = (v, d) => (Number.isFinite(v) ? v : d);
     g.nodes = j.gng.nodes.map((n) => ({ ...n, w: Float64Array.from(n.w), v: n.v || { x: 0, y: 0 }, S: clamp(fin(n.S, 0.5), 0, 1), reinf: Math.max(0, Math.min(50, fin(n.reinf, 0))), heat: Math.max(0, Math.min(50, fin(n.heat, 0))), tag: clamp(fin(n.tag, 0), 0, 2), lastHit: j.count }));
     g.edges = new Map(j.gng.edges.map((e) => [GNG.key(e.a, e.b), e]));
-    for (const it of j.knowledge) { m.knowledge.seen.add(normText(it.text).slice(0, 160)); const item = { ...it, vec: hashVector(it.text) }; m.knowledge.items.push(item); if (!m.knowledge.byPlace.has(it.place)) m.knowledge.byPlace.set(it.place, []); m.knowledge.byPlace.get(it.place).push(item); }
+    for (const it of j.knowledge) { m.knowledge.seen.add(dedupeKey(it.text)); const item = { ...it, vec: hashVector(it.text) }; m.knowledge.items.push(item); if (!m.knowledge.byPlace.has(it.place)) m.knowledge.byPlace.set(it.place, []); m.knowledge.byPlace.get(it.place).push(item); }
     Object.assign(m.dynamics, j.dynamics);
     return m;
   }

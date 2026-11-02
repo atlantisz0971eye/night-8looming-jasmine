@@ -3,6 +3,7 @@
 // Used by Yasmine's learning mind: facts she is told, kept apart from what she senses. No Google, no keys.
 // The position is rounded to about 100 m and the answers are cached for a day.
 const { json, timedFetch, UA, distanceM } = require('./_util');
+const wiki = require('./_wiki');
 
 const WIKI = 'https://en.wikipedia.org/w/api.php';
 const TTL_MS = 24 * 3600000;
@@ -14,41 +15,55 @@ function refused(r) {
   return Object.assign(new Error('wikipedia ' + r.status + (ra ? ' (retry after ' + ra + ' s)' : '')), { status: r.status, retryAfter: Number.isFinite(ra) && ra > 0 ? ra : null });
 }
 
-// sentences of an extract: whole, not too short, not too long, at most a dozen
+// sentences of an extract: whole, not too short, not too long, at most a dozen. A full stop, ! or ? ends one when a capital letter (of any script that has capitals), a digit or a quote follows;
+// the full stops of the scripts written without spaces (。！？ ؟ ۔ । ॥) end one wherever they are. Scripts that pack a sentence into few letters (Chinese, Japanese, Korean, Thai) are measured shorter.
+const DENSE = /[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
 function sentences(text) {
   return String(text || '')
     .replace(/\s+/g, ' ')
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/)
+    .split(/(?<=[.!?])\s+(?=[\p{Lu}\p{N}"'(«“„])|(?<=[。！？؟۔।॥])\s*/u)
     .map((s) => s.trim())
-    .filter((s) => s.length >= 30 && s.length <= 420)
+    .filter((s) => { const dense = (s.match(DENSE) || []).length > s.length * 0.3; return dense ? s.length >= 12 && s.length <= 160 : s.length >= 30 && s.length <= 420; })
     .slice(0, 12);
 }
 
-// The project never talks about schools, nurseries or clinics (children, health): they are not told to her either.
-const OFF_LIMITS = /\b(school|academy|nursery|pre-?school|kindergarten|sixth form|hospital|clinic|surgery|medical cent(?:re|er)|health cent(?:re|er))\b/i;
-const MUSEUMISH = /\b(museum|gallery|heritage)\b/i;
-function offLimits(title, description) { const t = `${title} ${description || ''}`; return OFF_LIMITS.test(t) && !MUSEUMISH.test(t); }
+const { offLimits } = require('./_filter');
 
-async function articlesNear(lat, lon, radius) {
-  const g = new URL(WIKI);
-  g.search = new URLSearchParams({ action: 'query', list: 'geosearch', gscoord: `${lat}|${lon}`, gsradius: String(radius), gslimit: '10', format: 'json', maxlag: '5' });
-  const r = await timedFetch(g, { headers: { 'user-agent': UA } });
-  if (!r.ok) throw refused(r);
-  const hits = ((await r.json()).query || {}).geosearch || [];
-  if (!hits.length) return [];
-  const e = new URL(WIKI);
-  e.search = new URLSearchParams({
-    action: 'query', prop: 'extracts|description', exintro: '1', explaintext: '1', exchars: '2200', exlimit: 'max', format: 'json',
-    pageids: hits.map((h) => h.pageid).join('|'),
-  });
-  const er = await timedFetch(e, { headers: { 'user-agent': UA } });
-  const pages = er.ok ? ((await er.json()).query || {}).pages || {} : {};
-  return hits.filter((h) => !offLimits(h.title, (pages[h.pageid] || {}).description)).map((h) => {
-    const p = pages[h.pageid] || {};
-    const facts = sentences(p.extract);
-    if (p.description) facts.unshift(`${h.title}: ${p.description}.`);
-    return { name: h.title, source: 'wikipedia', kind: 'article', distance_m: Math.round(h.dist), lat: h.lat, lon: h.lon, pageid: h.pageid, facts };
-  });
+// What can be told of a place, in the editions asked (['en'] when none is given: as it always was). Each edition's nearest articles are read as sentences, the school/clinic filter is applied
+// (by the article's own words, and by the English description Wikidata gives the same thing), and the editions are merged by Wikidata item: an article written in two of them is told once, in the first one asked.
+async function wikidataEnglish(ids, fetcher) {
+  const out = new Map(); if (!ids.length) return out;
+  try {
+    const u = new URL('https://www.wikidata.org/w/api.php');
+    u.search = new URLSearchParams({ action: 'wbgetentities', ids: ids.slice(0, 50).join('|'), props: 'descriptions|labels', languages: 'en', format: 'json' });
+    const j = await wiki.getJson(u, fetcher);
+    for (const [id, e] of Object.entries(j.entities || {})) out.set(id, [((e.labels || {}).en || {}).value, ((e.descriptions || {}).en || {}).value].filter(Boolean).join(' '));
+  } catch { /* the filter then rests on the article's own words */ }
+  return out;
+}
+async function articlesNear(lat, lon, radius, langs = ['en'], fetcher = timedFetch) {
+  const places = [], seenQ = new Set(); places.skipped = [];
+  for (const lang of langs) {
+    let hits = [];
+    try { const u = new URL(wiki.wikiApi(lang)); u.search = new URLSearchParams({ action: 'query', list: 'geosearch', gscoord: `${lat}|${lon}`, gsradius: String(radius), gslimit: '10', format: 'json' }); hits = ((await wiki.getJson(u, fetcher)).query || {}).geosearch || []; }
+    catch (e) { if (langs.length === 1) throw e; places.skipped.push(lang); continue; }
+    if (!hits.length) continue;
+    const e = new URL(wiki.wikiApi(lang));
+    e.search = new URLSearchParams({ action: 'query', prop: 'extracts|description|pageprops', ppprop: 'wikibase_item', exintro: '1', explaintext: '1', exchars: '2200', exlimit: 'max', format: 'json', pageids: hits.map((h) => h.pageid).join('|') });
+    let pages = {}; try { pages = ((await wiki.getJson(e, fetcher)).query || {}).pages || {}; } catch { /* titles only */ }
+    const qid = (h) => ((pages[h.pageid] || {}).pageprops || {}).wikibase_item || null;
+    const en = lang === 'en' ? new Map() : await wikidataEnglish(hits.map(qid).filter(Boolean), fetcher);
+    for (const h of hits) {
+      const p = pages[h.pageid] || {}, q = qid(h);
+      if (q && seenQ.has(q)) continue;
+      if (offLimits(h.title, p.description, q ? en.get(q) : '')) continue;
+      if (q) seenQ.add(q);
+      const facts = sentences(p.extract);
+      if (p.description) facts.unshift(`${h.title}: ${p.description}.`);
+      places.push({ name: h.title, source: 'wikipedia', kind: 'article', distance_m: Math.round(h.dist), lat: h.lat, lon: h.lon, pageid: h.pageid, lang, url: `https://${lang}.wikipedia.org/?curid=${h.pageid}`, facts });
+    }
+  }
+  return places.sort((a, b) => a.distance_m - b.distance_m);
 }
 
 // ---- the whole neighbourhood at once, for the background mind: one polite crawl, then no more requests ----
@@ -104,19 +119,22 @@ function placesFromList(list, lat, lon, radius = 300) {
 
 async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
-  const lat = Number(url.searchParams.get('lat'));
-  const lon = Number(url.searchParams.get('lon'));
+  const q = (k) => { const v = url.searchParams.get(k); return v === null || v.trim() === '' ? NaN : Number(v); };   // an empty or missing number is not 0
+  const lat = q('lat');
+  const lon = q('lon');
   const radius = Math.min(Math.max(Number(url.searchParams.get('radius')) || 250, 100), 600);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json(res, 400, { error: 'lat and lon required' });
   const rl = Math.round(lat * 1000) / 1000, ro = Math.round(lon * 1000) / 1000;
-  const key = `${rl},${ro},${radius}`;
+  const langs = wiki.cleanLangs(url.searchParams.get('langs')) || (await wiki.languagesFor(rl, ro));
+  const key = `${rl},${ro},${radius},${langs.join('+')}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return json(res, 200, hit.value, { 'cache-control': 'public, s-maxage=86400' });
   try {
-    const places = await articlesNear(rl, ro, radius);
-    const value = { lat: rl, lon: ro, radius, places, credit: 'Wikipedia contributors (CC BY-SA 4.0)' };
-    cache.set(key, { at: Date.now(), value });
-    json(res, 200, value, { 'cache-control': 'public, s-maxage=86400' });
+    const places = await articlesNear(rl, ro, radius, langs);
+    const value = { lat: rl, lon: ro, radius, langs, skipped: places.skipped || [], places: [...places], credit: 'Wikipedia contributors (CC BY-SA 4.0)' };
+    const whole = !value.skipped.length;   // an edition that did not answer leaves the facts short: not kept for a day
+    if (whole) { cache.set(key, { at: Date.now(), value }); if (cache.size > 500) cache.delete(cache.keys().next().value); }   // a warm instance must not keep every point it was ever asked about
+    json(res, 200, value, { 'cache-control': whole ? 'public, s-maxage=86400' : 'no-store' });
   } catch (e) {
     json(res, 502, { error: 'knowledge failed: ' + (e && e.message) });
   }

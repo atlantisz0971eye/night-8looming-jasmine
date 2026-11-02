@@ -197,7 +197,8 @@ function baseLayers() {
 // Where the map opens before it knows where you are: west London, between Acton and White City.
 const DEFAULT_VIEW = { center: [-0.2446, 51.5102], zoom: 13.4 };
 
-export function createMap({ container }) {
+// label and tone: the name on the pin and its colour ('red' for Jasmine on the map page, 'blue' for Yasmine on her own page, so that a visitor can tell them apart)
+export function createMap({ container, label = 'JASMINE', tone = 'red' }) {
   if (!window.maplibregl) throw new Error('MapLibre did not load');
   const gl = window.maplibregl;
   const map = new gl.Map({
@@ -264,14 +265,20 @@ export function createMap({ container }) {
     );
   });
 
+  // the credit is shut to its (i) at the start (a small card has no room for it open); the credits are written out in full in the terminal and the settings
+  map.once('load', () => setTimeout(() => { const at = map.getContainer().querySelector('.maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show'); }, 400));
+
   // "you" and "her", as HTML markers so they can pulse with CSS
   const meEl = document.createElement('div');
   meEl.className = 'me-dot';
   const meMarker = new gl.Marker({ element: meEl });
   const voiceEl = document.createElement('div');
   voiceEl.className = 'voice-pin';
-  voiceEl.innerHTML = '<span>YASMINE</span>';
+  voiceEl.innerHTML = '<span></span>'; voiceEl.firstChild.textContent = label; voiceEl.dataset.tone = tone;
   const voiceMarker = new gl.Marker({ element: voiceEl });
+  let handUntil = 0;   // when the map was last moved by a hand
+  map.on('dragstart', () => { handUntil = performance.now() + 8000; });
+  map.on('zoomstart', (e) => { if (e.originalEvent) handUntil = performance.now() + 8000; });
   const on = { me: false, voice: false };
   const put = (marker, key, pos) => {
     marker.setLngLat([pos.lon, pos.lat]);
@@ -323,6 +330,16 @@ export function createMap({ container }) {
       const bounds = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
       map.fitBounds(bounds, { padding: { top, left: side, right: side, bottom }, maxZoom: points.length > 1 ? 17 : 16.5, duration: 900 });
       return true;
+    },
+    // Follows her. Every frame the centre moves most of the way to her, without an animation to be overtaken, and the zoom is chosen so that the map shows about ten seconds of her walk on each side
+    // of her (mps: how fast she is moving over the ground, in metres a second of the page's time): at a hundred times real speed the map is a wide one. A hand on the map (a drag, a wheel) holds it
+    // still for eight seconds. Returns false when it did nothing.
+    follow(pos, mps = 0, dt = 0.033) {
+      if (!pos || !Number.isFinite(pos.lat) || !Number.isFinite(pos.lon) || performance.now() < handUntil) return false;
+      const c = map.getCenter(), k = 1 - Math.exp(-dt * 6), lat = c.lat + (pos.lat - c.lat) * k, lon = c.lng + (pos.lon - c.lng) * k;
+      const w = Math.max(120, map.getCanvas().clientWidth), mpp = Math.max(0.02, (Math.max(0, mps) * 10) / (w / 2)), want = Math.min(16.5, Math.max(11.5, Math.log2((156543.03 * Math.cos((lat * Math.PI) / 180)) / mpp)));
+      const z = map.getZoom() + (want - map.getZoom()) * (1 - Math.exp(-dt * 1.4));
+      map.jumpTo({ center: [lon, lat], zoom: Number.isFinite(z) ? z : want }); return true;
     },
     setHeatVisible(visible) {
       heatOn = visible;
