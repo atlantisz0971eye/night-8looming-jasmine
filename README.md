@@ -146,6 +146,10 @@ while true; do node scripts/mind_daemon.mjs --rate 1; echo "stopped ($?), starti
 
 (or a launchd agent with `KeepAlive`). What it holds stays bounded: the last 20000 rows and their events in memory (`rows.csv` on disk keeps everything, and is streamed, never read whole), a stream viewer that stops reading (a phone asleep with the page open) is let go once 4 MB wait for it and its page reconnects, and the stream sends a ping every 25 s. A knowledge cell given up after three failures (the network was down) is asked again an hour later. The pages hold no more than the daemon does, cap what they draw while hidden, and release fetched audio they do not play. `ants.diag()` on the map page says what the talking loop, the voice and the sound are doing.
 
+### Rate limits (Vercel Firewall, not in this repo)
+
+Limits are set in the Vercel dashboard (project → Firewall → Rules), not in code: per IP would wrong a gallery whose phones share one address, and the edge is where a limit costs least. Since 2026-11-02 there are three rules, fixed window of 60 s, keyed by IP, all on **Log** (counted, nothing blocked) while the real traffic is watched: `/api/narrate` and `/api/jasmine` (POST) 60 a minute; `/api/speak` (POST) 300; `/api/knowledge`, `around`, `probe`, `nearby`, `world`, `grumbles` 120. When a few gallery days show few hits under Firewall → Traffic (Logged), switch the three to **Deny** (blocked requests are not billed; allowed ones are $0.50 a million). A spend cap is under team Settings → Billing → Spend Management.
+
 ### Optional services (Vercel environment variables, never committed)
 
 Without any of these the page still works: it uses the phone's own voice and a few offline lines, and the placing can still be tried (offline she simply sits at the hottest place).
