@@ -1,0 +1,6 @@
+# Deploy only what the site serves: the static page (web/), the functions (api/) and vercel.json.
+# Everything else in the repo (app/, data/, docs/, scripts/, README) stays out of the deployment.
+/*
+!/web
+!/api
+!/vercel.json
