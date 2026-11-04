@@ -1,0 +1,10 @@
+{
+  "redirects": [{ "source": "/", "destination": "/web/", "permanent": false }],
+  "headers": [
+    { "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/web/(index|exhibition|terminal|garden).html", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/web", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/web/", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+  ],
+  "functions": { "api/*.js": { "maxDuration": 30 } }
+}
