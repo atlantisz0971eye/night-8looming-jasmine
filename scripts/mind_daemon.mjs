@@ -8,6 +8,7 @@
 //   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1,frustration=1,arousalMemory=1] [--parent off|rule|llm] [--https-key k.pem --https-cert c.pem] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
+// --jasmine-wake off|rule|llm [--jasmine-every 12]: Jasmine against the dream (web/jasmine_wake.js). Logged in jasmine_wake.jsonl, marked on the curve.
 // --move-home: with --parent and --radius, a rescue is a move house: she is put down beyond her old ground, and that is her home ground from then on (the tether goes with her).
 // --laws dreamBouts=1: she dreams when full (asleep, still, told nothing) until the dreaming has made her a little hungry (web/learn.js).
 // --parent: when she has starved for 90 windows (15 min of her time) with nothing to eat, a parent may put her down where there is food (at most once
@@ -40,10 +41,14 @@ const root = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
 // every law of the mind that --laws may switch (web/learn.js MIND_PARAMS). A name not in this list is refused, never silently dropped:
 // until 2026-11-05 hedonic and curiosity were missing here, so the runs that "switched" them changed nothing
-const LAW_NAMES = ['foodAffect', 'entropyRecall', 'buff', 'frustration', 'arousalMemory', 'hedonic', 'curiosity', 'ambient', 'dreamBouts', 'dreamHigh', 'dreamLow', 'dreamEvery', 'dreamCost', 'dreamJoy'];   // the last five tune dreamBouts
+const LAW_NAMES = ['foodAffect', 'entropyRecall', 'buff', 'frustration', 'arousalMemory', 'hedonic', 'curiosity', 'ambient', 'dreamBouts', 'dreamHigh', 'dreamLow', 'dreamEvery', 'dreamCost', 'dreamJoy', 'wakeable', 'wakeAt', 'wakeDepth', 'startle', 'wakeRest'];   // after dreamBouts: its tuning, and wakeable with its own
 const LAWS_ASKED = String(arg('laws', '')).split(',').filter(Boolean).map((kv) => kv.split('='));
 for (const [k, v] of LAWS_ASKED) if (!LAW_NAMES.includes(k) || !Number.isFinite(Number(v))) { console.error(`--laws: unknown law or value "${k}=${v}" (known: ${LAW_NAMES.join(', ')})`); process.exit(1); }
 const MOVE_HOME = arg('move-home', false) === true;
+// --jasmine-wake off|rule|llm: while she sleeps, every --jasmine-every windows Jasmine may disturb her world to wake her (web/jasmine_wake.js); needs --laws dreamBouts=1, and wakeable=1 for it to work
+const JWAKE = String(arg('jasmine-wake', 'off')), JEVERY = Math.max(1, Number(arg('jasmine-every', 12)) || 12);
+if (!['off', 'rule', 'llm'].includes(JWAKE)) { console.error('--jasmine-wake must be off, rule or llm'); process.exit(1); }
+if (JWAKE === 'llm' && !process.env.DEEPSEEK_API_KEY && !process.env.DEEPSEEK_BASE) { console.error('--jasmine-wake llm needs DEEPSEEK_API_KEY in the environment of this terminal'); process.exit(1); }
 const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SENSE = Number(arg('sense', 3000)), LAWS = Object.fromEntries(String(arg('laws', '')).split(',').filter(Boolean).map((kv) => kv.split('=')).filter(([k, v]) => LAW_NAMES.includes(k) && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)])), URGENCY = Number(arg('urgency', 1)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
 const MAX = Number(arg('max-windows', 0)) || 0;
@@ -67,6 +72,7 @@ const { distanceM } = await import('../web/heat.js');
 const { toCSV } = await import('../web/affect.js');
 const sup = await import('../web/supervisor.js');
 const parent = await import('../web/parent.js');
+const jwake = await import('../web/jasmine_wake.js');
 const places = await import('../web/places.js');
 const twin = await import('../web/twin.js');
 const require = createRequire(import.meta.url);
@@ -117,7 +123,7 @@ function fresh(seed) {
 }
 // what this run is, so that two runs can be compared afterwards without remembering how each was started
 function writeMeta(seed) {
-  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, move_home: MOVE_HOME, laws: Object.fromEntries(LAW_NAMES.map((k) => [k, session.mind.p[k]])), rate: RATE, pace: PACE, clock: 'real UTC', knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
+  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, move_home: MOVE_HOME, jasmine_wake: JWAKE, jasmine_every: JEVERY, laws: Object.fromEntries(LAW_NAMES.map((k) => [k, session.mind.p[k]])), rate: RATE, pace: PACE, clock: 'real UTC', knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
@@ -221,11 +227,28 @@ async function rescueIfNeeded() {
     console.log(`parent @${session.n} (${PARENT}): ${cand ? `put her down ${rec.km} km away, ${rec.left} facts within 500 m (${rec.place})` : 'left her'}; ${rec.reason}`);
   } catch (e) { console.error('parent failed:', e.message); } finally { evaluating = false; }
 }
+const JWAKES = path.join(DIR, 'jasmine_wake.jsonl');
+let jw = { lastAt: -1e9, restoreAt: null, before: null };
+async function jasmineWakeIfNeeded() {
+  if (JWAKE === 'off') return;
+  if (jw.restoreAt !== null && session.n >= jw.restoreAt) { Object.assign(session.settings, jw.before); jw = { ...jw, restoreAt: null, before: null }; }   // her world put back
+  if (!session.asleep || jw.restoreAt !== null || session.n - jw.lastAt < JEVERY) return;
+  jw.lastAt = session.n; evaluating = true;
+  try {
+    const info = jwake.wakeInfo(session);
+    let r, prompt = '', raw = '';
+    if (JWAKE === 'rule') r = jwake.pickRule(info);
+    else { prompt = JSON.stringify(info, null, 1); try { raw = await callDeepSeek(jwake.SYSTEM, prompt); r = jwake.parseChoice(raw); } catch (e) { r = { ok: false, error: String(e.message || e) }; } }
+    const choice = r.ok ? r.choice : 'let';
+    if (choice !== 'let') { jw.before = jwake.apply(session, choice); jw.restoreAt = session.n + jwake.HOLD; session.mark(session.n + 1, 'jasmine_wake'); }
+    fs.appendFileSync(JWAKES, JSON.stringify({ n: session.n, by: JWAKE, choice, reason: r.ok ? r.reason : 'no usable answer: ' + r.error, info, prompt, raw }) + '\n');
+  } catch (e) { console.error('jasmine (wake) failed:', e.message); } finally { evaluating = false; }
+}
 async function tick() {
   if (cfg.paused || evaluating) return;
   try {
     const row = await session.step();
-    if (row) { appendRow(row); if (session.n % 100 === 0) save(); await rescueIfNeeded(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } if (MAX && session.n >= MAX) finish(); }
+    if (row) { appendRow(row); if (session.n % 100 === 0) save(); await rescueIfNeeded(); await jasmineWakeIfNeeded(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } if (MAX && session.n >= MAX) finish(); }
   } catch (e) { console.error('step failed:', e.message); }
 }
 // --max-windows: stop at exactly this window, so runs that are to be compared all end at the same place

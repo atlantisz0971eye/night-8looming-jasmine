@@ -10,6 +10,7 @@
 //   settings  s0: no sense of where food is, heat map alone (she gets lost, as in the first overnight run)     s3: she can tell food within 3 km and hurries when starving
 //   kinds     first: the first mind (the five laws all off: feeling, scattered recall, buff, frustration, arousal memory)      laws: the new mind, nobody helping
 //             rule: the new mind, and a parent with a plain rule (the richest place) rescues her when she starves
+//             dreamwake / dreamjw / dreamjwllm / homedreamjw: Jasmine against the dream (web/jasmine_wake.js)
 //             home: tethered to 1.5 km, the rule parent moves her house when she starves    dream: dreams in bouts when full    homedream: both    hed / hedcur / nohed: adaptation, curiosity
 //             llm: the new mind, and DeepSeek as the parent (needs the key)           tune: the new mind, and DeepSeek turning dials (--llm apply; needs the key)
 // Without --conditions, the ones that need no key are run; --all adds the ones that do.
@@ -32,6 +33,10 @@ export const KINDS = {
   home: { args: ['--radius', '1500', '--parent', 'rule', '--move-home'], key: false },   // tethered to 1.5 km: she eats her ground dry, starves, and is moved house to somewhere rich
   dream: { args: ['--laws', 'dreamBouts=1'], key: false },   // she dreams in bouts when full, and the dreaming makes her hungry
   homedream: { args: ['--radius', '1500', '--parent', 'rule', '--move-home', '--laws', 'dreamBouts=1'], key: false },   // both
+  dreamwake: { args: ['--laws', 'dreamBouts=1,wakeable=1'], key: false },   // she can be woken by her world, but nobody tries
+  dreamjw: { args: ['--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'rule'], key: false },   // Jasmine against the dream, by a plain rule
+  dreamjwllm: { args: ['--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'llm'], key: true },   // Jasmine against the dream, DeepSeek deciding
+  homedreamjw: { args: ['--radius', '1500', '--parent', 'rule', '--move-home', '--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'rule'], key: false },
   rule: { args: ['--parent', 'rule'], key: false },
   llm: { args: ['--parent', 'llm'], key: true },
   tune: { args: ['--llm', 'apply'], key: true },
