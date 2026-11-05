@@ -16,4 +16,15 @@ data/compare/
 app/node_modules/
 app/public/mediapipe/
 app/public/replay/
-web/body-app/
+web/body-app/*
+# except the face and pose models and their wasm, which web/embed/body-embed.js loads from here: a Git deploy has only what is in the repository
+!web/body-app/mediapipe/
+web/body-app/mediapipe/*
+!web/body-app/mediapipe/face_landmarker.task
+!web/body-app/mediapipe/pose_landmarker_lite.task
+!web/body-app/mediapipe/wasm/
+web/body-app/mediapipe/wasm/*
+!web/body-app/mediapipe/wasm/vision_wasm_internal.js
+!web/body-app/mediapipe/wasm/vision_wasm_internal.wasm
+!web/body-app/mediapipe/wasm/vision_wasm_nosimd_internal.js
+!web/body-app/mediapipe/wasm/vision_wasm_nosimd_internal.wasm
