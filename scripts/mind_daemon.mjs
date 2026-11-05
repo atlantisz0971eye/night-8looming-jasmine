@@ -8,6 +8,7 @@
 //   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1,frustration=1,arousalMemory=1] [--parent off|rule|llm] [--https-key k.pem --https-cert c.pem] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
+// --knowledge a.json,b.json  --start lat,lon|<crawled file>  --tour a,b,c [--tour-every 3]: other places, as an audience may send her anywhere.
 // --jasmine-wake off|rule|llm [--jasmine-every 12]: Jasmine against the dream (web/jasmine_wake.js). Logged in jasmine_wake.jsonl, marked on the curve.
 // --move-home: with --parent and --radius, a rescue is a move house: she is put down beyond her old ground, and that is her home ground from then on (the tether goes with her).
 // --laws dreamBouts=1: she dreams when full (asleep, still, told nothing) until the dreaming has made her a little hungry (web/learn.js).
@@ -82,10 +83,22 @@ const wiki = require('../api/_wiki.js');
 // Facts. If a crawled file exists (node scripts/build_knowledge_cache.mjs) she is told from it and Wikipedia is never asked;
 // otherwise it is asked gently, each spot once, and the answers are kept for a day.
 const wide = path.join(root, 'data', 'knowledge', 'london15.json');
-const KFILE = path.resolve(String(arg('knowledge', fs.existsSync(wide) ? wide : path.join(root, 'data', 'knowledge', 'london.json'))));
-let klist = null;
-if (fs.existsSync(KFILE)) { try { klist = JSON.parse(fs.readFileSync(KFILE, 'utf8')).articles; console.log(`facts: ${klist.length} articles from ${path.relative(root, KFILE)} (Wikipedia is not asked)`); } catch (e) { console.error('could not read ' + KFILE + ': ' + e.message); } }
-else console.log('facts: no crawled file (run: node scripts/build_knowledge_cache.mjs); asking Wikipedia gently as she goes');
+// --knowledge a.json,b.json: several crawled files at once (London and the places she may be sent to); --tour adds its files here by itself
+const TOUR = String(arg('tour', '')).split(',').map((x) => x.trim()).filter(Boolean);
+const TOUR_EVERY = Math.max(60, Math.round(Number(arg('tour-every', 3)) * 360)) || 1080;   // hours of her time between two sends
+const kpath = (f) => path.resolve(fs.existsSync(f) ? f : path.join(root, 'data', 'knowledge', f.endsWith('.json') ? f : f + '.json'));
+const KFILES = [...new Set([...String(arg('knowledge', fs.existsSync(wide) ? wide : path.join(root, 'data', 'knowledge', 'london.json'))).split(',').filter(Boolean).map(kpath), ...TOUR.map(kpath)])];
+const KFILE = KFILES[0];
+let klist = null; const kcenters = new Map();
+for (const f of KFILES) {
+  if (!fs.existsSync(f)) { if (TOUR.length) { console.error('no crawled file ' + path.relative(root, f) + ' (node scripts/build_knowledge_cache.mjs ...)'); process.exit(1); } continue; }
+  try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); klist = [...(klist || []), ...j.articles]; kcenters.set(path.basename(f, '.json'), j.center); console.log(`facts: ${j.articles.length} articles from ${path.relative(root, f)} (Wikipedia is not asked there)`); }
+  catch (e) { console.error('could not read ' + f + ': ' + e.message); }
+}
+if (!klist) console.log('facts: no crawled file (run: node scripts/build_knowledge_cache.mjs); asking Wikipedia gently as she goes');
+// --start lat,lon or the name of a crawled file (she begins at its centre)
+const START_ARG = arg('start', null);
+const STARTAT = START_ARG && START_ARG !== true ? (/^-?[\d.]+,-?[\d.]+$/.test(String(START_ARG)) ? (([la, lo]) => ({ lat: Number(la), lon: Number(lo) }))(String(START_ARG).split(',')) : kcenters.get(String(START_ARG)) || (() => { console.error('--start: ' + START_ARG + ' is neither lat,lon nor a crawled file'); process.exit(1); })()) : null;
 const kcache = new Map(); let lastLive = 0;
 const io = {
   // the list of articles and how many facts each has, for her sense of where food is
@@ -115,7 +128,7 @@ const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv'), R
 let session, rowsFile = null, header = null;
 
 function fresh(seed) {
-  session = new Session({ seed, pace: PACE, io, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', moveHome: MOVE_HOME, waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
+  session = new Session({ seed, pace: PACE, io, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', moveHome: MOVE_HOME, ...(STARTAT ? { start: STARTAT } : {}), waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
   Object.assign(session.mind.p, LAWS);
   header = null; const stamp = Date.now();
   for (const [f, name] of [[ROWS, `rows_${stamp}.csv`], [REPORTS, `supervisor_${stamp}.jsonl`]]) { try { fs.renameSync(f, path.join(DIR, name)); } catch { /* none */ } }
@@ -123,7 +136,7 @@ function fresh(seed) {
 }
 // what this run is, so that two runs can be compared afterwards without remembering how each was started
 function writeMeta(seed) {
-  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, move_home: MOVE_HOME, jasmine_wake: JWAKE, jasmine_every: JEVERY, laws: Object.fromEntries(LAW_NAMES.map((k) => [k, session.mind.p[k]])), rate: RATE, pace: PACE, clock: 'real UTC', knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
+  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, move_home: MOVE_HOME, start_at: STARTAT, tour: TOUR, tour_every_windows: TOUR.length ? TOUR_EVERY : null, knowledge_files: KFILES.map((f) => path.relative(root, f)), jasmine_wake: JWAKE, jasmine_every: JEVERY, laws: Object.fromEntries(LAW_NAMES.map((k) => [k, session.mind.p[k]])), rate: RATE, pace: PACE, clock: 'real UTC', knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: STARTAT || START, dials: sup.dialsNow(session.mind.p) }, null, 1));
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
@@ -244,11 +257,21 @@ async function jasmineWakeIfNeeded() {
     fs.appendFileSync(JWAKES, JSON.stringify({ n: session.n, by: JWAKE, choice, reason: r.ok ? r.reason : 'no usable answer: ' + r.error, info, prompt, raw }) + '\n');
   } catch (e) { console.error('jasmine (wake) failed:', e.message); } finally { evaluating = false; }
 }
+// --tour paris,cairo,moreton [--tour-every 3]: an audience asks Jasmine to send her somewhere every few hours of her time; she is put down at the
+// centre of each crawled place in turn (the order turned by the seed), as Jasmine does when asked, and finds what is there by walking
+let tourNext = 0;
+function tourIfDue() {
+  if (!TOUR.length || session.n === 0 || session.n % TOUR_EVERY) return;
+  const names = TOUR.filter((t) => kcenters.has(path.basename(kpath(t), '.json'))); if (!names.length) return;
+  const name = names[(tourNext++ + session.seed) % names.length], c = kcenters.get(path.basename(kpath(name), '.json'));
+  const rec = session.moveTo({ lat: c.lat, lon: c.lon, name }, { by: 'audience (simulated), via Jasmine', reason: 'tour' });
+  if (rec.ok) { fs.appendFileSync(path.join(DIR, 'moves.jsonl'), JSON.stringify({ ...rec, at: new Date().toISOString() }) + '\n'); console.log(`tour @${session.n}: sent to ${name}`); }
+}
 async function tick() {
   if (cfg.paused || evaluating) return;
   try {
     const row = await session.step();
-    if (row) { appendRow(row); if (session.n % 100 === 0) save(); await rescueIfNeeded(); await jasmineWakeIfNeeded(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } if (MAX && session.n >= MAX) finish(); }
+    if (row) { appendRow(row); if (session.n % 100 === 0) save(); await rescueIfNeeded(); await jasmineWakeIfNeeded(); tourIfDue(); broadcast(); if (LLM !== 'off' && session.n % EVERY === 0) { await evaluate(); broadcast(); } if (MAX && session.n >= MAX) finish(); }
   } catch (e) { console.error('step failed:', e.message); }
 }
 // --max-windows: stop at exactly this window, so runs that are to be compared all end at the same place

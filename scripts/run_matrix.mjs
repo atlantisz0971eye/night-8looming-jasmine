@@ -10,6 +10,7 @@
 //   settings  s0: no sense of where food is, heat map alone (she gets lost, as in the first overnight run)     s3: she can tell food within 3 km and hurries when starving
 //   kinds     first: the first mind (the five laws all off: feeling, scattered recall, buff, frustration, arousal memory)      laws: the new mind, nobody helping
 //             rule: the new mind, and a parent with a plain rule (the richest place) rescues her when she starves
+//             tourlaws / tourdream / tourdreamjw: sent among Paris, Cairo and a small town every 3 hours    sparselaws / sparsedream / sparsedreamjw: only the small town
 //             dreamwake / dreamjw / dreamjwllm / homedreamjw: Jasmine against the dream (web/jasmine_wake.js)
 //             home: tethered to 1.5 km, the rule parent moves her house when she starves    dream: dreams in bouts when full    homedream: both    hed / hedcur / nohed: adaptation, curiosity
 //             llm: the new mind, and DeepSeek as the parent (needs the key)           tune: the new mind, and DeepSeek turning dials (--llm apply; needs the key)
@@ -37,6 +38,13 @@ export const KINDS = {
   dreamjw: { args: ['--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'rule'], key: false },   // Jasmine against the dream, by a plain rule
   dreamjwllm: { args: ['--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'llm'], key: true },   // Jasmine against the dream, DeepSeek deciding
   homedreamjw: { args: ['--radius', '1500', '--parent', 'rule', '--move-home', '--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'rule'], key: false },
+  // other places, as an audience may send her anywhere (crawl them first: data/knowledge/paris.json, cairo.json, moreton.json; see the README)
+  tourlaws: { args: ['--tour', 'paris,cairo,moreton', '--tour-every', '3'], key: false },   // every 3 hours of her time she is sent to the next of three places
+  tourdream: { args: ['--tour', 'paris,cairo,moreton', '--tour-every', '3', '--laws', 'dreamBouts=1'], key: false },
+  tourdreamjw: { args: ['--tour', 'paris,cairo,moreton', '--tour-every', '3', '--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'rule'], key: false },
+  sparselaws: { args: ['--knowledge', 'moreton', '--start', 'moreton'], key: false },   // a small town: little to learn
+  sparsedream: { args: ['--knowledge', 'moreton', '--start', 'moreton', '--laws', 'dreamBouts=1'], key: false },
+  sparsedreamjw: { args: ['--knowledge', 'moreton', '--start', 'moreton', '--laws', 'dreamBouts=1,wakeable=1', '--jasmine-wake', 'rule'], key: false },
   rule: { args: ['--parent', 'rule'], key: false },
   llm: { args: ['--parent', 'llm'], key: true },
   tune: { args: ['--llm', 'apply'], key: true },
