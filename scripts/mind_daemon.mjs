@@ -8,6 +8,8 @@
 //   node scripts/mind_daemon.mjs [--rate 1] [--pace 1.4] [--seed 7] [--radius 0] [--sense 3000] [--urgency 1] [--laws foodAffect=1,entropyRecall=1,buff=1,frustration=1,arousalMemory=1] [--parent off|rule|llm] [--https-key k.pem --https-cert c.pem] [--port 8766] [--dir data/daemon] [--knowledge data/knowledge/london15.json] [--host 127.0.0.1] [--fresh] [--max-windows N]
 //                                [--llm off|report|apply] [--every 120 | --every-min 20] [--llm-model deepseek-chat]
 // --radius is how far (m) from the start she may wander; 0 (the default) lets her go wherever hunger and the heat map take her.
+// --move-home: with --parent and --radius, a rescue is a move house: she is put down beyond her old ground, and that is her home ground from then on (the tether goes with her).
+// --laws dreamBouts=1: she dreams when full (asleep, still, told nothing) until the dreaming has made her a little hungry (web/learn.js).
 // --parent: when she has starved for 90 windows (15 min of her time) with nothing to eat, a parent may put her down where there is food (at most once
 //   an hour of her time). off: never. rule: the place with the most food, no model. llm: DeepSeek chooses among four places the code picked, shown numbers
 //   only (never names or positions); it needs DEEPSEEK_API_KEY. Independent of --llm (the dials). Every rescue is logged in rescues.jsonl and marked on the curve.
@@ -36,7 +38,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
-const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SENSE = Number(arg('sense', 3000)), LAWS = Object.fromEntries(String(arg('laws', '')).split(',').filter(Boolean).map((kv) => kv.split('=')).filter(([k, v]) => ['foodAffect', 'entropyRecall', 'buff', 'frustration', 'arousalMemory', 'ambient'].includes(k) && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)])), URGENCY = Number(arg('urgency', 1)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
+// every law of the mind that --laws may switch (web/learn.js MIND_PARAMS). A name not in this list is refused, never silently dropped:
+// until 2026-11-05 hedonic and curiosity were missing here, so the runs that "switched" them changed nothing
+const LAW_NAMES = ['foodAffect', 'entropyRecall', 'buff', 'frustration', 'arousalMemory', 'hedonic', 'curiosity', 'ambient', 'dreamBouts', 'dreamHigh', 'dreamLow', 'dreamEvery', 'dreamCost', 'dreamJoy'];   // the last five tune dreamBouts
+const LAWS_ASKED = String(arg('laws', '')).split(',').filter(Boolean).map((kv) => kv.split('='));
+for (const [k, v] of LAWS_ASKED) if (!LAW_NAMES.includes(k) || !Number.isFinite(Number(v))) { console.error(`--laws: unknown law or value "${k}=${v}" (known: ${LAW_NAMES.join(', ')})`); process.exit(1); }
+const MOVE_HOME = arg('move-home', false) === true;
+const RADIUS = Number(arg('radius', 0)), RATE = Number(arg('rate', 1)), PACE = Number(arg('pace', 1.4)), SENSE = Number(arg('sense', 3000)), LAWS = Object.fromEntries(String(arg('laws', '')).split(',').filter(Boolean).map((kv) => kv.split('=')).filter(([k, v]) => LAW_NAMES.includes(k) && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)])), URGENCY = Number(arg('urgency', 1)), SEED = Number(arg('seed', 7)), PORT = Number(arg('port', 8766)), HOST = String(arg('host', '127.0.0.1'));
 const FRESH = arg('fresh', false) === true, DIR = path.resolve(String(arg('dir', path.join(root, 'data', 'daemon')))), CODE = process.env.ANTS_ACCESS_CODE || '';
 const MAX = Number(arg('max-windows', 0)) || 0;
 const everyMin = Number(arg('every-min', 0)) || 0;
@@ -101,7 +109,7 @@ const STATE = path.join(DIR, 'state.json'), ROWS = path.join(DIR, 'rows.csv'), R
 let session, rowsFile = null, header = null;
 
 function fresh(seed) {
-  session = new Session({ seed, pace: PACE, io, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
+  session = new Session({ seed, pace: PACE, io, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', moveHome: MOVE_HOME, waitForFacts: true, knowledgeMinMs: klist ? 0 : 2500 });
   Object.assign(session.mind.p, LAWS);
   header = null; const stamp = Date.now();
   for (const [f, name] of [[ROWS, `rows_${stamp}.csv`], [REPORTS, `supervisor_${stamp}.jsonl`]]) { try { fs.renameSync(f, path.join(DIR, name)); } catch { /* none */ } }
@@ -109,12 +117,12 @@ function fresh(seed) {
 }
 // what this run is, so that two runs can be compared afterwards without remembering how each was started
 function writeMeta(seed) {
-  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, laws: Object.fromEntries(['foodAffect', 'entropyRecall', 'buff', 'frustration', 'arousalMemory', 'ambient'].map((k) => [k, session.mind.p[k]])), rate: RATE, pace: PACE, clock: 'real UTC', knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
+  fs.writeFileSync(META, JSON.stringify({ started: new Date().toISOString(), seed, llm: LLM, every_windows: EVERY, model: LLM !== 'off' ? LLM_MODEL : null, radius_m: RADIUS, sense_m: SENSE, urgency: URGENCY, parent: PARENT, move_home: MOVE_HOME, laws: Object.fromEntries(LAW_NAMES.map((k) => [k, session.mind.p[k]])), rate: RATE, pace: PACE, clock: 'real UTC', knowledge: path.relative(root, KFILE), articles: klist ? klist.length : null, start: START, dials: sup.dialsNow(session.mind.p) }, null, 1));
 }
 function load() {
   if (FRESH || !fs.existsSync(STATE)) return fresh(SEED);
   try {
-    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', knowledgeMinMs: klist ? 0 : 2500 });
+    session = Session.fromJSON(JSON.parse(fs.readFileSync(STATE, 'utf8')), io, { waitForFacts: true, radius: RADIUS, sense: SENSE, urgency: URGENCY, rescue: PARENT !== 'off', moveHome: MOVE_HOME, knowledgeMinMs: klist ? 0 : 2500 });
     Object.assign(session.mind.p, LAWS);
     // the last rows come back from the csv so a page that attaches has something to show
     console.log(`resumed at window ${session.n} (${session.mind.gng.nodes.length} concepts, ${session.mind.knowledge.total()} facts)`);
