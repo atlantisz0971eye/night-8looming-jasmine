@@ -154,5 +154,14 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
     plain.rescue(plain.rescueCandidates(4)[0]); assert(plain.walker.home.lat === START.lat, 'and her home stays where it was');
   }
 
+  // start: she may begin anywhere, and it is saved
+  {
+    const at = { lat: 48.8566, lon: 2.3522 }, p = new Session({ seed: 2, io, start: at });
+    assert(p.walker.pos.lat === at.lat && p.walker.home.lon === at.lon && p.trail[0].lat === at.lat, 'she begins where she is set down');
+    const r = await p.step(); assert(r.dist_home_m < 2000, 'and her distance from home is counted from there: ' + r.dist_home_m);
+    assert(Session.fromJSON(JSON.parse(JSON.stringify(p.toJSON())), io).start.lat === at.lat, 'the start is saved');
+    assert(new Session({ seed: 2, io }).start.lat === START.lat, 'without it, START');
+  }
+
   console.log('session: all checks passed');
 })().catch((err) => { console.error(err); process.exit(1); });

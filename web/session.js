@@ -51,17 +51,18 @@ export class Session {
   // radius: how far from the start she may wander (m), 0 = no limit. knowledgeMinMs: the least time between two requests to Wikipedia.
   // sense: how far she can tell where there is still something to learn (m; 0 = she cannot, and looks by the heat map alone; needs io.foodIndex).
   // urgency: how much hunger makes her walk faster (0 = not at all; 1 = twice as fast when starving).
-  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), utc = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0, rescue = false, rescueAfter = 90, rescueCooldown = 360, rescueMax = 30, moveHome = false } = {}) {
+  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), utc = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0, rescue = false, rescueAfter = 90, rescueCooldown = 360, rescueMax = 30, moveHome = false, start = START } = {}) {
     this.io = io; this.pace = pace; this.senseM = sense; this.urgency = urgency; this.food = undefined; this.map = null;
     // rescue: a parent may put her down where there is food once she has starved for rescueAfter windows with nothing to eat (at most once in rescueCooldown windows, rescueMax times)
     // moveHome: a rescue is a move house: where she is put down becomes her home ground (the tether goes with her), and it is somewhere she has not eaten, beyond her old ground
     this.moveHome = moveHome; this.asleep = false; this.sleeps = 0; this.woken = 0; this.wokenAt = -1e9; this.jolt = false; this.disturb = 0;
     this.rescueOn = rescue; this.rescueAfter = rescueAfter; this.rescueCooldown = rescueCooldown; this.rescueMax = rescueMax; this.starving = 0; this.lastRescueAt = -1e9; this.rescues = []; this.now = now; this.utc = utc; this.seed = seed; this.hour0 = hour0;
-    this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
+    this.start = { lat: start.lat, lon: start.lon };   // where she begins (START unless she is set down elsewhere to begin with)
+    this.rnd = rng(seed); this.walker = new Walker(this.start, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
     this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
     this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map(); this.kgaveUp = new Map();
     this.kfetching = new Set(); this.kcells = new Set(); this.articles = new Map(); this.told = []; this.labels = new Map();
-    this.trail = [{ lon: START.lon, lat: START.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.simClock = ''; this.env = '';
+    this.trail = [{ lon: this.start.lon, lat: this.start.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.simClock = ''; this.env = '';
     this.last = { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } };
     this.settings = { light: 'auto', raining: false, source: 'sim' };
     this.esp = { queue: [], count: 0, lastAt: 0, device: '', last: null, battery: null, rssi: null };
@@ -372,7 +373,7 @@ export class Session {
         pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
         depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
         P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
-        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, rescues: this.moved(), frus: out.frus, P_raw: out.P_raw, reward: out.reward, P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, asleep: asleep ? 1 : 0, woken: woken ? 1 : 0, disturb: round(this.disturb, 2), dreamt_share: round(this.dreamtShare()), mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
+        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, this.start.lat, this.start.lon)), cells: this.cells.size, rescues: this.moved(), frus: out.frus, P_raw: out.P_raw, reward: out.reward, P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, asleep: asleep ? 1 : 0, woken: woken ? 1 : 0, disturb: round(this.disturb, 2), dreamt_share: round(this.dreamtShare()), mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
         ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
@@ -451,7 +452,7 @@ export class Session {
   // ---- save and load (the rows are kept elsewhere, by the daemon)
   toJSON() {
     return {
-      v: 1, seed: this.seed, radius: this.radius, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
+      v: 1, seed: this.seed, start: this.start, radius: this.radius, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
       walker: { pos: this.walker.pos, speed: this.pace, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
@@ -460,7 +461,7 @@ export class Session {
   }
 
   static fromJSON(j, io, extra = {}) {
-    const s = new Session({ seed: j.seed, pace: j.walker.speed, io, hour0: j.hour0, radius: j.radius ?? 6000, ...extra });
+    const s = new Session({ seed: j.seed, pace: j.walker.speed, io, hour0: j.hour0, radius: j.radius ?? 6000, ...(j.start ? { start: j.start } : {}), ...extra });
     s.t = j.t; s.n = j.n; s.settings = { ...s.settings, ...j.settings }; s.trail = j.trail; s.last = j.last; s.winner = j.winner; s.placeName = j.placeName;
     s.walker.pos = j.walker.pos; s.walker.heading = j.walker.heading; s.walker.visited = new Set(j.walker.visited); s.walker.target = j.walker.target;
     s.baselines.s = j.baselines.s; s.baselines.n = j.baselines.n; s.mind = Mind.fromJSON(j.mind);
