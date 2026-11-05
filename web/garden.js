@@ -52,7 +52,9 @@ const io = {
   knowledge: async (pos) => { const r = await fetch(`/api/knowledge?lat=${pos.lat.toFixed(4)}&lon=${pos.lon.toFixed(4)}&radius=300`); if (!r.ok) throw new Error('knowledge ' + r.status); return r.json(); },
 };
 let local = null;
-function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io, sense: 3000, urgency: 1, waitForFacts: true }); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
+// the laws the mind in this page lives by on top of the defaults: she dreams in bouts when full, and her world (the light, the rain, being moved: by a person in WORLD or by Jasmine) can wake her
+const PAGE_LAWS = { dreamBouts: 1, wakeable: 1 };
+function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io, sense: 3000, urgency: 1, waitForFacts: true }); Object.assign(local.mind.p, PAGE_LAWS); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
 function applyLocalSettings() { local.settings.light = $('s-light').value; local.settings.raining = $('c-rain').checked; }
 
 const remote = { es: null, base: '', status: 'off', view: null, lastRowId: 0, dreamN: 0 };
