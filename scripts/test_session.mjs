@@ -118,5 +118,50 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
     assert(w2.pois[0].name === 'Tile 2', 'the places of where she now is are there in the same window: ' + w2.pois[0].name);
   }
 
+  // dreamBouts: full, she falls asleep where she stands, is told nothing, dreams, and the dreaming makes her a little hungry; then she wakes
+  {
+    const d = new Session({ seed: 5, io });
+    for (let i = 0; i < 60; i++) await d.step();
+    Object.assign(d.mind.p, { dreamBouts: 1 }); d.mind.energy = 0.95;
+    const before = { ...d.walker.pos }, known = d.mind.knowledge.total(), dreamsBefore = d.events.filter((e) => e.type === 'dream').length;
+    const r1 = await d.step();
+    assert(d.asleep && r1.asleep === 1 && d.sleeps === 1 && d.marks.some((m) => m.type === 'sleep'), 'full, she falls asleep');
+    for (let i = 0; i < 9; i++) await d.step();
+    assert(d.walker.pos.lat === before.lat && d.walker.pos.lon === before.lon, 'asleep, she does not walk');
+    assert(d.mind.knowledge.total() === known, 'asleep, she is told nothing');
+    assert(d.events.filter((e) => e.type === 'dream').length - dreamsBefore >= 3, 'asleep, she dreams');
+    let n = 0; while (d.asleep && n++ < 2000) await d.step();
+    assert(!d.asleep && d.marks.some((m) => m.type === 'wake') && d.mind.energy <= d.mind.p.dreamLow + 0.05, 'dreamt down to dreamLow, she wakes: ' + d.mind.energy + ' after ' + n);
+    assert(n > 15, 'a dream is a while, not a window: ' + n);
+    const j = Session.fromJSON(JSON.parse(JSON.stringify(d.toJSON())), io); assert(j.sleeps === d.sleeps && j.asleep === d.asleep, 'the sleep is saved');
+    // off (the default), she dreams on the old schedule and never sleeps
+    const o = new Session({ seed: 5, io }); o.mind.energy = 0.95; for (let i = 0; i < 40; i++) await o.step();
+    assert(!o.asleep && o.sleeps === 0 && o.events.some((e) => e.type === 'dream'), 'without dreamBouts nothing changes');
+  }
+
+  // moveHome: a rescue moves her house beyond her old ground, and the tether goes with her
+  {
+    const h = new Session({ seed: 6, io, radius: 300, rescue: true, moveHome: true });
+    await h.step();
+    h.map = { items: [{ name: 'Near', lat: 51.5105, lon: -0.2446, rem: 9 }, { name: 'Far', lat: 51.5300, lon: -0.2000, rem: 9 }], left: () => 9 };
+    const c = h.rescueCandidates(4);
+    assert(c.length === 1 && c[0].name === 'Far', 'only places beyond her old ground are offered: ' + c.map((x) => x.name));
+    const rec = h.rescue(c[0], { by: 'rule' });
+    assert(rec.home && h.walker.home.lat === c[0].lat && h.walker.home.lon === c[0].lon, 'where she is put down is her home now');
+    const k = Session.fromJSON(JSON.parse(JSON.stringify(h.toJSON())), io); assert(k.walker.home.lat === c[0].lat, 'her home is saved');
+    const plain = new Session({ seed: 6, io, radius: 300, rescue: true }); await plain.step(); plain.map = h.map;
+    assert(plain.rescueCandidates(4).length === 2, 'without moveHome every rich place may be offered');
+    plain.rescue(plain.rescueCandidates(4)[0]); assert(plain.walker.home.lat === START.lat, 'and her home stays where it was');
+  }
+
+  // start: she may begin anywhere, and it is saved
+  {
+    const at = { lat: 48.8566, lon: 2.3522 }, p = new Session({ seed: 2, io, start: at });
+    assert(p.walker.pos.lat === at.lat && p.walker.home.lon === at.lon && p.trail[0].lat === at.lat, 'she begins where she is set down');
+    const r = await p.step(); assert(r.dist_home_m < 2000, 'and her distance from home is counted from there: ' + r.dist_home_m);
+    assert(Session.fromJSON(JSON.parse(JSON.stringify(p.toJSON())), io).start.lat === at.lat, 'the start is saved');
+    assert(new Session({ seed: 2, io }).start.lat === START.lat, 'without it, START');
+  }
+
   console.log('session: all checks passed');
 })().catch((err) => { console.error(err); process.exit(1); });

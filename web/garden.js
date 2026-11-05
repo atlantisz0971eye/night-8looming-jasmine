@@ -25,6 +25,13 @@ const STANDIN = { 's-source': 'local', 's-input': 'sim', 's-pace': '1.4', 's-spe
 const $ = (id) => document.getElementById(id) || standins[id] || (standins[id] = Object.assign(document.createElement('canvas'), { value: STANDIN[id] || '', checked: false }));
 const PITCH = 6;                               // css pixels between dots
 const COL = { neon: '#3dff8f', red: '#e0121f', cream: '#efe6d2', smoke: '#8d948c', edge: '#1b9a6b' };
+// While she dreams the garden turns to her own colours, the blue and yellow she wears on the map and in the settings (web/style.css a.yas):
+// what was green (alive) goes yellow, what was red (hurt) goes blue, the associations a dim blue, and what she imagines is yellow. Awake again, it turns back.
+const DREAM = { neon: '#ffd83a', red: '#1d46d8', edge: '#2a3f9e', ghost: '#ffd83a', shade: '#01020e' };
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mixHex = (a, b, k) => { if (k <= 0) return a; if (k >= 1) return b; const A = hex(a), B = hex(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join(''); };
+const DREAM_SHOW_MS = 6000;   // a dream someone asked for (D, the button, Jasmine) colours the garden this long; a sleep (dreamBouts) as long as it lasts. The small dreams of the old schedule leave only their yellow ghosts
+let dreamMix = 0, lastDreamAt = -1e9;
 const DIMS = [...FEATURES, ...Array.from({ length: 32 }, () => 'facts')];
 const round = (x, n = 3) => Math.round(x * 10 ** n) / 10 ** n;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -45,7 +52,9 @@ const io = {
   knowledge: async (pos) => { const r = await fetch(`/api/knowledge?lat=${pos.lat.toFixed(4)}&lon=${pos.lon.toFixed(4)}&radius=300`); if (!r.ok) throw new Error('knowledge ' + r.status); return r.json(); },
 };
 let local = null;
-function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io, sense: 3000, urgency: 1, waitForFacts: true }); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
+// the laws the mind in this page lives by on top of the defaults: she dreams in bouts when full, and her world (the light, the rain, being moved: by a person in WORLD or by Jasmine) can wake her
+const PAGE_LAWS = { dreamBouts: 1, wakeable: 1 };
+function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io, sense: 3000, urgency: 1, waitForFacts: true }); Object.assign(local.mind.p, PAGE_LAWS); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
 function applyLocalSettings() { local.settings.light = $('s-light').value; local.settings.raining = $('c-rain').checked; }
 
 const remote = { es: null, base: '', status: 'off', view: null, lastRowId: 0, dreamN: 0 };
@@ -63,7 +72,7 @@ function V() {
     nodes: g.nodes, edges: [...g.edges.values()], maxAge: g.o.maxAge, winner: local.winner, rows: local.rows, events: local.events, last: local.last, stats: local.mind.stats(),
     told: local.told, clock: local.clock, simClock: local.simClock, env: local.env, placeName: local.placeName, esp: null, settings: local.settings, n: local.n, note: local.note || '',
     label: (id) => local.labelOf(id), pos: local.trail[local.trail.length - 1], cfg: null, speed: local.walker.speed,
-    series: local.series, seriesEvents: local.marks, reports: local.reports, params: Object.fromEntries(Object.keys(DIALS).map((k) => [k, local.mind.p[k]])), travelling: Boolean(local.walker.target && local.walker.target.far), scout: local.lastScout, dreamReadyIn: local.dreamReadyIn(),
+    series: local.series, seriesEvents: local.marks, reports: local.reports, params: Object.fromEntries(Object.keys(DIALS).map((k) => [k, local.mind.p[k]])), travelling: Boolean(local.walker.target && local.walker.target.far), scout: local.lastScout, dreamReadyIn: local.dreamReadyIn(), asleep: local.asleep,
   };
 }
 function emptyView() { return { nodes: [], edges: [], maxAge: 40, winner: null, rows: [], events: [], last: { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } }, stats: {}, told: [], clock: '', simClock: '', env: '', placeName: '', esp: null, settings: {}, n: 0, note: '', label: () => '', pos: null, cfg: null, series: [], seriesEvents: [], reports: [], params: {}, travelling: false, scout: null }; }
@@ -94,7 +103,7 @@ function onRemote(m) {
   const keys = remote.evKeys || (remote.evKeys = new Set(v.events.map((e) => e.id + e.type)));
   for (const e of m.events || []) if (!keys.has(e.id + e.type)) { keys.add(e.id + e.type); v.events.push(e); }
   if (v.events.length > 30000) { v.events = v.events.slice(-24000); remote.evKeys = new Set(v.events.map((e) => e.id + e.type)); }
-  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, last: m.last, stats: m.stats, told: m.told, clock: m.clock, simClock: m.simClock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout, dreamReadyIn: m.dreamReadyIn });
+  Object.assign(v, { seed: m.seed, n: m.n, nodes: m.graph.nodes.map((n) => ({ ...n, pos: { x: n.x, y: n.y }, w: n.w })), edges: m.graph.edges.map(([a, b, age]) => ({ a, b, age })), maxAge: m.graph.maxAge, winner: m.winner, asleep: Boolean(m.asleep), last: m.last, stats: m.stats, told: m.told, clock: m.clock, simClock: m.simClock, env: m.env, placeName: m.placeName, esp: m.esp, settings: m.settings, cfg: m.cfg, note: m.note, pos: m.pos, reports: m.reports || [], params: m.params || {}, travelling: Boolean(m.travelling), scout: m.scout, dreamReadyIn: m.dreamReadyIn });
   v.label = (id) => { const n = v.nodes.find((q) => q.id === id); return n ? n.label : 'something I have not named'; };
   if (m.dream && m.dream.n !== remote.dreamN) { remote.dreamN = m.dream.n; onDream(m.dream); }
   onNewRows(fresh);
@@ -262,6 +271,10 @@ function frame(now) {
     if (pinnedId == null) map.follow(gl, mps, dt);
   }
   paintFace(now);
+  // asleep (or just dreamt), the garden goes over to her blue and yellow, quickly; awake, it comes back slowly
+  const dreaming = Boolean(v.asleep) || performance.now() - lastDreamAt < DREAM_SHOW_MS;
+  dreamMix = dreaming ? Math.min(1, dreamMix + dt / 1.2) : Math.max(0, dreamMix - dt / 3);
+  const pal = { neon: mixHex(COL.neon, DREAM.neon, dreamMix), red: mixHex(COL.red, DREAM.red, dreamMix), edge: mixHex(COL.edge, DREAM.edge, dreamMix) };
   const nodes = v.nodes, byId = new Map(nodes.map((n) => [n.id, n]));
   const att = byId.get(v.winner);
   if (follow && att) { cam.x += (att.pos.x - cam.x) * 0.06; cam.y += (att.pos.y - cam.y) * 0.06; }
@@ -275,13 +288,13 @@ function frame(now) {
     const ax = sx(A.pos), ay = sy(A.pos), bx = sx(B.pos), by = sy(B.pos);
     if ((ax < -5 && bx < -5) || (ax > lw + 5 && bx > lw + 5) || (ay < -5 && by < -5) || (ay > lh + 5 && by > lh + 5)) continue;
     const n = Math.hypot(bx - ax, by - ay), a = 0.18 + 0.5 * (1 - e.age / v.maxAge);
-    for (let i = 3; i < n - 3; i += 2) put(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, COL.edge, a);
+    for (let i = 3; i < n - 3; i += 2) put(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, pal.edge, a);
   }
   // concepts: a glyph each. A fading concept is dimmer, a recalled or hot one brighter.
   const gm = glyphModel(nodes);
   for (const n of nodes) {
     const x = sx(n.pos), y = sy(n.pos); if (x < -4 || y < -4 || x > lw + 4 || y > lh + 4) continue;
-    const c = n.tone === 'r' ? COL.red : COL.neon, active = n.id === v.winner, sel = n.id === selected;
+    const c = n.tone === 'r' ? pal.red : pal.neon, active = n.id === v.winner, sel = n.id === selected;
     const bright = 0.35 + 0.65 * Math.min(1, n.S ?? 0.5) + Math.min(0.25, (n.heat || 0) * 0.05);
     if (z >= 0.7) {
       drawGlyph(x, y, n.w, gm, c, Math.min(1, active ? 1 : bright));
@@ -295,8 +308,8 @@ function frame(now) {
     const gh = ghosts[i], age = (performance.now() - gh.born) / gh.life;
     if (age >= 1) { ghosts.splice(i, 1); continue; }
     const x = sx(gh.pos), y = sy(gh.pos), a = (1 - age) * (0.6 + 0.4 * Math.sin(now / 90 + i));
-    for (const id of gh.from) { const P = byId.get(id); if (!P) continue; const px = sx(P.pos), py = sy(P.pos), n = Math.hypot(px - x, py - y); for (let k = 2; k < n; k += 3) put(x + ((px - x) * k) / n, y + ((py - y) * k) / n, COL.cream, a * 0.5); }
-    drawGlyph(x, y, gh.vec, gm, COL.cream, a);
+    for (const id of gh.from) { const P = byId.get(id); if (!P) continue; const px = sx(P.pos), py = sy(P.pos), n = Math.hypot(px - x, py - y); for (let k = 2; k < n; k += 3) put(x + ((px - x) * k) / n, y + ((py - y) * k) / n, DREAM.ghost, a * 0.5); }
+    drawGlyph(x, y, gh.vec, gm, DREAM.ghost, a);
   }
   // pulses: surprise (red) and hunger (grey) spreading from a concept
   for (let i = pulses.length - 1; i >= 0; i--) {
@@ -307,6 +320,7 @@ function frame(now) {
   }
 
   dctx.drawImage(bg, 0, 0);
+  if (dreamMix > 0) { dctx.globalAlpha = 0.55 * dreamMix; dctx.fillStyle = DREAM.shade; dctx.fillRect(0, 0, dots.width, dots.height); dctx.globalAlpha = 1; }   // the ground darkens while she dreams
   const img = lctx.getImageData(0, 0, lw, lh).data, P = PITCH * dpr;
   for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
     const i = (y * lw + x) * 4, a = img[i + 3]; if (a < 12) continue;
@@ -374,6 +388,7 @@ function matrixPointer(ev, click) {
 // ---------------------------------------------------------------- controls
 // every control goes to whichever mind is in charge
 async function ctl(patch) {
+  if (patch.dream) lastDreamAt = performance.now();
   if (mode === 'remote') {
     try { const r = await fetch(remote.base + '/control', { method: 'POST', headers: { 'content-type': 'application/json', ...(store.get('code', '') ? { 'x-ants-code': store.get('code', '') } : {}) }, body: JSON.stringify(patch) }); if (patch.move) forgetGlide(); return await r.json().catch(() => null); } catch (e) { $('g-note').textContent = 'control failed: ' + e.message; if (patch.move) throw e; return null; }
   }

@@ -51,15 +51,18 @@ export class Session {
   // radius: how far from the start she may wander (m), 0 = no limit. knowledgeMinMs: the least time between two requests to Wikipedia.
   // sense: how far she can tell where there is still something to learn (m; 0 = she cannot, and looks by the heat map alone; needs io.foodIndex).
   // urgency: how much hunger makes her walk faster (0 = not at all; 1 = twice as fast when starving).
-  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), utc = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0, rescue = false, rescueAfter = 90, rescueCooldown = 360, rescueMax = 30 } = {}) {
+  constructor({ seed = 7, pace = 1.4, io, hour0 = 17.5, now = () => Date.now(), utc = () => Date.now(), radius = 6000, knowledgeMinMs = 2500, waitForFacts = false, sense = 0, urgency = 0, rescue = false, rescueAfter = 90, rescueCooldown = 360, rescueMax = 30, moveHome = false, start = START } = {}) {
     this.io = io; this.pace = pace; this.senseM = sense; this.urgency = urgency; this.food = undefined; this.map = null;
     // rescue: a parent may put her down where there is food once she has starved for rescueAfter windows with nothing to eat (at most once in rescueCooldown windows, rescueMax times)
+    // moveHome: a rescue is a move house: where she is put down becomes her home ground (the tether goes with her), and it is somewhere she has not eaten, beyond her old ground
+    this.moveHome = moveHome; this.asleep = false; this.sleeps = 0; this.woken = 0; this.wokenAt = -1e9; this.jolt = false; this.disturb = 0;
     this.rescueOn = rescue; this.rescueAfter = rescueAfter; this.rescueCooldown = rescueCooldown; this.rescueMax = rescueMax; this.starving = 0; this.lastRescueAt = -1e9; this.rescues = []; this.now = now; this.utc = utc; this.seed = seed; this.hour0 = hour0;
-    this.rnd = rng(seed); this.walker = new Walker(START, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
+    this.start = { lat: start.lat, lon: start.lon };   // where she begins (START unless she is set down elsewhere to begin with)
+    this.rnd = rng(seed); this.walker = new Walker(this.start, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
     this.rows = []; this.events = []; this.t = 0; this.n = 0; this.pois = []; this.poisAt = null;
     this.radius = radius; this.waitForFacts = waitForFacts; this.knowledgeMinMs = knowledgeMinMs; this.kLastAt = 0; this.kBackoffUntil = 0; this.kfails = new Map(); this.kgaveUp = new Map();
     this.kfetching = new Set(); this.kcells = new Set(); this.articles = new Map(); this.told = []; this.labels = new Map();
-    this.trail = [{ lon: START.lon, lat: START.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.simClock = ''; this.env = '';
+    this.trail = [{ lon: this.start.lon, lat: this.start.lat }]; this.winner = null; this.placeName = ''; this.clock = ''; this.simClock = ''; this.env = '';
     this.last = { P: 0, A: 0, D: 0, hunger: 0, surprise: 0, nodes: 0, known: 0, energy: 0.6, mood: { P: 0, A: 0, D: 0 } };
     this.settings = { light: 'auto', raining: false, source: 'sim' };
     this.esp = { queue: [], count: 0, lastAt: 0, device: '', last: null, battery: null, rssi: null };
@@ -175,7 +178,8 @@ export class Session {
   rescueCandidates(k = 4) {
     if (!this.map) return [];
     const here = this.walker.pos, scored = [];
-    for (const a of this.map.items) if (a.rem > 0) { const left = this.map.left(a, 500); if (left >= 3) scored.push({ a, left }); }
+    const home = this.walker.home, beyond = this.moveHome && this.radius ? this.radius : 0;
+    for (const a of this.map.items) if (a.rem > 0 && (!beyond || distanceM(a.lat, a.lon, home.lat, home.lon) > beyond)) { const left = this.map.left(a, 500); if (left >= 3) scored.push({ a, left }); }
     scored.sort((x, y) => y.left - x.left);
     const out = [];
     for (const { a, left } of scored) {
@@ -194,6 +198,8 @@ export class Session {
     if (cand) {
       const from = { ...this.walker.pos };
       this.walker.pos = { lat: cand.lat, lon: cand.lon }; this.walker.target = null;
+      if (this.moveHome) { this.walker.home = { lat: cand.lat, lon: cand.lon }; rec.home = true; }
+      if (this.asleep) this.jolt = true;   // picked up asleep
       this.trail.push({ lon: cand.lon, lat: cand.lat });
       Object.assign(rec, { km: Math.round(distanceM(from.lat, from.lon, cand.lat, cand.lon) / 100) / 10, left: cand.left, place: cand.name });
       this.starving = 0; this.scoutedAt = this.n; this.lastRescueAt = this.n;
@@ -220,6 +226,7 @@ export class Session {
     const from = { ...this.walker.pos };
     this.walker.pos = { lat: d.lat, lon: d.lon }; this.walker.target = null; this.walker.home = { lat: d.lat, lon: d.lon };   // her home ground is where she is put down
     this.trail.push({ lon: d.lon, lat: d.lat }); this.scoutedAt = this.n;
+    if (this.asleep) this.jolt = true;   // moved while she sleeps: it wakes her if she can be woken
     const rec = { ok: true, n: this.n, t: this.t, by, reason: String(reason).slice(0, 200), place: d.name, lat: d.lat, lon: d.lon, km: Math.round(distanceM(from.lat, from.lon, d.lat, d.lon) / 100) / 10 };
     this.moves.push(rec); if (this.moves.length > 200) this.moves.shift();
     this.mark(this.n + 1, 'jasmine');
@@ -312,23 +319,37 @@ export class Session {
       // waitForFacts: she walks only as fast as the world can tell her about it (the background mind sets this)
       if (this.waitForFacts) { await this.ensureKnowledge(this.walker.pos); if (!this.kcells.has(this.cellKey(this.walker.pos))) return null; } else this.ensureKnowledge(this.walker.pos);
       await this.initFood();
-      if (!sense && this.needsScout()) await this.scout();
+      // full, she falls asleep and dreams; dreamt down to dreamLow, she wakes (dreamBouts)
+      const mp = this.mind.p;
+      if (!mp.dreamBouts) this.asleep = false;
+      else if (!this.asleep && this.mind.energy >= mp.dreamHigh && (!mp.wakeable || this.n - this.wokenAt >= mp.wakeRest)) { this.asleep = true; this.sleeps++; this.mark(this.n + 1, 'sleep'); }
+      else if (this.asleep && this.mind.energy <= mp.dreamLow) { this.asleep = false; this.mark(this.n + 1, 'wake'); }
+      let asleep = this.asleep, woken = false;
+      if (!sense && !asleep && this.needsScout()) await this.scout();
       // what she expects before she moves: food within reach of where she stands (a fact a window, from an article within 150 m)
       const foodHere = this.food ? this.food.left(this.walker.pos, 150, { exact: true }) : 0;   // what she expects is what she can know there: not the articles that are only guessed to have a few facts
       // hunger makes her hurry
       this.walker.speed = this.pace * Math.min(2.5, 1 + this.urgency * ((this.mind.state.hunger || 0) + 0.5 * (this.mind.aff.frus || 0)));   // frustration energizes (Amsel) on top of hunger
-      const pos = sense && sense.lat != null ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;
+      const pos = (sense && sense.lat != null) || asleep ? { ...this.walker.pos } : this.walker.step(dt, this.pois).pos;   // asleep, she does not walk
       this.t += dt; this.n++;
       this.cells.add(this.cellOf(pos));
       const utcMs = this.utc(), hour = this.hours(utcMs), light = this.lightNow(), raining = this.settings.raining;
       const ctx = placeContext(pos, this.pois, this.walker.visited);
       const feat = sense ? { ...Object.fromEntries(FEATURES.map((k) => [k, sense.features[k] === null ? ((this.baselines.s[k] || {}).meanShort ?? 0.5) : sense.features[k]])), hue_dominant: sense.hue_dominant } : synthFeatures(ctx, { light, lum: this.settings.light === 'auto' ? lightLevel(hour) : undefined, raining, speed: this.walker.speed }, this.rnd);
       const z = this.baselines.z(feat); this.baselines.update(feat);
+      // asleep, her world may wake her: the light or the sound jumping, or being moved; the fuller she is, the deeper she sleeps (wakeable)
+      if (asleep && mp.wakeable) {
+        const depth = Math.min(1, Math.max(0, (this.mind.energy - mp.dreamLow) / Math.max(1e-6, mp.dreamHigh - mp.dreamLow)));
+        this.disturb = Math.max(0, z.luminance_mean || 0, z.loudness_rel || 0, this.jolt ? 3 : 0);
+        if (this.disturb > mp.wakeAt + mp.wakeDepth * depth) { woken = true; asleep = false; this.asleep = false; this.woken++; this.wokenAt = this.n; this.mark(this.n, 'woken'); }
+      } else this.disturb = 0;
+      this.jolt = false;
       // what she is told: the next fact of the article she is standing at, one a window
-      const art = this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // a place she has eaten dry does not hide a fresh one beside it
+      const art = asleep ? null : this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // asleep, she is told nothing   // a place she has eaten dry does not hide a fresh one beside it
       let place = { clear: true }, label = ctx.name || 'street';
-      if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.map) this.map.eat(art.name, art); }
-      const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t, { ...(this.food ? { expect: foodHere > 0 ? 1 : 0 } : {}), ambient: z.luminance_mean });   // with no map of food she expects what she was just given
+      if (asleep) place = {};   // nor does she lose where she is
+      else if (art) { label = art.name; const fact = art.idx < art.facts.length ? art.facts[art.idx++] : null; place = { name: art.name, facts: fact ? [fact] : [] }; if (fact && this.map) this.map.eat(art.name, art); }
+      const out = this.mind.perceive(FEATURES.map((k) => feat[k]), place, this.t, { ...(this.food || asleep ? { expect: !asleep && foodHere > 0 ? 1 : 0 } : {}), ambient: z.luminance_mean, dreaming: asleep, startled: woken });   // with no map of food she expects what she was just given
       if (out.inserted) { const nd = this.mind.gng.node(out.inserted); if (nd) nd.tone = out.P >= 0 ? 'g' : 'r'; this.events.push({ id: this.n, type: 'concept' }); }
       for (const nd of this.mind.gng.nodes) if (!nd.tone) nd.tone = 'g';
       if (out.fresh.length) this.lastFactN = this.n;
@@ -352,7 +373,7 @@ export class Session {
         pred_err: round(out.predErr ?? 0), quant: round(out.quant), surprise: round(out.surprise), progress: round(out.progress), nodes: out.nodes, gain: round(out.gain), known: out.known,
         depth: round(this.mind.knowledge.depth(place.name || '')), energy: out.energy, strength: st.meanS, recalls: st.recalls, forgot: out.forgot, rumination: st.rumination,
         P: out.P, A: out.A, D: out.D, hunger: out.hunger, mood_P: out.mood.P, mood_A: out.mood.A, mood_D: out.mood.D, told: out.fresh[0] ? out.fresh[0].text : '',
-        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, START.lat, START.lon)), cells: this.cells.size, rescues: this.moved(), frus: out.frus, P_raw: out.P_raw, reward: out.reward, P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
+        dist_home_m: Math.round(distanceM(pos.lat, pos.lon, this.start.lat, this.start.lon)), cells: this.cells.size, rescues: this.moved(), frus: out.frus, P_raw: out.P_raw, reward: out.reward, P_old: out.P_old, A_old: out.A_old, D_old: out.D_old, mood_P_old: out.mood_old.P, expect_told: out.expect, rpe: out.rpe, buff: out.buff, food_here: foodHere, food_near: this.food ? this.food.left(pos, 1500) : 0, expect: foodHere > 0 ? 1 : 0, asleep: asleep ? 1 : 0, woken: woken ? 1 : 0, disturb: round(this.disturb, 2), dreamt_share: round(this.dreamtShare()), mode: this.walker.target && this.walker.target.far ? 'travelling' : 'local', health_fixes: this.healthFixes,
         ...Object.fromEntries(Object.keys(DIALS).map((k) => ['p_' + k, this.mind.p[k]])),
       };
       this.rows.push(row); if (this.rows.length > 20000) this.rows.splice(0, 2000);
@@ -368,7 +389,8 @@ export class Session {
       // (hungry, it goes faster: a window in five becomes one in two at the worst)
       const rush = 1 + 1.5 * (this.mind.p.entropyRecall ? this.mind.hungerNow() : 0);
       if (this.n % Math.max(2, Math.round(5 / rush)) === 0) this.mind.recall(this.mind.recent[this.mind.recent.length - 1], { k: 1, random: this.rnd });
-      if (this.n % Math.max(8, Math.round(20 / rush)) === 0) this.dream();
+      if (mp.dreamBouts) { if (asleep && this.n % Math.max(1, mp.dreamEvery) === 0) this.dream(); }   // she dreams only asleep, and only when full
+      else if (this.n % Math.max(8, Math.round(20 / rush)) === 0) this.dream();
       return row;
     } finally {
       this.busy = false;
@@ -376,6 +398,9 @@ export class Session {
       if (this.pendingDream) { const p = this.pendingDream; this.pendingDream = null; this.lastAskedDream = -1e9; this.dreamAsked(p); }
     }
   }
+
+  // the share of her concepts that were born in a dream rather than of anything she was told
+  dreamtShare() { const ns = this.mind.gng.nodes; return ns.length ? ns.filter((n) => n.dreamt).length / ns.length : 0; }
 
   // what the curve marks (kept for the whole run, and saved)
   mark(id, type) { const e = { id, type }; this.events.push(e); this.marks.push(e); if (this.marks.length > 1000) this.marks.shift(); }
@@ -420,23 +445,23 @@ export class Session {
         edges: [...g.edges.values()].map((e) => [e.a, e.b, e.age]),
       },
       rows, events: this.events.filter((e) => e.id > (sinceId || this.n - rowsLimit)), told: this.told.slice(0, 8), dream: this.lastDream, esp: this.espStatus(), note: this.note || '',
-      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), moves: this.moves.slice(-6), dreams: this.dreamLog.slice(-4), askedDreams: this.askedDreams.slice(-6), dreamReadyIn: this.dreamReadyIn(), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
+      reports: this.reports.slice(-6), rescues: this.rescues.slice(-6), moves: this.moves.slice(-6), dreams: this.dreamLog.slice(-4), askedDreams: this.askedDreams.slice(-6), dreamReadyIn: this.dreamReadyIn(), params: dialsNow(this.mind.p), healthFixes: this.healthFixes, asleep: this.asleep, sleeps: this.sleeps, woken: this.woken, scout: this.lastScout, travelling: Boolean(this.walker.target && this.walker.target.far),
     };
   }
 
   // ---- save and load (the rows are kept elsewhere, by the daemon)
   toJSON() {
     return {
-      v: 1, seed: this.seed, radius: this.radius, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
+      v: 1, seed: this.seed, start: this.start, radius: this.radius, hour0: this.hour0, t: this.t, n: this.n, settings: this.settings, trail: this.trail, last: this.last, winner: this.winner, placeName: this.placeName,
       walker: { pos: this.walker.pos, speed: this.pace, heading: this.walker.heading, visited: [...this.walker.visited], target: this.walker.target },
       baselines: { s: this.baselines.s, n: this.baselines.n }, mind: this.mind.toJSON(),
       told: this.told, labels: [...this.labels].map(([id, m]) => [id, [...m]]), articles: [...this.articles.values()], kcells: [...this.kcells], events: this.events.slice(-2000),
-      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, moves: this.moves, dreamLog: this.dreamLog, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving, askedDreams: this.askedDreams, lastAskedDream: this.lastAskedDream },
+      extra: { params: dialsNow(this.mind.p), reports: this.reports, paramLog: this.paramLog, healthFixes: this.healthFixes, series: this.series, stride: this.stride, moves: this.moves, dreamLog: this.dreamLog, marks: this.marks, cells: [...this.cells], lastFactN: this.lastFactN, scoutedAt: this.scoutedAt, rescues: this.rescues, lastRescueAt: this.lastRescueAt, starving: this.starving, askedDreams: this.askedDreams, lastAskedDream: this.lastAskedDream, asleep: this.asleep, sleeps: this.sleeps, woken: this.woken, wokenAt: this.wokenAt, home: this.walker.home },
     };
   }
 
   static fromJSON(j, io, extra = {}) {
-    const s = new Session({ seed: j.seed, pace: j.walker.speed, io, hour0: j.hour0, radius: j.radius ?? 6000, ...extra });
+    const s = new Session({ seed: j.seed, pace: j.walker.speed, io, hour0: j.hour0, radius: j.radius ?? 6000, ...(j.start ? { start: j.start } : {}), ...extra });
     s.t = j.t; s.n = j.n; s.settings = { ...s.settings, ...j.settings }; s.trail = j.trail; s.last = j.last; s.winner = j.winner; s.placeName = j.placeName;
     s.walker.pos = j.walker.pos; s.walker.heading = j.walker.heading; s.walker.visited = new Set(j.walker.visited); s.walker.target = j.walker.target;
     s.baselines.s = j.baselines.s; s.baselines.n = j.baselines.n; s.mind = Mind.fromJSON(j.mind);
@@ -445,7 +470,7 @@ export class Session {
     const x = j.extra || {};
     if (x.params) Object.assign(s.mind.p, x.params);
     s.reports = x.reports || []; s.paramLog = x.paramLog || []; s.healthFixes = x.healthFixes || 0; s.series = x.series || []; s.stride = x.stride || 5; s.marks = x.marks || []; s.moves = x.moves || []; s.dreamLog = x.dreamLog || [];
-    s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000; s.rescues = x.rescues || []; s.lastRescueAt = x.lastRescueAt ?? -1e9; s.starving = x.starving || 0; s.askedDreams = x.askedDreams || []; s.lastAskedDream = x.lastAskedDream ?? -1e9;
+    s.cells = new Set(x.cells || []); s.lastFactN = x.lastFactN ?? j.n; s.scoutedAt = x.scoutedAt ?? -1000; s.rescues = x.rescues || []; s.lastRescueAt = x.lastRescueAt ?? -1e9; s.starving = x.starving || 0; s.askedDreams = x.askedDreams || []; s.lastAskedDream = x.lastAskedDream ?? -1e9; s.asleep = Boolean(x.asleep); s.sleeps = x.sleeps || 0; s.woken = x.woken || 0; s.wokenAt = x.wokenAt ?? -1e9; if (x.home) s.walker.home = x.home;
     return s;
   }
 }

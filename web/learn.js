@@ -280,7 +280,13 @@ export const MIND_PARAMS = {
   //   curiosity: the pleasure of learning itself (Oudeyer & Kaplan: learning progress as intrinsic reward; Berlyne: boredom when nothing is new). The old sense of learning progress, which the first mind
   //     lived on, is let into what she feels, at curGain: a time of learning fast is a high even when she is fed, a plateau is boredom, a time of going backwards is a low. It is what keeps a well-fed mind from being flat.
   //   ambient: the light of the room she is in, against what has been usual, lifts or lowers her pleasure (a chosen law, for a room with an audience; off by default: no experiment uses it)
-  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, hedonic: 0, hedTau: 0.004, hedGain: 0.7, curiosity: 0, curGain: 0.5, ambient: 0, ambientGain: 0.25,
+  //   dreamBouts: she dreams when she is full, not when she is hungry. Above dreamHigh of energy she falls asleep: she stands still, is told nothing, dreams every dreamEvery windows,
+  //     and the dreaming costs her (dreamCost a window on top of what recalling costs) until she is down to dreamLow and wakes, a little hungry. The dream is a pleasure (dreamJoy).
+  //     The session keeps the sleep (web/session.js); the mind only feels it. Hungry recall still scatters (entropyRecall), but it is not called a dream. Off by default.
+  //   wakeable: asleep, a disturbance in her world (the light or the sound jumping above what has been usual, in standard deviations, or being moved) wakes her when it is above
+  //     wakeAt + wakeDepth x how deep she is (1 just fallen asleep and full, 0 almost dreamt out). Woken, she is startled (startle off her pleasure, onto her arousal), the dream is
+  //     left unfinished, and she cannot fall asleep again for wakeRest windows. This is how Jasmine, who may change only her world, can keep her from dreaming. Off by default.
+  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, hedonic: 0, hedTau: 0.004, hedGain: 0.7, curiosity: 0, curGain: 0.5, ambient: 0, ambientGain: 0.25, dreamBouts: 0, dreamHigh: 0.95, dreamLow: 0.3, dreamEvery: 3, dreamCost: 0.002, dreamJoy: 0.3, wakeable: 0, wakeAt: 1.5, wakeDepth: 1.2, startle: 0.4, wakeRest: 60,
   recallSpread: 3, recallNoise: 0.3, entropyForget: 0.5, joyGain: 0.25, buffGain: 0.5, buffDecay: 0.97,
   fSearch: 0.004, fJump: 0.15, fRelief: 0.8, fPain: 0.5, fDrive: 0.3, fEcstasy: 0.4, tagSlow: 0.5,
   // the training signal, were she ever to learn what to do: not what she feels but how much her need (hunger and frustration) has eased since the window before,
@@ -312,7 +318,7 @@ export class Mind {
   //   not expected, fed: delight, and joy beyond measure if she was hungry (a buff)    not expected, not fed: dull, and sore if she is hungry
   // Arousal is the surprise of it (and a restlessness when hungry), dominance how well she has been predicting the food.
   // A little pleasure comes from recalling widely while hungry, and a little pain from going round the same few memories.
-  appraise(gain, expectGiven, h, ambient = 0, progressP = 0) {
+  appraise(gain, expectGiven, h, ambient = 0, progressP = 0, dreaming = false, startled = false) {
     const p = this.p, a = this.aff, got = gain > 0 ? 1 : 0, e = expectGiven === undefined || expectGiven === null ? this.lastGot : (expectGiven ? 1 : 0);
     this.lastGot = got;
     // frustration: what has built up in the search so far (before this window eases it), then this window's addition or relief
@@ -323,12 +329,14 @@ export class Mind {
     P -= p.fPain * f;
     if (p.ambient) P += p.ambientGain * clamp(num0(ambient) / 2, -1, 1);   // z of the room's brightness, from -3 to 3
     const rpe = got - e, surprise = Math.abs(rpe);
-    let A = -0.3 + 0.9 * surprise + 0.4 * h + p.fDrive * f;
+    let A = -0.3 + 0.9 * surprise + 0.4 * h + p.fDrive * f + (startled && p.wakeable ? p.startle : 0);
     if (got || e) a.acc += 0.05 * ((got === e ? 1 : 0) - a.acc);
     let D = 2 * a.acc - 1 - 0.5 * h - 0.3 * f;
     const rec = this.recallTotal - this.rt; this.rt = this.recallTotal;
     if (rec > 0 && p.entropyRecall) { const rum = this.rumination(); P += p.joyGain * h * (1 - rum) - 0.2 * Math.max(0, rum - 0.6); }
     if (p.curiosity) P += p.curGain * num0(progressP);
+    if (dreaming && p.dreamBouts) P += p.dreamJoy;   // asleep and dreaming: a pleasure of its own
+    if (startled && p.wakeable) P -= p.startle;   // woken by her world: a fright
     P = clamp(P, -1, 1); A = clamp(A, -1, 1); D = clamp(D, -1, 1);
     const pRaw = P;
     if (p.hedonic) { P = clamp(P - p.hedGain * a.base, -1, 1); a.base += p.hedTau * (pRaw - a.base); }
@@ -376,9 +384,9 @@ export class Mind {
     this.err = err;
     const dyn = this.dynamics.update(err, gain);
     // what she felt about being fed: judged against the hunger she had when it happened, before it was eased
-    const af = p.foodAffect ? this.appraise(gain, opts.expect, this.hungerNow(), opts.ambient, dyn.P) : null;
+    const af = p.foodAffect ? this.appraise(gain, opts.expect, this.hungerNow(), opts.ambient, dyn.P, Boolean(opts.dreaming), Boolean(opts.startled)) : null;
     // energy: facts bring it (and, in the first mind, learning progress), living spends it; hunger is not having enough
-    this.energy = clamp(this.energy + p.eFact * gain + (p.foodAffect ? 0 : p.eProg * Math.max(0, dyn.progress)) - p.eBase, 0, 1);
+    this.energy = clamp(this.energy + p.eFact * gain + (p.foodAffect ? 0 : p.eProg * Math.max(0, dyn.progress)) - p.eBase - (opts.dreaming && p.dreamBouts ? p.dreamCost : 0), 0, 1);
     const old = { P_old: dyn.P, A_old: dyn.A, D_old: dyn.D, mood_old: dyn.mood };
     this.state = { ...dyn, ...(af ? { P: af.P, A: af.A, D: af.D, mood: af.mood } : {}), ...old, hunger: Math.round(clamp(1 - this.energy / p.eHungry, 0, 1) * 1000) / 1000, intakeHunger: dyn.hunger };
     const phi = -(this.hungerNow() + this.aff.frus), reward = p.rewardScale * (phi - this.aff.phi); this.aff.phi = phi;
@@ -443,7 +451,7 @@ export class Mind {
     for (const it of rec.items) {
       const im = this.gng.imagineFrom(it.id, random); if (!im) continue;
       const lr = this.gng.learn(im.vec, 0.3);
-      if (lr.inserted) { const nn = this.gng.node(lr.inserted); if (nn) nn.lastHit = this.count; }
+      if (lr.inserted) { const nn = this.gng.node(lr.inserted); if (nn) { nn.lastHit = this.count; nn.dreamt = true; } }   // a concept born of a dream, not of anything she was told
       const near = this.gng.nearest(im.vec);
       out.push({ ...im, nearest: near ? near.node.id : null, recalled: it.id });
     }

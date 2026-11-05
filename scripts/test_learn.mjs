@@ -276,4 +276,13 @@ const fixed = Mind.fromJSON(old); assert(fixed.gng.nodes.every((n) => n.S >= 0 &
   assert(Math.abs(up - 0.4) < 2e-3 && Math.abs(dn + 0.4) < 2e-3, 'fast learning lifts what she feels by curGain x the progress, going backwards lowers it: ' + up + ' ' + dn);
   assert(mk({}).appraise(0, 0, 0).P === mk({ curiosity: 0 }).appraise(0, 0, 0).P && Number.isFinite(mk({}).appraise(0, 0, 0, 0, NaN).P), 'with no word of progress it does nothing, and not a number is nothing');
 }
+  // dreamBouts: asleep and dreaming is a pleasure, and it costs energy
+  {
+    const mk = (on) => { const m = new NewMind({ seed: 43, params: { dreamBouts: on } }); m.energy = 0.9; return m; };
+    const f = new Array(10).fill(0.5), a = mk(1), b = mk(1), off = mk(0);
+    const ra = a.perceive(f, {}, undefined, { expect: 0, dreaming: true }), rb = b.perceive(f, {}, undefined, { expect: 0 }), ro = off.perceive(f, {}, undefined, { expect: 0, dreaming: true });
+    assert(Math.abs(ra.P - rb.P - a.p.dreamJoy) < 1e-3, 'dreaming adds dreamJoy to her pleasure: ' + ra.P + ' ' + rb.P);
+    assert(Math.abs(rb.energy - ra.energy - a.p.dreamCost) < 2e-3, 'and costs dreamCost: ' + ra.energy + ' ' + rb.energy);
+    assert(Math.abs(ro.P - rb.P) < 1e-3, 'the law off, dreaming changes nothing');
+  }
 console.log('learn: all checks passed');

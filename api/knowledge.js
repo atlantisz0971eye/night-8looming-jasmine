@@ -77,7 +77,8 @@ function gridPoints(lat, lon, radiusM, stepM) {
   return out;
 }
 // every Wikipedia article with coordinates around a centre, as sentences. delayMs between requests; a refusal waits as told (or 30 s) and tries again.
-async function crawlArea({ lat, lon, radius = 7000, step = 2500, delayMs = 1000, sleep = sleepMs, onProgress = () => {}, retries = 5 } = {}) {
+// langs: the Wikipedias to read, in order (the place's own first, as /api/knowledge does); an article already taken in one language (same Wikidata item) is not taken again.
+async function crawlArea({ lat, lon, radius = 7000, step = 2500, delayMs = 1000, sleep = sleepMs, onProgress = () => {}, retries = 5, langs = ['en'] } = {}) {
   const call = async (url) => {
     for (let k = 0; ; k++) {
       await sleep(delayMs);
@@ -89,26 +90,31 @@ async function crawlArea({ lat, lon, radius = 7000, step = 2500, delayMs = 1000,
       await sleep((err.retryAfter || 30) * 1000);
     }
   };
-  const found = new Map(), pts = gridPoints(lat, lon, radius, step);
-  for (let i = 0; i < pts.length; i++) {
-    const g = new URL(WIKI);
-    g.search = new URLSearchParams({ action: 'query', list: 'geosearch', gscoord: `${pts[i].lat}|${pts[i].lon}`, gsradius: String(Math.min(10000, Math.round(step * 1.2))), gslimit: '500', format: 'json', maxlag: '5' });
-    const hits = ((await call(g)).query || {}).geosearch || [];
-    for (const h of hits) if (!found.has(h.pageid)) found.set(h.pageid, { title: h.title, lat: h.lat, lon: h.lon });
-    onProgress({ stage: 'search', done: i + 1, of: pts.length, articles: found.size });
-  }
-  const ids = [...found.keys()], out = [];
-  for (let i = 0; i < ids.length; i += 20) {
-    const e = new URL(WIKI);
-    e.search = new URLSearchParams({ action: 'query', prop: 'extracts|description', exintro: '1', explaintext: '1', exchars: '2200', exlimit: 'max', format: 'json', maxlag: '5', pageids: ids.slice(i, i + 20).join('|') });
-    const pages = ((await call(e)).query || {}).pages || {};
-    for (const id of ids.slice(i, i + 20)) {
-      const p = pages[id] || {}, f = found.get(id);
-      if (offLimits(f.title, p.description)) continue;
-      const facts = sentences(p.extract); if (p.description) facts.unshift(`${f.title}: ${p.description}.`);
-      if (facts.length) out.push({ name: f.title, lat: f.lat, lon: f.lon, pageid: id, facts });
+  const pts = gridPoints(lat, lon, radius, step), out = [], seenQ = new Set();
+  for (const lang of langs) {
+    const api = wiki.wikiApi(lang), found = new Map();
+    for (let i = 0; i < pts.length; i++) {
+      const g = new URL(api);
+      g.search = new URLSearchParams({ action: 'query', list: 'geosearch', gscoord: `${pts[i].lat}|${pts[i].lon}`, gsradius: String(Math.min(10000, Math.round(step * 1.2))), gslimit: '500', format: 'json', maxlag: '5' });
+      const hits = ((await call(g)).query || {}).geosearch || [];
+      for (const h of hits) if (!found.has(h.pageid)) found.set(h.pageid, { title: h.title, lat: h.lat, lon: h.lon });
+      onProgress({ stage: `search ${lang}`, done: i + 1, of: pts.length, articles: found.size });
     }
-    onProgress({ stage: 'extracts', done: Math.min(i + 20, ids.length), of: ids.length, kept: out.length });
+    const ids = [...found.keys()];
+    for (let i = 0; i < ids.length; i += 20) {
+      const e = new URL(api);
+      e.search = new URLSearchParams({ action: 'query', prop: 'extracts|description|pageprops', ppprop: 'wikibase_item', exintro: '1', explaintext: '1', exchars: '2200', exlimit: 'max', format: 'json', maxlag: '5', pageids: ids.slice(i, i + 20).join('|') });
+      const pages = ((await call(e)).query || {}).pages || {};
+      for (const id of ids.slice(i, i + 20)) {
+        const p = pages[id] || {}, f = found.get(id), q = (p.pageprops || {}).wikibase_item || null;
+        if (q && seenQ.has(q)) continue;
+        if (offLimits(f.title, p.description)) continue;
+        if (q) seenQ.add(q);
+        const facts = sentences(p.extract); if (p.description) facts.unshift(`${f.title}: ${p.description}.`);
+        if (facts.length) out.push({ name: f.title, lat: f.lat, lon: f.lon, pageid: id, lang, facts });
+      }
+      onProgress({ stage: `extracts ${lang}`, done: Math.min(i + 20, ids.length), of: ids.length, kept: out.length });
+    }
   }
   return out;
 }
