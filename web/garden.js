@@ -15,6 +15,7 @@ import { drawCurve, pointAt, describePoint, timeLabel } from './curve.js';
 import { DIALS } from './supervisor.js';
 import { distanceM } from './heat.js';
 import { initJasmine } from './jasmine_ui.js';
+import { pickRule, wakeInfo, HOLD } from './jasmine_wake.js';
 import { stateOf } from './agent.js';
 import { twinContext } from './twin.js';
 import { candidates as placeCands, nearestName, GAZETTEER, visitedPoints, visitedAt } from './places.js';
@@ -53,9 +54,32 @@ const io = {
 };
 let local = null;
 // the laws the mind in this page lives by on top of the defaults: she dreams in bouts when full, and her world (the light, the rain, being moved: by a person in WORLD or by Jasmine) can wake her
-const PAGE_LAWS = { dreamBouts: 1, wakeable: 1 };
-function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io, sense: 3000, urgency: 1, waitForFacts: true }); Object.assign(local.mind.p, PAGE_LAWS); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
-function applyLocalSettings() { local.settings.light = $('s-light').value; local.settings.raining = $('c-rain').checked; }
+const PAGE_LAWS = { dreamBouts: 1, wakeable: 1, dreamDrift: 1 };
+// rescue + moveHome: a parent (the plain rule, parentIfNeeded) so that wherever she is sent, she does not starve for good
+function newLocal(s = seed) { seed = s; local = new Session({ seed: s, pace: Number($('s-pace').value), io, sense: 3000, urgency: 1, waitForFacts: true, rescue: true, moveHome: true }); Object.assign(local.mind.p, PAGE_LAWS); applyLocalSettings(); ghosts.length = 0; pulses.length = 0; selected = null; $('g-dream').textContent = ''; $('g-told').innerHTML = ''; cam.x = cam.y = 0; }
+function applyLocalSettings() {
+  local.settings.light = $('s-light').value; local.settings.raining = $('c-rain').checked;
+  if (jwake.until > local.n) Object.assign(local.settings, jwake.set);   // what Jasmine has done to her world holds for a while, whatever the switches say
+}
+// Jasmine against the dream, in this page (web/jasmine_wake.js, the plain rule): while she sleeps Jasmine looks every JW_EVERY windows and may turn the light up or make it rain
+const JW_EVERY = 12; let jwake = { lastAt: -1e9, until: -1, set: {} };
+function jasmineWake() {
+  if (!local || !local.asleep || local.n - jwake.lastAt < JW_EVERY || jwake.until > local.n) return;
+  jwake.lastAt = local.n;
+  const r = pickRule(wakeInfo(local));
+  if (r.choice === 'let') return;
+  jwake = { lastAt: local.n, until: local.n + HOLD, set: r.choice === 'light' ? { light: 'day' } : { raining: true } };
+  local.mark(local.n + 1, 'jasmine_wake');
+  if (jas && jas.notice) jas.notice(`Jasmine ${r.choice === 'light' ? 'turns the light up' : 'makes it rain'}: ${r.reason}`);
+}
+// the parent: starving with nothing to eat for a while, she is put down on rich ground, the nearer the better, and that is her home ground from then on
+function parentIfNeeded() {
+  if (!local || !local.needsRescue()) return;
+  const cands = local.rescueCandidates(4, { near: 20 }), cand = cands[0] || null;
+  const rec = local.rescue(cand, { by: 'parent (rule)', reason: cand ? 'the richest ground near her' : 'nowhere with food' });
+  if (cand) forgetGlide(local.trail[local.trail.length - 1]);
+  if (cand && jas && jas.notice) jas.notice(`She was starving: put down where there is food (${rec.km} km)`);
+}
 
 const remote = { es: null, base: '', status: 'off', view: null, lastRowId: 0, dreamN: 0 };
 function daemonBase() { return new URLSearchParams(location.search).get('daemon') || store.get('daemon', 'http://127.0.0.1:8766'); }
@@ -137,6 +161,7 @@ async function localStep() {
   try {
     applyLocalSettings();
     const row = await local.step(); if (!row) return;
+    parentIfNeeded(); jasmineWake();
     onNewRows([row]);
     if (local.lastDream && local.lastDream.n === local.n) onDream(local.lastDream);
     const p = local.trail[local.trail.length - 1];

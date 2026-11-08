@@ -141,5 +141,7 @@ export function initJasmine(host) {
   if (!SR) { talk.title = 'this browser cannot listen'; if (openSw) openSw.disabled = true; }
   // leaving the page: the microphone and her voice stop
   const stop = () => { try { setOpen(false); } catch { /* not open */ } try { voice.stop(); if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch { /* none */ } };
-  return { submit, toggleListen, setOpen, stop };
+  // something Jasmine did on her own (not asked): a caption on the stage and a line in TALK
+  const notice = (t) => { caption(t); log('dim', t); };
+  return { submit, toggleListen, setOpen, stop, notice };
 }
