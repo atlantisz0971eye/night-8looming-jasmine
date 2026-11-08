@@ -9,16 +9,19 @@ import { pickVoice, Voice } from './voice.js';
 const CJK = /[㐀-鿿぀-ヿ가-힯]/;
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 // Listening. A question is sent when the speaker has paused for PAUSE_MS (not at the recogniser's first 'final', which comes at any breath), and an open
-// microphone sends at most one in GAP_MS; what is paid for is limited by the server (api/_quota.js). While she speaks an open microphone goes on listening:
-// someone talking over her stops her (barge-in), unless what is heard is her own voice coming back from the speaker.
-const PAUSE_MS = 1200, GAP_MS = 1500, ECHO_SHARE = 0.6;
+// microphone sends at most one in GAP_MS; what is paid for is limited by the server (api/_quota.js). While she speaks out loud the microphone is shut: the
+// browser's recogniser has no echo cancellation, and through a speaker it hears her and sends her own words back to her. Tapping TALK cuts her off.
+// With headphones on (HEADPHONES in TALK) an open microphone listens while she speaks, and talking over her stops her (barge-in).
+// For a moment after she stops (TAIL_MS) what is heard is dropped if it is mostly her own last words.
+const PAUSE_MS = 1200, GAP_MS = 1500, ECHO_SHARE = 0.5, TAIL_MS = 2500, REOPEN_MS = 700;
 const wordsOf = (t) => String(t).toLowerCase().normalize('NFKC').match(/[\p{Script=Han}]|[\p{L}\p{N}']+/gu) || [];
 
 export function initJasmine(host) {
   const $ = (id) => document.getElementById(id);
   const talk = $('jas-talk'), text = $('jas-text'), send = $('jas-send'), note = $('jas-note'), say = $('jas-say'), lang = $('jas-lang'), codeRow = $('jas-code-row'), codeIn = $('jas-code'), openSw = $('jas-open'), live = $('jas-live');
   if (!talk || !text) return null;
-  const history = []; let busy = false, rec = null, listening = false, fade = null, speaking = false, openMic = false, lastAsk = 0, lastSaid = '', saidUntil = 0, pending = '', cutSpeech = null;
+  const history = []; let busy = false, rec = null, listening = false, fade = null, speaking = false, openMic = false, lastAsk = 0, lastSaid = '', saidUntil = 0, pending = '', cutSpeech = null, headphones = false;
+  try { headphones = localStorage.getItem('ants_headphones') === '1'; } catch { /* not kept */ }
   let keptLang = null; try { keptLang = localStorage.getItem('ants_jas_lang'); } catch { /* not kept */ }
   lang.value = keptLang === 'zh-CN' || keptLang === 'en-GB' ? keptLang : /^zh/i.test(navigator.language || '') ? 'zh-CN' : 'en-GB';
   lang.addEventListener('change', () => { try { localStorage.setItem('ants_jas_lang', lang.value); } catch { /* not kept */ } if (listening) { rec.onend = null; stopRec(); listening = false; startRec(); } });
@@ -43,7 +46,7 @@ export function initJasmine(host) {
   });
   async function speak(t) {
     if (!t) return;
-    voice.stop(); let why = ''; lastSaid = t; speaking = true; if (!openMic) stopRec(); else startRec();   // an open microphone listens while she speaks, so she can be interrupted
+    voice.stop(); let why = ''; lastSaid = t; speaking = true; if (openMic && headphones) startRec(); else { clearHeard(); stopRec(); }   // through a speaker the microphone would hear her: it is shut while she speaks
     try {
       try {
         const r = await fetch('/api/speak', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ants-code': host.code() }, body: JSON.stringify({ text: t, voice: 'jasmine' }) });
@@ -56,7 +59,7 @@ export function initJasmine(host) {
       } catch (e) { why = String((e && e.message) || e); }
       log('dim', `· ElevenLabs voice not used (${why.slice(0, 140)}): the browser's voice instead`);
       await localSpeak(t);
-    } finally { speaking = false; cutSpeech = null; saidUntil = Date.now() + 1500; if (openMic) startRec(); }   // her last words may still come back from the speaker for a moment
+    } finally { speaking = false; cutSpeech = null; saidUntil = Date.now() + TAIL_MS; if (openMic) setTimeout(() => { if (!speaking) startRec(); }, headphones ? 0 : REOPEN_MS); }   // her last words may still be in the room for a moment
   }
 
   async function submit(utterance) {
@@ -110,7 +113,14 @@ export function initJasmine(host) {
   // what is heard is her own voice coming back: most of its words are in what she is saying, or has just said
   // (by pairs of words in a row, not single words: a question that shares 'is' and 'she' with what she said is still a question)
   const pairs = (t) => { const w = wordsOf(t); const out = []; for (let i = 0; i + 1 < w.length; i++) out.push(w[i] + ' ' + w[i + 1]); return out.length ? out : w; };
-  const isEcho = (t) => { if (!lastSaid || (!speaking && Date.now() > saidUntil)) return false; const p = pairs(t), mine = new Set(pairs(lastSaid)); return p.length > 0 && p.filter((x) => mine.has(x)).length / p.length >= ECHO_SHARE; };
+  // a recogniser hearing a speaker gets her words half right, so: most of its word pairs are hers, or (in a long enough stretch) most of its longer words are
+  const isEcho = (t) => {
+    if (!lastSaid || (!speaking && Date.now() > saidUntil)) return false;
+    const p = pairs(t), mine = new Set(pairs(lastSaid)); if (p.length && p.filter((x) => mine.has(x)).length / p.length >= ECHO_SHARE) return true;
+    const long = wordsOf(t).filter((w) => w.length >= 4 || /\p{Script=Han}/u.test(w)), hers = new Set(wordsOf(lastSaid));
+    return long.length >= 3 && long.filter((w) => hers.has(w)).length / long.length >= 0.7;
+  };
+  function clearHeard() { clearTimeout(pauseTimer); pauseTimer = null; heard = ''; interim = ''; }
   const enough = (t) => (CJK.test(t) ? t.replace(/\s/g, '').length >= 2 : wordsOf(t).length >= 2);
   function stopSpeaking() { if (cutSpeech) { const c = cutSpeech; cutSpeech = null; c(); } if ('speechSynthesis' in window) speechSynthesis.cancel(); voice.stop(); }
   // the speaker has paused: send what they said (or keep it, if she is still thinking about the last thing)
@@ -127,15 +137,16 @@ export function initJasmine(host) {
   function stopRec() { if (rec && listening) { try { rec.stop(); } catch { /* already stopped */ } } }
   function startRec() {
     if (!SR || listening) return;
-    if (!openMic && speaking) return;
+    if (speaking && !(openMic && headphones)) return;
     rec = new SR(); rec.lang = lang.value; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
     rec.onresult = (e) => {
+      if (speaking && !headphones) { clearHeard(); return; }   // a recogniser that is still closing while she starts: nothing it hears now is anyone else
       interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) heard += ' ' + r[0].transcript; else interim += ' ' + r[0].transcript; }
       const now = (heard + ' ' + interim).trim();
       if (!openMic || !speaking) text.value = now;
       // someone is talking over her (and it is not her own voice): she stops and listens
-      if (speaking && enough(now) && !isEcho(now)) { stopSpeaking(); setNote('…listening'); }
+      if (speaking && headphones && enough(now) && !isEcho(now)) { stopSpeaking(); setNote('…listening'); }
       clearTimeout(pauseTimer); pauseTimer = setTimeout(flush, PAUSE_MS);
     };
     rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { setNote('The microphone is not allowed for this page.'); setOpen(false); } else if (e.error !== 'no-speech' && e.error !== 'aborted') setNote('Could not listen: ' + e.error); };
@@ -153,10 +164,12 @@ export function initJasmine(host) {
   function setOpen(on) {
     if (on && !SR) { setNote('This browser cannot listen; type instead.'); if (openSw) openSw.checked = false; return; }
     openMic = on; if (openSw) openSw.checked = on; if (live) live.hidden = !on; document.body.classList.toggle('mic-open', on);
-    if (on) { voice.unlock(); if (listening) { rec.onend = null; stopRec(); listening = false; } startRec(); setNote('Open microphone: she answers what she hears, and stops when you talk over her. Switch it off here.'); }
+    if (on) { voice.unlock(); if (listening) { rec.onend = null; stopRec(); listening = false; } startRec(); setNote(headphones ? 'Open microphone: she answers what she hears, and stops when you talk over her. Switch it off here.' : 'Open microphone: she answers what she hears; while she speaks she does not listen (tap TALK to cut her off). Switch it off here.'); }
     else { stopRec(); talk.classList.remove('on'); talk.textContent = 'TALK'; }
   }
 
+  const hp = $('jas-headphones');
+  if (hp) { hp.checked = headphones; hp.onchange = () => { headphones = hp.checked; try { localStorage.setItem('ants_headphones', headphones ? '1' : '0'); } catch { /* not kept */ } }; }
   talk.onclick = () => { voice.unlock(); toggleListen(); };   // a phone plays sound only from what a tap started
   send.onclick = () => { voice.unlock(); submit(text.value); };
   if (openSw) openSw.onchange = () => setOpen(openSw.checked);

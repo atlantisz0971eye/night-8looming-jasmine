@@ -2,7 +2,7 @@
 import assert from 'assert';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const el = (extra = {}) => ({ value: '', textContent: '', hidden: false, disabled: false, checked: false, className: '', classList: { add() {}, remove() {}, toggle() {} }, appendChild() {}, addEventListener() {}, focus() {}, scrollTop: 0, scrollHeight: 0, ...extra });
-const els = { 'jas-talk': el(), 'jas-text': el(), 'jas-send': el(), 'jas-note': el(), 'jas-say': el(), 'jas-lang': el({ value: 'en-GB' }), 'jas-code-row': el(), 'jas-code': el(), 'jas-open': el(), 'jas-live': el() };
+const els = { 'jas-headphones': el(), 'jas-talk': el(), 'jas-text': el(), 'jas-send': el(), 'jas-note': el(), 'jas-say': el(), 'jas-lang': el({ value: 'en-GB' }), 'jas-code-row': el(), 'jas-code': el(), 'jas-open': el(), 'jas-live': el() };
 let recs = [], cancels = 0, asked = [], replyDelay = 0;
 class FakeRec { constructor() { recs.push(this); this.on = false; } start() { this.on = true; } stop() { this.on = false; setTimeout(() => this.onend && this.onend(), 0); }
   // results: [[text, isFinal], ...] since the last call (resultIndex = 0 over this batch)
@@ -32,11 +32,25 @@ const last = () => recs[recs.length - 1];
   await sleep(800); assert.deepStrictEqual(asked, ['take her to Soho'], 'sent once, whole, after the pause: ' + JSON.stringify(asked));
   await sleep(50); assert(speakingNow, 'she answers aloud');
   speechSynthesis.cancel(); await sleep(20);
-  // OPEN MIC: she can be interrupted, but her own voice coming back does not interrupt her
+  // OPEN MIC through a speaker (the default): while she speaks the microphone is shut, so she never hears herself
   ui.setOpen(true); await sleep(10); asked.length = 0;
   last().say([['what is she doing', true]]); await sleep(1400);
   assert.deepStrictEqual(asked, ['what is she doing']); await sleep(50);
   assert(speakingNow, 'she is speaking');
+  assert(!recs.some((r) => r.on), 'and nothing is listening while she does');
+  last().say([['she is a sleep now dreaming', false]]); await sleep(1300);   // a recogniser still closing as she starts
+  assert.strictEqual(asked.length, 1, 'what it heard of her is not asked');
+  speechSynthesis.cancel(); await sleep(800);
+  assert(last().on, 'when she has finished, the microphone opens again');
+  last().say([['she is asleep now dreaming of a theatre', true]]); await sleep(1300);
+  assert.strictEqual(asked.length, 1, 'her last words still in the room are dropped');
+  ui.toggleListen(); await sleep(10);   // (open mic: a tap on TALK closes it)
+  // with headphones on: she listens while she speaks, and can be interrupted
+  els['jas-headphones'].checked = true; els['jas-headphones'].onchange();
+  ui.setOpen(true); await sleep(10); asked.length = 0;
+  last().say([['tell me about her', true]]); await sleep(1400);
+  assert.deepStrictEqual(asked, ['tell me about her']); await sleep(50);
+  assert(speakingNow && last().on, 'headphones: she speaks and listens');
   const c0 = cancels;
   last().say([['she is asleep now', false]]); await sleep(30);
   assert(speakingNow && cancels === c0, 'her own words heard back do not stop her');
