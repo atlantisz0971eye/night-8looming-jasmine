@@ -322,7 +322,7 @@ export class Session {
       // full, she falls asleep and dreams; dreamt down to dreamLow, she wakes (dreamBouts)
       const mp = this.mind.p;
       if (!mp.dreamBouts) this.asleep = false;
-      else if (!this.asleep && this.mind.energy >= mp.dreamHigh && (!mp.wakeable || this.n - this.wokenAt >= mp.wakeRest)) { this.asleep = true; this.sleeps++; this.mark(this.n + 1, 'sleep'); }
+      else if (!this.asleep && this.mind.energy >= mp.dreamHigh && (!mp.wakeable || this.n - this.wokenAt >= mp.wakeRest)) { this.asleep = true; this.sleeps++; this.mind.dreamReset(); this.mark(this.n + 1, 'sleep'); }
       else if (this.asleep && this.mind.energy <= mp.dreamLow) { this.asleep = false; this.mark(this.n + 1, 'wake'); }
       let asleep = this.asleep, woken = false;
       if (!sense && !asleep && this.needsScout()) await this.scout();
@@ -420,7 +420,7 @@ export class Session {
   recordReport(rep) { this.reports.push(rep); if (this.reports.length > 40) this.reports.shift(); for (const c of rep.applied || []) this.paramLog.push({ n: rep.n, ...c }); if (rep.applied && rep.applied.length) this.mark(this.n, 'tuned'); }
 
   dream() {
-    const items = this.mind.dream(3, this.rnd);
+    const items = this.mind.dream(3, this.rnd, { avoid: (a, b) => this.labels.has(a) && this.labelOf(a) === this.labelOf(b) });   // two names for one place make no dream
     if (!items.length) { this.lastDream = { n: this.n, tired: !!items.tired, items: [], caption: items.tired ? 'DREAM  too tired to dream' : '' }; return this.lastDream; }
     this.events.push({ id: this.n, type: 'dream' });
     const [a, b] = items[0].from;

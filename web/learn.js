@@ -187,11 +187,21 @@ export class GNG {
   }
 
   // imagine from one concept: between it and one of its neighbours
-  imagineFrom(id, random = this.random) {
+  // far: the chance that the other end is any concept she has that is not linked to this one (a remote association) rather than a neighbour;
+  // splice: then, the chance that the two are spliced (the first `split` dimensions, the senses, from one; the rest, the facts, from the other) rather than blended;
+  // avoid(a, b): pairs not to dream (already dreamt this sleep, or two names for the same place)
+  imagineFrom(id, random = this.random, { far = 0, splice = 0, split = 0, avoid = null } = {}) {
     const A = this.node(id); if (!A) return null;
-    const ns = this.neighbours(id).map((i) => this.node(i)).filter(Boolean); if (!ns.length) return null;
-    const B = ns[Math.floor(random() * ns.length)], t = 0.25 + 0.5 * random();
-    return { vec: A.w.map((v, i) => v + (B.w[i] - v) * t), pos: { x: A.pos.x + (B.pos.x - A.pos.x) * t, y: A.pos.y + (B.pos.y - A.pos.y) * t }, from: [A.id, B.id], t, provenance: 'inferred' };
+    const near = this.neighbours(id).map((i) => this.node(i)).filter(Boolean);
+    const ok = (B) => B && B.id !== A.id && !(avoid && avoid(A.id, B.id));
+    let pool = near.filter(ok), remote = false;
+    if (far > 0 && random() < far) { const linked = new Set(near.map((n) => n.id)); const others = this.nodes.filter((n) => !linked.has(n.id) && ok(n)); if (others.length) { pool = others; remote = true; } }
+    if (!pool.length) pool = near.length ? near : [];   // nothing new to pair with: an old pair rather than no dream
+    if (!pool.length) return null;
+    const B = pool[Math.floor(random() * pool.length)], t = 0.25 + 0.5 * random();
+    const spliced = remote && split > 0 && random() < splice;
+    const vec = spliced ? A.w.map((v, i) => (i < split ? v : B.w[i])) : A.w.map((v, i) => v + (B.w[i] - v) * t);
+    return { vec, pos: { x: A.pos.x + (B.pos.x - A.pos.x) * t, y: A.pos.y + (B.pos.y - A.pos.y) * t }, from: [A.id, B.id], t, remote, spliced, provenance: 'inferred' };
   }
 
   // Something she makes up: a point between two concepts that are linked, as she might imagine a place she has not
@@ -286,7 +296,12 @@ export const MIND_PARAMS = {
   //   wakeable: asleep, a disturbance in her world (the light or the sound jumping above what has been usual, in standard deviations, or being moved) wakes her when it is above
   //     wakeAt + wakeDepth x how deep she is (1 just fallen asleep and full, 0 almost dreamt out). Woken, she is startled (startle off her pleasure, onto her arousal), the dream is
   //     left unfinished, and she cannot fall asleep again for wakeRest windows. This is how Jasmine, who may change only her world, can keep her from dreaming. Off by default.
-  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, hedonic: 0, hedTau: 0.004, hedGain: 0.7, curiosity: 0, curGain: 0.5, ambient: 0, ambientGain: 0.25, dreamBouts: 0, dreamHigh: 0.95, dreamLow: 0.3, dreamEvery: 3, dreamCost: 0.002, dreamJoy: 0.3, wakeable: 0, wakeAt: 1.5, wakeDepth: 1.2, startle: 0.4, wakeRest: 60,
+  //   dreamDrift: a dream that wanders. Measured without it (2026-11-08), one sleep went round the same dozen concepts (28% of its recalls distinct) because every dream began from
+  //     the same moment (asleep, she does not move), and what she imagined was barely new (0.38 of a link from a concept she had). With it: each dream begins where the last one
+  //     ended (the cue is the last thing imagined); recalling asleep is looser (dreamTemp instead of recallTemp, and what is hot counts dreamHeat as much); now and then the other
+  //     end is far away, not a neighbour (dreamFar: anything she knows, unlinked), and then the two may be spliced (dreamSplice: the senses of one, the facts of the other);
+  //     a pair is not dreamt twice in one sleep. What is born of a dream starts weak (dreamS) and fades dreamFade times faster, unless the world confirms it (she meets it awake).
+  foodAffect: 1, entropyRecall: 1, buff: 1, frustration: 1, arousalMemory: 1, hedonic: 0, hedTau: 0.004, hedGain: 0.7, curiosity: 0, curGain: 0.5, ambient: 0, ambientGain: 0.25, dreamBouts: 0, dreamHigh: 0.95, dreamLow: 0.3, dreamEvery: 3, dreamCost: 0.002, dreamJoy: 0.3, wakeable: 0, wakeAt: 1.5, wakeDepth: 1.2, startle: 0.4, wakeRest: 60, dreamDrift: 0, dreamTemp: 0.6, dreamHeat: 0, dreamFar: 0.3, dreamSplice: 0.5, dreamS: 0.3, dreamFade: 3,
   recallSpread: 3, recallNoise: 0.3, entropyForget: 0.5, joyGain: 0.25, buffGain: 0.5, buffDecay: 0.97,
   fSearch: 0.004, fJump: 0.15, fRelief: 0.8, fPain: 0.5, fDrive: 0.3, fEcstasy: 0.4, tagSlow: 0.5,
   // the training signal, were she ever to learn what to do: not what she feels but how much her need (hunger and frustration) has eased since the window before,
@@ -370,6 +385,7 @@ export class Mind {
     this.recent.push(x); if (this.recent.length > 300) this.recent.shift();
     // the winner is strengthened: more when the meetings are spaced, less when they are massed; it keeps an emotional weight
     const w = this.gng.node(l.winner);
+    if (w && w.dreamt && p.dreamDrift) w.dreamt = false;   // met awake: what she dreamt is now something she knows
     if (w) {
       // the gap is measured on the mind's own clock; it can never be negative (that once made strength explode)
       const gap = Math.max(0, this.count - (w.lastHit ?? this.count - 1000)), spacing = clamp(1 - Math.exp(-gap / p.spacingG), 0, 1);
@@ -398,7 +414,8 @@ export class Mind {
   forget(keepId = null) {
     const p = this.p, gone = [], rate = 1 + (p.entropyRecall ? p.entropyForget * this.hungerNow() : 0);   // scattered, hungry recalling wears memories faster
     for (const n of this.gng.nodes) { const slow = p.arousalMemory ? 1 + p.tagSlow * Math.min(1, Math.max(0, n.tag)) : 1;   // what was felt strongly lasts longer
-      n.S = clamp(n.S * Math.exp(-rate / (Math.max(1, p.tau0 * (1 + p.reinfGain * Math.max(0, n.reinf))) * slow)), 0, 1); if (n.S < p.pruneBelow && n.id !== keepId) gone.push(n.id); }
+      const fade = p.dreamDrift && n.dreamt ? p.dreamFade : 1;   // a hallucination fades unless the world confirms it
+      n.S = clamp(n.S * Math.exp(-(rate * fade) / (Math.max(1, p.tau0 * (1 + p.reinfGain * Math.max(0, n.reinf))) * slow)), 0, 1); if (n.S < p.pruneBelow && n.id !== keepId) gone.push(n.id); }
     if (this.gng.nodes.length - gone.length < 3) return 0;
     for (const id of gone) this.gng.remove(id);
     this.forgotTotal += gone.length;
@@ -406,16 +423,16 @@ export class Mind {
   }
 
   // Attention recall: match a cue against all concepts, choose k by softmax, strengthen and rebuild what is chosen.
-  recall(cue, { k = 3, random = Math.random } = {}) {
+  recall(cue, { k = 3, random = Math.random, temp: tempAsked = null, heatWeight = 1 } = {}) {
     const p = this.p;
     if (this.energy < p.eMin && !p.entropyRecall) return { items: [], tired: true };   // in the first mind she cannot recall when empty; now she can, and it is wild
     const nodes = this.gng.nodes; if (!nodes.length) return { items: [], tired: false };
-    const ent = p.entropyRecall ? this.hungerNow() : 0, temp = p.recallTemp * (1 + p.recallSpread * ent);
+    const ent = p.entropyRecall ? this.hungerNow() : 0, temp = (tempAsked ?? p.recallTemp) * (1 + p.recallSpread * ent);
     const q = ent > 0 ? cue.map((v) => v + (random() - 0.5) * p.recallNoise * ent) : cue;   // the cue is muddled
     const scored = nodes.map((n) => {
       const sim = 1 / (1 + Math.sqrt(d2(n.w, q)) * 4);
       const rescue = 1 + Math.max(0, 0.5 - n.S);               // what is fading is easier to catch
-      return { n, score: sim * sim * (0.5 + n.tag) * (0.5 + Math.min(1, n.heat / 3)) * rescue };
+      return { n, score: sim * sim * (0.5 + n.tag) * (1 - heatWeight + heatWeight * (0.5 + Math.min(1, n.heat / 3))) * rescue };
     }).sort((a, b) => b.score - a.score).slice(0, p.recallTop);
     const mx = scored[0].score || 1;
     const w = scored.map((s) => Math.exp((s.score / mx - 1) / temp));
@@ -444,20 +461,27 @@ export class Mind {
 
   // Dreaming is recall with a purpose: she recalls from what she is thinking of, imagines between each recalled concept and
   // one it is linked to, and learns a little from what she made up (replay).
-  dream(n = 3, random = Math.random) {
-    const cue = this.recent.length ? this.recent[this.recent.length - 1] : new Array(this.fd + this.kd).fill(0);
-    const rec = this.recall(cue, { k: n, random });
+  dream(n = 3, random = Math.random, { avoid = null } = {}) {
+    const p = this.p, drift = Boolean(p.dreamDrift);
+    const now = this.recent.length ? this.recent[this.recent.length - 1] : new Array(this.fd + this.kd).fill(0);
+    const cue = drift && this.dreamCue ? this.dreamCue : now;   // drifting, a dream begins where the last one ended
+    const rec = this.recall(cue, drift ? { k: n, random, temp: p.dreamTemp, heatWeight: p.dreamHeat } : { k: n, random });
+    if (drift && !this.dreamPairs) this.dreamPairs = new Set();
     const out = [];
     for (const it of rec.items) {
-      const im = this.gng.imagineFrom(it.id, random); if (!im) continue;
+      const im = this.gng.imagineFrom(it.id, random, drift ? { far: p.dreamFar, splice: p.dreamSplice, split: this.fd, avoid: (a, b) => this.dreamPairs.has(a < b ? a + '|' + b : b + '|' + a) || (avoid ? avoid(a, b) : false) } : {}); if (!im) continue;
+      if (drift) { const [a, b] = im.from; this.dreamPairs.add(a < b ? a + '|' + b : b + '|' + a); }
       const lr = this.gng.learn(im.vec, 0.3);
-      if (lr.inserted) { const nn = this.gng.node(lr.inserted); if (nn) { nn.lastHit = this.count; nn.dreamt = true; } }   // a concept born of a dream, not of anything she was told
+      if (lr.inserted) { const nn = this.gng.node(lr.inserted); if (nn) { nn.lastHit = this.count; nn.dreamt = true; if (drift) nn.S = p.dreamS; } }   // a concept born of a dream, not of anything she was told
       const near = this.gng.nearest(im.vec);
       out.push({ ...im, nearest: near ? near.node.id : null, recalled: it.id });
     }
+    if (drift && out.length) this.dreamCue = Float64Array.from(out[out.length - 1].vec);
     out.tired = rec.tired;
     return out;
   }
+  // a sleep begins (or ends): the next dream starts from the present again, and every pair may be dreamt again
+  dreamReset() { this.dreamCue = null; this.dreamPairs = new Set(); }
 
   stats() {
     const ns = this.gng.nodes, m = (f) => (ns.length ? ns.reduce((s, n) => s + f(n), 0) / ns.length : 0);
