@@ -5,6 +5,7 @@
 // tapping the map in fly mode.
 import { Voice, pickVoice } from './voice.js';
 import { Engine } from './engine.js';
+import { paidHeaders } from './visitor.js';
 import { createMap } from './map.js';
 import { HeatTracker, DEFAULT_THRESHOLDS, CLASS_WEIGHT, distanceM } from './heat.js';
 import { poisAround } from './tiles.js';
@@ -162,7 +163,7 @@ const engine = new Engine({
 
 async function refreshHealth() {
   try {
-    state.health = await (await fetch('/api/health', { headers: { 'x-ants-code': getCode() } })).json();
+    state.health = await (await fetch('/api/health', { headers: paidHeaders(getCode()) })).json();
   } catch {
     state.health = { unlocked: false, model: false, tts: false };
   }

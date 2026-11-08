@@ -183,7 +183,9 @@ Without any of these the page still works: it uses the phone's own voice and a f
 
 | Variable | Switches on |
 |---|---|
-| `ANTS_ACCESS_CODE` | Required for everything below. The paid endpoints are public URLs, so they check this code (typed into the menu). Unset = all paid features off. |
+| `ANTS_ACCESS_CODE` | The owner's code (typed into the menu): every paid feature, without limit, for the exhibition and for testing. Without it a visitor gets the free allowance below, if it is open; the voice (ElevenLabs) always needs the code. |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | A shared store (Upstash Redis; the Vercel integration sets these names, `UPSTASH_REDIS_REST_URL` / `_TOKEN` also work). With it, and `DEEPSEEK_API_KEY`, the free allowance opens: anyone may talk to Jasmine and hear the narration (by DeepSeek only), within limits. Without it nothing is open to the public. |
+| `PUBLIC_DAILY_USD`, `PUBLIC_JASMINE_PER_DAY`, `PUBLIC_NARRATE_PER_DAY`, `PUBLIC_MIN_GAP_MS`, `PUBLIC_OPEN` | The free allowance (`api/_quota.js`): what the public may cost in a day (default 2 dollars, metered from DeepSeek's own count of tokens), Jasmine's replies per visitor per day (20), narration stretches per visitor per day (60), the least gap between two calls (3000 ms). `PUBLIC_OPEN=0` closes it. Past the day's cap everyone without the code gets the free version (offline lines, Jasmine resting) until midnight UTC; the owner's use is counted apart and never caps it. `DEEPSEEK_PRICE_IN`, `_CACHED`, `_OUT` (dollars per million tokens, default 0.27, 0.07, 1.1) should match the bill. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | `/api/narrate` with Gemini. `GEMINI_MODEL` is the exact model id from Google AI Studio. Optional `GEMINI_THINKING_BUDGET=0` if the model allows turning thinking off. |
 | `DEEPSEEK_API_KEY` | `/api/narrate` with DeepSeek. `DEEPSEEK_MODEL` overrides the model (default `deepseek-chat`). |
 | `ANTHROPIC_API_KEY` | `/api/narrate` with Claude. `ANTS_MODEL` overrides the model (default `claude-haiku-5-5`). |

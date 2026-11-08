@@ -56,12 +56,14 @@ export function initJasmine(host) {
   async function submit(utterance) {
     utterance = String(utterance || '').trim(); if (!utterance || busy) return;
     const code = host.code();
-    if (!code) { codeRow.hidden = false; setNote('Jasmine needs the access code.'); codeIn.focus(); return; }
+    // without the code she still answers, within the free allowance; the server says when that is not so
     busy = true; talk.disabled = send.disabled = true; log('you', '› ' + utterance); setNote('…'); caption('“' + utterance + '”', 3000);
     try {
       const cands = await host.cands(), twin = host.twin ? await host.twin() : null, visited = host.visited ? await host.visited() : [], r = await askJasmine({ utterance, state: host.state(), cands, history, twin, visited, code });
       if (!r.ok) {
-        setNote(''); if (r.status === 401) { codeRow.hidden = false; log('bad', 'The access code is not right.'); }
+        setNote(''); if (r.status === 401) { codeRow.hidden = false; log('bad', code ? 'The access code is not right.' : 'Jasmine needs the access code.'); if (!code) codeIn.focus(); }
+        else if (r.status === 429 && r.quota === 'gap') log('bad', 'Too fast: give her a moment.');
+        else if (r.status === 429) log('bad', r.quota === 'site' ? 'Jasmine is resting: the free conversations for today are used up. She is back tomorrow.' : 'That is all the free conversation for today. She is back tomorrow.');
         else log('bad', r.error || 'Jasmine did not answer.');
         return;
       }
