@@ -2,6 +2,7 @@
 // one is still being spoken, and each stretch carries on from what was said before. The same model answer also
 // says where the narrator goes next. Nothing here changes the voice: only the subject and the place move.
 import { localTurn } from './fallback.js';
+import { paidHeaders } from './visitor.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const REFILL_AT = 2; // ask for more when this few sentences are left
@@ -59,7 +60,7 @@ export class Engine {
     try {
       const r = await fetch('/api/narrate', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-ants-code': this.getCode() },
+        headers: { 'content-type': 'application/json', ...paidHeaders(this.getCode()) },
         body: JSON.stringify({ context }),
         signal: timeoutSignal(this.modelTimeoutMs),
       });
@@ -68,6 +69,7 @@ export class Engine {
         this.hooks.log(`model ok: ${data.provider}, go_to ${data.go_to}`);
         return data;
       }
+      if (r.status === 429 || r.status === 401) this.modelRestUntil = Date.now() + (r.status === 429 ? 10 * 60000 : 30 * 60000);   // the allowance is used up (or closed): offline lines, and the model is not asked again for a while
       this.hooks.log(`narrate ${r.status}, using offline lines`);
     } catch (e) {
       this.hooks.log(`narrate ${e && e.name === 'TimeoutError' || e && e.name === 'AbortError' ? 'did not answer in time' : 'failed: ' + e.message}, using offline lines`);
@@ -84,7 +86,7 @@ export class Engine {
     ctx.thread = this.thread;
     this.inflight = (async () => {
       let turn = null;
-      try { turn = this.useModel ? await this.callModel(ctx) : null; } catch (e) { this.hooks.log(`narrate failed: ${e.message}`); }
+      try { turn = this.useModel && Date.now() >= (this.modelRestUntil || 0) ? await this.callModel(ctx) : null; } catch (e) { this.hooks.log(`narrate failed: ${e.message}`); }
       if (turn && !splitSentences(turn.say).length) { this.hooks.log('the model said nothing: offline lines'); turn = null; }
       const source = turn ? 'model' : 'offline';
       if (!turn) { try { turn = localTurn(ctx); } catch (e) { this.hooks.log(`offline lines failed: ${e.message}`); turn = { say: 'Mm. I am still here.', go_to: 'keep', thread: this.thread }; } }
