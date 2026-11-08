@@ -1,7 +1,8 @@
 // POST /api/narrate  { context: {...} }  ->  { say, go_to, thread }
 // One continuous voice. Each call continues what was said before and says where she is: she stays, or settles at one of
 // the candidate hot spots. She does not lead the listener anywhere.
-const { json, readBody, hasAccess, timedFetch } = require('./_util');
+const { json, readBody, timedFetch } = require('./_util');
+const quota = require('./_quota');
 
 // Providers. NARRATE_PROVIDER picks one (gemini | deepseek | claude); otherwise the first configured wins in
 // that order. If the chosen one fails, the next configured one is tried before giving up.
@@ -216,7 +217,7 @@ async function callGemini(system, user) {
 }
 
 // DeepSeek speaks the OpenAI chat format. json_object mode needs the word "json" in the prompt, which SYSTEM has.
-async function callDeepSeek(system, user) {
+async function callDeepSeek(system, user, meter = null) {
   const r = await timedFetch(
     (process.env.DEEPSEEK_BASE || 'https://api.deepseek.com') + '/chat/completions',   // DEEPSEEK_BASE: a stand-in on a local port, for testing, as in api/jasmine.js
     {
@@ -234,6 +235,7 @@ async function callDeepSeek(system, user) {
   );
   if (!r.ok) throw Object.assign(new Error('model error ' + r.status), { status: 502 });
   const data = await r.json();
+  if (meter && data.usage) Object.assign(meter, data.usage);
   return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
 }
 
@@ -241,8 +243,9 @@ const CALL = { gemini: callGemini, deepseek: callDeepSeek, claude: callClaude };
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
-  if (!hasAccess(req)) return json(res, 401, { error: 'access code required' });
-  const chain = providers();
+  const adm = await quota.admit(req, 'narrate');
+  if (!adm.ok) return json(res, adm.status, { error: adm.error, quota: adm.scope });
+  const chain = adm.admin ? providers() : providers().filter((n) => n === 'deepseek');   // the public is narrated by the cheapest model, and only by it
   if (!chain.length) return json(res, 503, { error: 'model not configured' });
   let body;
   try {
@@ -255,7 +258,9 @@ module.exports = async (req, res) => {
   const failures = [];
   for (const name of chain) {
     try {
-      const turn = parseTurn(await CALL[name](SYSTEM, user), ctx.candidates || []);
+      const meter = {};
+      const turn = parseTurn(await CALL[name](SYSTEM, user, meter), ctx.candidates || []);
+      await quota.charge(adm, name === 'deepseek' ? meter : null);
       return json(res, 200, { ...turn, provider: name, model: MODEL[name]() });
     } catch (e) {
       failures.push(`${name}: ${e && e.message}`);
