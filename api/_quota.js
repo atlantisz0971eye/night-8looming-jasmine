@@ -3,14 +3,14 @@
 //   per visitor per day   PUBLIC_JASMINE_PER_DAY (20 replies), PUBLIC_NARRATE_PER_DAY (60 stretches), and PUBLIC_MIN_GAP_MS (3000) between two calls
 //   for the whole site    PUBLIC_DAILY_USD (2): what the public has cost today, metered from the model's own count of tokens; past it, everyone
 //                          without the code gets the free version (offline lines, Jasmine resting) until the next day (UTC)
-// The store is Upstash Redis over its REST API (KV_REST_API_URL / KV_REST_API_TOKEN, as the Vercel integration sets them, or UPSTASH_REDIS_REST_URL / _TOKEN).
+// The store is Upstash Redis over its REST API (KV_REST_API_URL / KV_REST_API_TOKEN with the prefix KV, STORAGE_REST_API_URL / _TOKEN with the integration's default prefix, or UPSTASH_REDIS_REST_URL / _TOKEN).
 // Without a store, or with PUBLIC_OPEN=0, nothing is open to the public: as before, the code is needed. The voice (ElevenLabs) always needs the code.
 // A visitor is the id the page keeps (header x-ants-visitor), else the address. A visitor can make a new id; the site's daily cap is what holds.
 const { hasAccess } = require('./_util');
 
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : d);
-const storeUrl = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
-const storeToken = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const storeUrl = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || process.env.STORAGE_REST_API_URL || '';
+const storeToken = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || process.env.STORAGE_REST_API_TOKEN || '';
 const limits = () => ({ usdPerDay: num(process.env.PUBLIC_DAILY_USD, 2), jasmine: num(process.env.PUBLIC_JASMINE_PER_DAY, 20), narrate: num(process.env.PUBLIC_NARRATE_PER_DAY, 60), gapMs: num(process.env.PUBLIC_MIN_GAP_MS, 3000) });
 // DeepSeek's prices, US dollars per million tokens (check them against the bill): a fresh input token, one from the cache, an output token
 const prices = () => ({ in: num(process.env.DEEPSEEK_PRICE_IN, 0.27), cached: num(process.env.DEEPSEEK_PRICE_CACHED, 0.07), out: num(process.env.DEEPSEEK_PRICE_OUT, 1.1) });
