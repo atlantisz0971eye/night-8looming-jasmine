@@ -11,7 +11,8 @@ const REMOTE_WAIT_MS = 6000;
 const timeoutSignal = (ms) => { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) return AbortSignal.timeout(ms); const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 const LOCAL = { rate: 0.9, pitch: 0.82, volume: 1 };
 
-const PREFERRED = [/premium/i, /enhanced/i, /^daniel/i, /^alex/i, /^oliver/i, /^arthur/i, /^reed/i, /^rocko/i, /^grandpa/i];
+// the phone's own voice, best first: Chrome's Google UK English Female (the owner's choice, 2026-11-08), then a British woman's voice on Apple devices, then the rest
+const PREFERRED = [/^google uk english female/i, /^serena/i, /^kate/i, /^martha/i, /^stephanie/i, /premium/i, /enhanced/i, /^daniel/i, /^alex/i, /^oliver/i, /^arthur/i, /^reed/i, /^rocko/i, /^grandpa/i];
 
 export function pickVoice(voices) {
   const en = voices.filter((v) => v.lang && v.lang.startsWith('en'));
