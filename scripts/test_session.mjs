@@ -149,6 +149,9 @@ const feat = (v) => ({ features: Object.fromEntries(FEATURES.map((k) => [k, v]))
     const rec = h.rescue(c[0], { by: 'rule' });
     assert(rec.home && h.walker.home.lat === c[0].lat && h.walker.home.lon === c[0].lon, 'where she is put down is her home now');
     const k = Session.fromJSON(JSON.parse(JSON.stringify(h.toJSON())), io); assert(k.walker.home.lat === c[0].lat, 'her home is saved');
+    const nr = new Session({ seed: 6, io, rescue: true }); await nr.step();
+    nr.map = { items: [{ name: 'Near', lat: 51.5150, lon: -0.2446, rem: 9 }, { name: 'Rich, far', lat: 48.8566, lon: 2.3522, rem: 90 }], left: (a) => a.rem };
+    assert(nr.rescueCandidates(4)[0].name === 'Rich, far' && nr.rescueCandidates(4, { near: 20 })[0].name === 'Near', 'with near, rich ground close by beats richer ground far away');
     const plain = new Session({ seed: 6, io, radius: 300, rescue: true }); await plain.step(); plain.map = h.map;
     assert(plain.rescueCandidates(4).length === 2, 'without moveHome every rich place may be offered');
     plain.rescue(plain.rescueCandidates(4)[0]); assert(plain.walker.home.lat === START.lat, 'and her home stays where it was');

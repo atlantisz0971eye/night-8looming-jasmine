@@ -55,7 +55,7 @@ export class Session {
     this.io = io; this.pace = pace; this.senseM = sense; this.urgency = urgency; this.food = undefined; this.map = null;
     // rescue: a parent may put her down where there is food once she has starved for rescueAfter windows with nothing to eat (at most once in rescueCooldown windows, rescueMax times)
     // moveHome: a rescue is a move house: where she is put down becomes her home ground (the tether goes with her), and it is somewhere she has not eaten, beyond her old ground
-    this.moveHome = moveHome; this.asleep = false; this.sleeps = 0; this.woken = 0; this.wokenAt = -1e9; this.jolt = false; this.disturb = 0;
+    this.moveHome = moveHome; this.asleep = false; this.sleeps = 0; this.woken = 0; this.wokenAt = -1e9; this.jolt = false; this.disturb = 0; this.wasRaining = false;
     this.rescueOn = rescue; this.rescueAfter = rescueAfter; this.rescueCooldown = rescueCooldown; this.rescueMax = rescueMax; this.starving = 0; this.lastRescueAt = -1e9; this.rescues = []; this.now = now; this.utc = utc; this.seed = seed; this.hour0 = hour0;
     this.start = { lat: start.lat, lon: start.lon };   // where she begins (START unless she is set down elsewhere to begin with)
     this.rnd = rng(seed); this.walker = new Walker(this.start, rng(seed + 1), pace, { radius }); this.baselines = new Baselines(); this.mind = new Mind({ seed });
@@ -175,12 +175,14 @@ export class Session {
   }
 
   // a few places with food left, the richest first, none within 1.5 km of another: { id, name, lat, lon, left, km, walked }. The names are for the log; the parent is never shown them.
-  rescueCandidates(k = 4) {
+  // near (km): when given, a place is scored by its food over (1 + its distance / near), so rich ground close by beats richer ground across the world
+  rescueCandidates(k = 4, { near = 0 } = {}) {
     if (!this.map) return [];
     const here = this.walker.pos, scored = [];
     const home = this.walker.home, beyond = this.moveHome && this.radius ? this.radius : 0;
     for (const a of this.map.items) if (a.rem > 0 && (!beyond || distanceM(a.lat, a.lon, home.lat, home.lon) > beyond)) { const left = this.map.left(a, 500); if (left >= 3) scored.push({ a, left }); }
-    scored.sort((x, y) => y.left - x.left);
+    if (near > 0) for (const c of scored) c.score = c.left / (1 + distanceM(here.lat, here.lon, c.a.lat, c.a.lon) / 1000 / near);
+    scored.sort((x, y) => (near > 0 ? y.score - x.score : y.left - x.left));
     const out = [];
     for (const { a, left } of scored) {
       if (out.length >= k) break;
@@ -340,10 +342,11 @@ export class Session {
       // asleep, her world may wake her: the light or the sound jumping, or being moved; the fuller she is, the deeper she sleeps (wakeable)
       if (asleep && mp.wakeable) {
         const depth = Math.min(1, Math.max(0, (this.mind.energy - mp.dreamLow) / Math.max(1e-6, mp.dreamHigh - mp.dreamLow)));
-        this.disturb = Math.max(0, z.luminance_mean || 0, z.loudness_rel || 0, this.jolt ? 3 : 0);
+        const rainOnset = raining && !this.wasRaining ? mp.rainJolt : 0;   // rain beginning on the roof: a sound that wakes a light sleeper
+        this.disturb = Math.max(0, z.luminance_mean || 0, z.loudness_rel || 0, rainOnset, this.jolt ? 3 : 0);
         if (this.disturb > mp.wakeAt + mp.wakeDepth * depth) { woken = true; asleep = false; this.asleep = false; this.woken++; this.wokenAt = this.n; this.mark(this.n, 'woken'); }
       } else this.disturb = 0;
-      this.jolt = false;
+      this.jolt = false; this.wasRaining = raining;
       // what she is told: the next fact of the article she is standing at, one a window
       const art = asleep ? null : this.nearestArticle(pos, 150, true) || this.nearestArticle(pos);   // asleep, she is told nothing   // a place she has eaten dry does not hide a fresh one beside it
       let place = { clear: true }, label = ctx.name || 'street';

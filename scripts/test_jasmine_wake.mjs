@@ -43,6 +43,14 @@ const base = { minutes_asleep_now: 1, share_of_the_last_hour_asleep: 0.1, share_
   const before = apply(t, 'light'); assert(t.settings.light === 'day' && before.light === 'night', 'light: her world brightens, and what it was is kept');
   await t.step();
   assert(!t.asleep && t.woken === 1, 'shallow, the light wakes her (disturbance ' + t.disturb + ')');
+  // rain beginning wakes a shallow sleeper, not a deep one
+  const w = new Session({ seed: 9, io }); for (let i = 0; i < 80; i++) await w.step();
+  Object.assign(w.mind.p, { dreamBouts: 1, wakeable: 1 });
+  w.mind.energy = 0.5; w.asleep = true; w.settings.raining = true; await w.step();
+  assert(!w.asleep && w.disturb >= w.mind.p.rainJolt, 'rain on the roof wakes her when she sleeps lightly: ' + w.disturb);
+  const deep = new Session({ seed: 9, io }); for (let i = 0; i < 80; i++) await deep.step();
+  Object.assign(deep.mind.p, { dreamBouts: 1, wakeable: 1 }); deep.mind.energy = 0.94; deep.asleep = true; deep.settings.raining = true; await deep.step();
+  assert(deep.asleep, 'but not when she is full and deep asleep');
   // nobody can wake her without the law
   const u = new Session({ seed: 9, io }); for (let i = 0; i < 40; i++) await u.step();
   Object.assign(u.mind.p, { dreamBouts: 1 }); u.mind.energy = 0.99; await u.step(); assert(u.asleep);
