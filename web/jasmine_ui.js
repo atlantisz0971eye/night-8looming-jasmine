@@ -5,6 +5,7 @@
 // hears the sound (Chrome and Safari send it to their makers' servers); only the words are sent on, to Jasmine's model (DeepSeek), with what she knows of Yasmine.
 import { askJasmine, plan, describe, DREAM_WORDS } from './agent.js';
 import { pickVoice, Voice } from './voice.js';
+import { neural } from './neural_voice.js';
 
 const CJK = /[㐀-鿿぀-ヿ가-힯]/;
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
@@ -16,6 +17,14 @@ export function initJasmine(host) {
   if (!talk || !text) return null;
   const history = [], asked = []; let busy = false, rec = null, listening = false, fade = null, speaking = false, openMic = false, lastAsk = 0, lastSaid = '';
   lang.value = /^zh/i.test(navigator.language || '') ? 'zh-CN' : 'en-GB';
+  // her voice: the phone's, or the one downloaded into this browser (web/neural_voice.js); what is happening to the download is shown beside it
+  const voiceSel = $('jas-voice'), voiceState = $('jas-voice-state');
+  if (voiceSel) {
+    voiceSel.value = neural.wanted() ? 'neural' : 'phone';
+    voiceSel.onchange = () => neural.want(voiceSel.value === 'neural');
+    const show = ({ state, progress, error }) => { if (voiceState) voiceState.textContent = !neural.wanted() ? '' : state === 'loading' ? `downloading ${Math.round(progress * 100)}%` : state === 'ready' ? 'ready' : state === 'failed' ? `could not load (${error}): the phone's voice` : ''; };
+    neural.onChange(show); show({ state: neural.state, progress: neural.progress, error: neural.error });
+  }
   // the scrollback in TALK: what was said to her, what was done, and what she said; and, under it, a line of what is happening now (status)
   const entries = [{ cls: 'dim', t: note.textContent.trim() }]; let status = '';
   const render = () => { note.textContent = ''; for (const e of status ? [...entries, { cls: '', t: status }] : entries) { const d = document.createElement('div'); if (e.cls) d.className = e.cls; d.textContent = e.t; note.appendChild(d); } note.scrollTop = note.scrollHeight; };
@@ -26,7 +35,8 @@ export function initJasmine(host) {
   // Her voice: ElevenLabs through /api/speak (the same access code, and ELEVENLABS_JASMINE_VOICE_ID if the owner set a voice for her, else the narrator's), and when that cannot be had
   // the browser's own voice, with the reason shown, so that a silent or different voice is never a mystery. The promise ends when she has finished speaking.
   const voice = new Voice({ getCode: host.code });
-  const localSpeak = (t) => new Promise((resolve) => {
+  const localSpeak = async (t) => { if (neural.active() && !CJK.test(t)) { try { return await neural.say(t); } catch { /* the phone's voice, then */ } } return phoneSpeak(t); };   // the downloaded voice speaks English only
+  const phoneSpeak = (t) => new Promise((resolve) => {
     if (!('speechSynthesis' in window)) return resolve();
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(t), vs = speechSynthesis.getVoices(), zh = CJK.test(t);

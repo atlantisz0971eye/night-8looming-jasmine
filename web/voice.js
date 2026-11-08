@@ -1,3 +1,4 @@
+import { neural } from './neural_voice.js';
 // Speech output, one voice for everything.
 //   remote  /api/speak (ElevenLabs), when the server has it and the code is right
 //   local   the phone's own voices, chopped into short phrases with a little drift in pace and pitch
@@ -11,7 +12,8 @@ const REMOTE_WAIT_MS = 6000;
 const timeoutSignal = (ms) => { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) return AbortSignal.timeout(ms); const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 const LOCAL = { rate: 0.9, pitch: 0.82, volume: 1 };
 
-const PREFERRED = [/premium/i, /enhanced/i, /^daniel/i, /^alex/i, /^oliver/i, /^arthur/i, /^reed/i, /^rocko/i, /^grandpa/i];
+// the phone's own voice, best first: Chrome's Google UK English Female (the owner's choice, 2026-11-08), then a British woman's voice on Apple devices, then the rest
+const PREFERRED = [/^google uk english female/i, /^serena/i, /^kate/i, /^martha/i, /^stephanie/i, /premium/i, /enhanced/i, /^daniel/i, /^alex/i, /^oliver/i, /^arthur/i, /^reed/i, /^rocko/i, /^grandpa/i];
 
 export function pickVoice(voices) {
   const en = voices.filter((v) => v.lang && v.lang.startsWith('en'));
@@ -123,6 +125,7 @@ export class Voice {
   }
 
   async sayLocal(text, gen) {
+    if (neural.active()) { try { await neural.say(text); return; } catch { /* the phone's voice, then */ } }   // the voice downloaded into this browser (web/neural_voice.js)
     if (!('speechSynthesis' in window)) {
       await sleep((text.split(/\s+/).length / 2.4) * 1000);
       return;
