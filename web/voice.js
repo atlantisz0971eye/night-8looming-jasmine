@@ -1,3 +1,4 @@
+import { neural } from './neural_voice.js';
 // Speech output, one voice for everything.
 //   remote  /api/speak (ElevenLabs), when the server has it and the code is right
 //   local   the phone's own voices, chopped into short phrases with a little drift in pace and pitch
@@ -124,6 +125,7 @@ export class Voice {
   }
 
   async sayLocal(text, gen) {
+    if (neural.active()) { try { await neural.say(text); return; } catch { /* the phone's voice, then */ } }   // the voice downloaded into this browser (web/neural_voice.js)
     if (!('speechSynthesis' in window)) {
       await sleep((text.split(/\s+/).length / 2.4) * 1000);
       return;
